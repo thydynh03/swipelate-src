@@ -2,7 +2,7 @@
 // (secret ANTHROPIC_KEY). The prompt and schema repeat the app's
 // `src-tauri/src/engine/writing.rs`: change both together.
 // Each call (text sent, original sentence, AI answer) is kept in `polish_logs`
-// for LOG_DAYS days (default 30) for the admin page; never in the worker log.
+// for LOG_DAYS days (default 7) for the admin page; never in the worker log.
 
 import { MONTHLY_LIMIT, describe, isPro, month, sessionUser } from "./account.js";
 import { json, limited, minuteCounter, readJson } from "./util.js";
@@ -190,7 +190,7 @@ export async function polish(request, env) {
     .bind(user.id, now, input.tone, input.lang, input.text, input.source, result.polished.text, result.input_tokens, result.output_tokens)
     .run();
   if (Math.random() < 0.02) {
-    const keep = (Number(env.LOG_DAYS) || 30) * 86400000;
+    const keep = (Number(env.LOG_DAYS) || 7) * 86400000;
     await env.DB.prepare("DELETE FROM polish_logs WHERE at < ?").bind(now - keep).run();
   }
   const fresh = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(user.id).first();

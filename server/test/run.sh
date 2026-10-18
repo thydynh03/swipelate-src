@@ -12,7 +12,7 @@ node test/mock.mjs & MOCK=$!
 npx wrangler dev --port $PORT --persist-to "$PERSIST" \
   --var MAIL_PROVIDER:log --var ANTHROPIC_KEY:test-key --var ANTHROPIC_URL:http://127.0.0.1:$MOCK_PORT/v1/messages \
   --var PAYOS_CLIENT_ID:test-client --var PAYOS_API_KEY:test-api --var PAYOS_CHECKSUM_KEY:$CHECKSUM \
-  --var ADMIN_PIN:030504 --var PAYOS_API:http://127.0.0.1:$MOCK_PORT/v2/payment-requests >"$MAIL_LOG" 2>&1 & DEV=$!
+  --var ADMIN_PIN:local-test-pin --var PAYOS_API:http://127.0.0.1:$MOCK_PORT/v2/payment-requests >"$MAIL_LOG" 2>&1 & DEV=$!
 for _ in $(seq 1 60); do curl -s -o /dev/null $BASE/ && break; sleep 1; done
 node test/e2e.mjs; STATUS=$?
 [ $STATUS -ne 0 ] && tail -25 "$MAIL_LOG"

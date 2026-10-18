@@ -157,7 +157,7 @@ if (process.env.PERSIST) {
   check("admin overview needs admin", (await call("GET", "/admin/overview")).status === 401);
   check("user token is not admin", (await call("GET", "/admin/promos", undefined, token)).status === 401);
   check("wrong PIN refused", (await call("POST", "/admin/login", { pin: "123456" })).status === 401);
-  const signin = await call("POST", "/admin/login", { pin: process.env.ADMIN_PIN || "030504" });
+  const signin = await call("POST", "/admin/login", { pin: process.env.ADMIN_PIN || "local-test-pin" });
   const adminToken = signin.data?.token;
   check("right PIN gives an admin session", signin.status === 200 && !!adminToken);
   check("stats open with admin", (await call("GET", "/stats?days=7", undefined, adminToken)).status === 200);
