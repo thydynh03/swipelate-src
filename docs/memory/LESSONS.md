@@ -25,3 +25,4 @@
 - PowerShell: truyền `$null` cho tham số `string` của P/Invoke thành chuỗi rỗng, nên `FindWindow("Class", $null)` không tìm thấy gì. Dùng `[NullString]::Value`.
 - Script thử gửi phím (SendKeys) phải tự kiểm tra cửa sổ của nó đang ở trước rồi mới gửi; nếu không, phím và lệnh dán rơi vào ứng dụng người dùng đang mở.
 - Phím giả lập bằng SendKeys không có scan code, nên trong WebView `event.code` rỗng; mã xử lý phím nên chấp nhận cả `event.key`.
+- Đổi logo phải rà cả ảnh trong JSON-LD (`logo` của `Organization`/`SoftwareApplication` trong `website/index.html`), không chỉ favicon, `<link rel="icon">` và og:image. Lần đổi trước bỏ sót `logo-search.png` nên Google Search vẫn hiện chữ S. Mọi ảnh logo web phải sinh từ `website/assets/icon.svg`; khi thay ảnh, đặt tên mới (`-v2`) để tránh cache. Máy này không có cairosvg/inkscape: icon.svg chỉ gồm hình chữ nhật bo góc + gradient nên vẽ lại bằng Pillow (siêu lấy mẫu 2x, kiểm sai lệch với icon-512.png <1/255).

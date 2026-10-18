@@ -204,3 +204,5 @@ Xem `DECISIONS.md`. Cambridge không có API công khai → chỉ mở link. Oxf
     - Giữ nguyên 100% logic ứng dụng và quy tắc engine ưu tiên theo AGENTS.md.
 
 
+
+- 2026-10-18: M0 (plan-writing-assist mục 10) xong phía code: `website/assets/logo-search-v2.png` (1024×1024, sinh từ icon.svg) thay `logo-search.png` (đã xoá), JSON-LD trong `website/index.html` trỏ file mới, width/height 1024. Đã rà website/: mọi ảnh khác (icon-256/512, og.png, favicon.ico, manifest) đều là logo mới. Ảnh so sánh: `docs/memory/logo-compare.png`. Còn: deploy, rồi chủ dự án vào Search Console → Kiểm tra URL `https://swipelate.com/` → Yêu cầu lập chỉ mục.
