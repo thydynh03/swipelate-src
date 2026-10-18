@@ -12,6 +12,7 @@ mod account;
 mod capture;
 mod clipboard;
 mod engine;
+mod features;
 mod history;
 mod platform;
 mod popup;
@@ -462,6 +463,7 @@ pub fn run() {
             build_tray(&handle)?;
             register_hotkeys(&handle);
             telemetry::start(handle.clone());
+            features::start(handle.clone());
             updater::start(handle.clone());
             engine::warm(&handle.state::<AppState>().settings.read());
             history::prune_on_start(&handle);

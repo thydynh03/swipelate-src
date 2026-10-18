@@ -4,11 +4,13 @@
 //   MAIL_LOG  file holding wrangler dev's output, where MAIL_PROVIDER=log prints the codes
 //   CHECKSUM  the PAYOS_CHECKSUM_KEY given to wrangler dev
 import { readFileSync } from "node:fs";
-import { createHmac } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { execSync } from "node:child_process";
 import { signedText, extend } from "../src/billing.js";
 import { parseAnswer, validate } from "../src/polish.js";
 import * as contactForm from "../src/contact.js";
+import { inGrace, refusal, weight } from "../src/quota.js";
+import { text } from "../src/messages.js";
 
 const BASE = process.env.BASE || "http://127.0.0.1:8787";
 const CHECKSUM = process.env.CHECKSUM || "test-checksum";
@@ -36,6 +38,10 @@ const lastCode = async (email) => {
   return null;
 };
 const sign = (data) => createHmac("sha256", CHECKSUM).update(signedText(data)).digest("hex");
+const mockCalls = async () => (await (await fetch(`http://127.0.0.1:${process.env.MOCK_PORT || 8799}/calls`)).json()).calls;
+/** Changes the local D1 directly (only with PERSIST, as test/run.sh sets it). */
+const sql = (command) =>
+  execSync(`npx wrangler d1 execute quick-translate-stats --local --persist-to "${process.env.PERSIST}" --command "${command}"`, { stdio: "ignore" });
 
 // Pure helpers first.
 check("signedText sorts keys and blanks null", signedText({ b: 2, a: null, c: "x" }) === "a=&b=2&c=x");
@@ -54,6 +60,26 @@ check("contact: control characters removed", contactForm.validate({ message: "ab
 check("contact: honeypot looks automated", contactForm.looksAutomated({ website: "spam.example", elapsed: 9000 }));
 check("contact: instant submit looks automated", contactForm.looksAutomated({ elapsed: 500 }) && contactForm.looksAutomated({}));
 check("contact: a person is not automated", !contactForm.looksAutomated({ website: "", elapsed: 9000 }));
+check("400 characters cost 1 call, 401 cost 2", weight("a".repeat(400)) === 1 && weight("😀".repeat(401)) === 2);
+const q = { kind: "pro", month_used: 0, month_limit: 3000, extra: 0, day_used: 0, day_limit: 200, over_cost: false };
+check("fresh Pro may call", refusal(q, 2) === null);
+check("monthly allowance counts the weight", refusal({ ...q, month_used: 2999 }, 2)?.[0] === 402 && refusal({ ...q, month_used: 2999 }, 1) === null);
+check("daily cap gives 429", refusal({ ...q, day_used: 200 }, 1)?.[0] === 429);
+check("cost cap gives 402", refusal({ ...q, over_cost: true }, 1)?.[0] === 402);
+const g = { ...q, kind: "grace", day_limit: 20, day_used: 19 };
+check("grace allows 20 a day", refusal(g, 1) === null && refusal(g, 2)?.[0] === 402);
+check("English messages", text("en", "day_over", 200).startsWith("You have used today's 200") && refusal(q, 1, 0, "en") === null);
+check("English month message has English numbers", text("en", "month_over", 4000, 1000, Date.UTC(2026, 10, 1)).includes("4,000"));
+const DAY = 86400000;
+const t0 = Date.UTC(2026, 9, 18);
+check(
+  "grace lasts 3 days after Pro",
+  inGrace({ pro_until: t0 - 2.9 * DAY }, t0) && !inGrace({ pro_until: t0 - 3.1 * DAY }, t0) && !inGrace({ pro_until: 0 }, t0) && !inGrace({ pro_until: t0 + 1 }, t0),
+);
+
+// The checks below expect Trau chuốt to need Pro (the trial is spent); the
+// admin switch is tested at the end. Set before any request reads the switch.
+if (process.env.PERSIST) sql("UPDATE features SET pro_only = 1 WHERE name = 'polish'");
 
 const email = `t${Date.now()}@example.com`;
 check("bad email refused", (await call("POST", "/auth/start", { email: "nope" })).status === 400);
@@ -86,6 +112,14 @@ const callsBefore = (await (await fetch(`http://127.0.0.1:${process.env.MOCK_POR
 check("too long text refused", (await call("POST", "/polish", { text: "a".repeat(1001), tone: "fix" }, token)).status === 413);
 const callsAfter = (await (await fetch(`http://127.0.0.1:${process.env.MOCK_PORT || 8799}/calls`)).json()).calls;
 check("too long text never reaches Anthropic", callsBefore === callsAfter);
+const english = await fetch(BASE + "/polish", {
+  method: "POST",
+  headers: { "content-type": "application/json", "accept-language": "en", authorization: `Bearer ${token}` },
+  body: JSON.stringify({ text: "a".repeat(1001), ui: "en" }),
+}).then((r) => r.json());
+check("errors follow the app language", english.error === "The text is longer than 1000 characters.", english.error);
+const unsigned = await fetch(BASE + "/me", { headers: { "accept-language": "en" } }).then((r) => r.json());
+check("sign-in errors follow the app language", unsigned.error === "Not signed in.", unsigned.error);
 
 const polished = await call("POST", "/polish", { text: "I very like it", tone: "fix", lang: "en", ui: "vi" }, token);
 check("polish answers", polished.status === 200 && polished.data?.text === "I like it very much.", JSON.stringify(polished.data));
@@ -96,6 +130,8 @@ check("rewrite has no changes list", rewrite.status === 200 && rewrite.data?.cha
 // Spend the trial (the rate limit allows 10 a minute; the trial is the limit here).
 const out = await call("POST", "/polish", { text: "x", tone: "fix" }, token);
 check("third call in a minute still fine", out.status === 200, String(out.status));
+const long = await call("POST", "/polish", { text: "word ".repeat(81).trim(), tone: "fix" }, token);
+check("text over 400 characters costs 2 calls", long.status === 200 && long.data?.weight === 2 && long.data?.remaining === 25, JSON.stringify(long.data));
 
 // Payment: checkout makes a pending order, a signed webhook makes the user Pro once.
 const pay = await call("POST", "/billing/checkout", { plan: "month" }, token);
@@ -123,13 +159,48 @@ check("webhook with a bad signature refused", (await hook({ code: "00", desc: "s
 check("tampered amount fails the signature", (await hook({ code: "00", success: true, data: { ...data, amount: 1 }, signature: sign(data) })).status === 401);
 check("signed webhook accepted", (await hook({ code: "00", desc: "success", success: true, data, signature: sign(data) })).status === 200);
 const pro = await call("GET", "/me", undefined, token);
-check("user is Pro after payment", pro.data?.plan === "pro" && pro.data?.remaining === 3000 - 3, JSON.stringify(pro.data));
+check("user is Pro after payment", pro.data?.plan === "pro" && pro.data?.remaining === 3000 - 5 && pro.data?.daily_left === 200 - 5, JSON.stringify(pro.data));
 const until = pro.data?.pro_until;
 check("same webhook again accepted", (await hook({ code: "00", desc: "success", success: true, data, signature: sign(data) })).status === 200);
 const again = await call("GET", "/me", undefined, token);
 check("second webhook does not extend again", again.data?.pro_until === until, `${until} vs ${again.data?.pro_until}`);
 const unknown = { ...data, orderCode: 123 };
 check("PayOS test call for an unknown order acknowledged", (await hook({ code: "00", success: true, data: unknown, signature: sign(unknown) })).status === 200);
+
+// Top-up: 1,000 more calls this month, the end date stays.
+const top = await call("POST", "/billing/checkout", { plan: "topup" }, token);
+check("Pro can buy 1,000 more calls", top.status === 200, JSON.stringify(top.data));
+const topData = { ...data, orderCode: top.data?.orderCode, amount: 15000, description: "SW" + String(top.data?.orderCode).slice(-7) };
+check("top-up webhook accepted", (await hook({ code: "00", desc: "success", success: true, data: topData, signature: sign(topData) })).status === 200);
+const topped = await call("GET", "/me", undefined, token);
+check(
+  "top-up adds 1,000 calls and keeps the end date",
+  topped.data?.monthly_limit === 4000 && topped.data?.remaining === 4000 - 5 && topped.data?.pro_until === until,
+  JSON.stringify(topped.data),
+);
+
+// Daily cap, then 3 days of grace with 20 calls a day.
+if (process.env.PERSIST) {
+  const today = new Date().toISOString().slice(0, 10);
+  const mine = `user_id = (SELECT id FROM users WHERE email = '${email2}') AND day = '${today}'`;
+  sql(`UPDATE usage_daily SET calls = 200 WHERE ${mine}`);
+  const before = await mockCalls();
+  const capped = await call("POST", "/polish", { text: "Hi", tone: "fix" }, token);
+  check("200 calls a day gives 429", capped.status === 429, capped.data?.error);
+  check("daily cap never reaches Anthropic", before === (await mockCalls()));
+  sql(`UPDATE users SET pro_until = ${Date.now() - DAY} WHERE email = '${email2}'`);
+  const grace = await call("GET", "/me", undefined, token);
+  check(
+    "ended Pro is in grace",
+    grace.data?.plan === "free" && !!grace.data?.grace_until && grace.data?.daily_limit === 20 && grace.data?.remaining === 0,
+    JSON.stringify(grace.data),
+  );
+  sql(`UPDATE usage_daily SET calls = 19 WHERE ${mine}`);
+  check("grace still polishes", (await call("POST", "/polish", { text: "Hi", tone: "fix" }, token)).status === 200);
+  const stop = await call("POST", "/polish", { text: "Hi", tone: "fix" }, token);
+  check("grace stops at 20 a day with 402", stop.status === 402, stop.data?.error);
+  check("no top-up without running Pro", (await call("POST", "/billing/checkout", { plan: "topup" }, token)).status === 400);
+}
 
 // No trial left: 402 before Anthropic is called. The trial is emptied in the local D1 directly.
 if (process.env.PERSIST) {
@@ -146,6 +217,24 @@ if (process.env.PERSIST) {
   check("no trial left gives 402", empty.status === 402, empty.data?.error);
   check("402 never reaches Anthropic", before === after);
   globalThis.token3 = token3;
+}
+
+// Two devices at most: signing in on a third signs out the one used longest ago.
+// The code is put in D1 directly (sign-in codes are limited to 5 a minute).
+if (process.env.PERSIST) {
+  const email5 = `w${Date.now()}@example.com`;
+  const hash = createHash("sha256").update(`${email5}:123456`).digest("hex");
+  sql(
+    `INSERT INTO users (email, trial_left, created_at) VALUES ('${email5}', 30, 1); ` +
+      `INSERT INTO sessions (token_hash, user_id, device, created_at, last_seen) SELECT 'old-a', id, 'a', 1, 1000 FROM users WHERE email = '${email5}'; ` +
+      `INSERT INTO sessions (token_hash, user_id, device, created_at, last_seen) SELECT 'old-b', id, 'b', 1, 2000 FROM users WHERE email = '${email5}'; ` +
+      `INSERT INTO otps (email, code_hash, expires_at, attempts, sent_at) VALUES ('${email5}', '${hash}', ${Date.now() + 600000}, 0, ${Date.now()})`,
+  );
+  const third = await call("POST", "/auth/verify", { email: email5, code: "123456", device: "e2e" });
+  check("third device signs out the oldest", third.status === 200 && third.data?.signed_out === 1, JSON.stringify(third.data));
+  check("third device is signed in", (await call("GET", "/me", undefined, third.data?.token)).data?.max_devices === 2);
+  globalThis.token5 = third.data?.token;
+  globalThis.email5 = email5;
 }
 
 // Promo code: 3 days of Pro, once per account.
@@ -204,6 +293,24 @@ check("contact: fourth message in a minute refused", (await call("POST", "/conta
   check("contact: bad status refused", (await call("POST", "/admin/contact", { id: got[1]?.id, status: "deleted" }, adminToken)).status === 400);
   const open = await call("GET", "/admin/contact?status=new", undefined, adminToken);
   check("contact: filter by status", open.data?.messages?.length === 1 && open.data.messages[0].topic === "question");
+  // Feature switches: off makes Trau chuốt free for every signed-in account.
+  const pub = await call("GET", "/features");
+  check("anyone can read the feature switches", pub.status === 200 && pub.data?.pro_only?.polish === true && pub.data?.pro_only?.live === false, JSON.stringify(pub.data));
+  check("feature switches need admin", (await call("POST", "/admin/features", { name: "live", pro_only: true })).status === 401);
+  check("unknown feature refused", (await call("POST", "/admin/features", { name: "nope", pro_only: true }, adminToken)).status === 400);
+  const saved = await call("POST", "/admin/features", { name: "live", pro_only: true }, adminToken);
+  check("admin turns Pro on for live", saved.data?.features?.find((f) => f.name === "live")?.pro_only === 1, JSON.stringify(saved.data));
+  check("app sees live needs Pro", (await call("GET", "/features")).data?.pro_only?.live === true);
+  if (process.env.PERSIST && globalThis.token5) {
+    sql(`UPDATE users SET trial_left = 0 WHERE email = '${globalThis.email5}'`);
+    check("no trial and Pro needed gives 402", (await call("POST", "/polish", { text: "Hi", tone: "fix" }, globalThis.token5)).status === 402);
+    await call("POST", "/admin/features", { name: "polish", pro_only: false }, adminToken);
+    const free = await call("POST", "/polish", { text: "Hi", tone: "fix" }, globalThis.token5);
+    check("free Trau chuốt works without trial or Pro", free.status === 200 && free.data?.remaining === 2999, JSON.stringify(free.data));
+    const me5 = await call("GET", "/me", undefined, globalThis.token5);
+    check("free Trau chuốt spends no trial", me5.data?.trial_left === 0 && me5.data?.pro_only?.polish === false, JSON.stringify(me5.data));
+    await call("POST", "/admin/features", { name: "polish", pro_only: true }, adminToken);
+  }
   check("admin logout", (await call("POST", "/admin/logout", {}, adminToken)).status === 200);
   check("admin session gone after logout", (await call("GET", "/admin/overview", undefined, adminToken)).status === 401);
 }

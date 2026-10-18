@@ -3,8 +3,13 @@
 // `src-tauri/src/engine/writing.rs`: change both together.
 // Each call (text sent, original sentence, AI answer) is kept in `polish_logs`
 // for LOG_DAYS days (default 7) for the admin page; never in the worker log.
+// Limits (calls by length, daily and monthly caps, grace days) are in quota.js.
+// POLISH_PAUSED = "1" in wrangler.toml switches this route off without new code.
 
-import { MONTHLY_LIMIT, describe, isPro, month, sessionUser } from "./account.js";
+import { describe, sessionUser } from "./account.js";
+import { day, quota, record, refusal, weight } from "./quota.js";
+import { proOnly } from "./features.js";
+import { say, text as message, uiOf } from "./messages.js";
 import { json, limited, minuteCounter, readJson } from "./util.js";
 
 const MODEL = "claude-haiku-5-5";
@@ -111,16 +116,16 @@ const chars = (s) => [...s].length;
 
 /** Validated request fields, or an error message. */
 export function validate(body) {
-  if (!body) return { error: "Yêu cầu không hợp lệ" };
+  const ui = body?.ui === "en" ? "en" : "vi";
+  if (!body) return { error: message(ui, "bad_request") };
   const text = typeof body.text === "string" ? body.text.trim() : "";
-  if (!text) return { error: "Không có văn bản để trau chuốt" };
-  if (chars(text) > MAX_CHARS) return { error: `Câu dài quá ${MAX_CHARS} ký tự`, status: 413 };
+  if (!text) return { error: message(ui, "no_text") };
+  if (chars(text) > MAX_CHARS) return { error: message(ui, "too_long", MAX_CHARS), status: 413 };
   const source = typeof body.source === "string" ? body.source : "";
   const previous = typeof body.previous === "string" ? body.previous : "";
-  if (chars(source) > MAX_CHARS * 2 || chars(previous) > MAX_CHARS * 2) return { error: "Văn bản kèm theo quá dài", status: 413 };
+  if (chars(source) > MAX_CHARS * 2 || chars(previous) > MAX_CHARS * 2) return { error: message(ui, "context_too_long"), status: 413 };
   const tone = TONES.includes(body.tone) ? body.tone : "fix";
   const lang = /^[a-z]{2,3}(-[A-Za-z]{2,4})?$/.test(body.lang ?? "") ? body.lang : "en";
-  const ui = body.ui === "en" ? "en" : "vi";
   return { text, source, previous, tone, lang, ui };
 }
 
@@ -147,26 +152,30 @@ async function callClaude(env, input) {
 
 export async function polish(request, env) {
   const user = await sessionUser(env, request);
-  if (!user) return json({ error: "Chưa đăng nhập" }, 401);
+  if (!user) return json({ error: say(request, "not_signed_in") }, 401);
   const input = validate(await readJson(request, 16384));
   if (input.error) return json({ error: input.error }, input.status ?? 400);
   if (perUser(String(user.id)) || (await limited(env.POLISH_LIMITER, String(user.id)))) {
-    return json({ error: "Gọi quá nhanh, thử lại sau một phút" }, 429);
+    return json({ error: say(request, "too_fast") }, 429);
   }
-  if (!env.ANTHROPIC_KEY) return json({ error: "Máy chủ chưa cấu hình" }, 503);
+  if (!env.ANTHROPIC_KEY) return json({ error: say(request, "not_configured") }, 503);
+  if (env.POLISH_PAUSED === "1") return json({ error: say(request, "paused") }, 503);
 
   const now = Date.now();
-  const pro = isPro(user, now);
-  const thisMonth = month(now);
-  if (pro) {
-    const row = await env.DB.prepare("SELECT calls FROM usage WHERE user_id = ? AND month = ?").bind(user.id, thisMonth).first();
-    if ((row?.calls ?? 0) >= MONTHLY_LIMIT) {
-      return json({ error: `Đã dùng hết ${MONTHLY_LIMIT.toLocaleString("vi-VN")} lượt của tháng này` }, 402);
+  const w = weight(input.text);
+  // While the owner has Trau chuốt free (admin page), no trial is spent.
+  const open = !(await proOnly(env, now)).polish;
+  const q = await quota(env, user, now, open);
+  const trial = q.kind === "trial";
+  if (trial) {
+    // Taken before the call, so parallel requests cannot spend the same trial call twice.
+    const taken = await env.DB.prepare("UPDATE users SET trial_left = trial_left - ?1 WHERE id = ?2 AND trial_left >= ?1").bind(w, user.id).run();
+    if (!taken.meta.changes) {
+      return json({ error: say(request, user.trial_left > 0 ? "trial_long" : "trial_over") }, 402);
     }
   } else {
-    // Taken before the call, so parallel requests cannot spend the same trial call twice.
-    const taken = await env.DB.prepare("UPDATE users SET trial_left = trial_left - 1 WHERE id = ? AND trial_left > 0").bind(user.id).run();
-    if (!taken.meta.changes) return json({ error: "Đã hết lượt dùng thử. Nâng cấp Pro để dùng tiếp." }, 402);
+    const refused = refusal(q, w, now, uiOf(request));
+    if (refused) return json({ error: refused[1] }, refused[0]);
   }
 
   let result;
@@ -174,15 +183,10 @@ export async function polish(request, env) {
     result = await callClaude(env, input);
   } catch (error) {
     console.log(`polish failed: ${error.message}`);
-    if (!pro) await env.DB.prepare("UPDATE users SET trial_left = trial_left + 1 WHERE id = ?").bind(user.id).run();
-    return json({ error: "Không trau chuốt được lúc này, thử lại sau" }, 502);
+    if (trial) await env.DB.prepare("UPDATE users SET trial_left = trial_left + ? WHERE id = ?").bind(w, user.id).run();
+    return json({ error: say(request, "polish_failed") }, 502);
   }
-  await env.DB.prepare(
-    "INSERT INTO usage (user_id, month, calls, input_tokens, output_tokens) VALUES (?, ?, 1, ?, ?) " +
-      "ON CONFLICT (user_id, month) DO UPDATE SET calls = calls + 1, input_tokens = input_tokens + excluded.input_tokens, output_tokens = output_tokens + excluded.output_tokens",
-  )
-    .bind(user.id, thisMonth, result.input_tokens, result.output_tokens)
-    .run();
+  await record(env, user, w, { input: result.input_tokens, output: result.output_tokens }, now);
   // The owner reads these in the admin page; disclosed in privacy.html and deleted after LOG_DAYS days.
   await env.DB.prepare(
     "INSERT INTO polish_logs (user_id, at, tone, lang, input, source, output, input_tokens, output_tokens) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -192,8 +196,9 @@ export async function polish(request, env) {
   if (Math.random() < 0.02) {
     const keep = (Number(env.LOG_DAYS) || 7) * 86400000;
     await env.DB.prepare("DELETE FROM polish_logs WHERE at < ?").bind(now - keep).run();
+    await env.DB.prepare("DELETE FROM usage_daily WHERE day < ?").bind(day(now - 7 * 86400000)).run();
   }
   const fresh = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(user.id).first();
-  const { remaining } = await describe(env, fresh);
-  return json({ ...result.polished, remaining });
+  const { remaining, daily_left } = await describe(env, fresh, now, open);
+  return json({ ...result.polished, remaining, daily_left, weight: w });
 }

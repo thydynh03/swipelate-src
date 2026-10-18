@@ -5,13 +5,18 @@
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_opener::OpenerExt;
 
-use crate::engine::pro;
+use crate::engine::pro::{self, tr};
 use crate::{settings, AppState};
+
+/// The interface language, so server and app errors match it.
+fn ui(app: &AppHandle) -> String {
+    app.state::<AppState>().settings.read().app_language.clone()
+}
 
 fn token(app: &AppHandle) -> Result<String, String> {
     let token = app.state::<AppState>().settings.read().account_token.trim().to_string();
     if token.is_empty() {
-        return Err("Chưa đăng nhập tài khoản Swipelate".into());
+        return Err(tr(&ui(app), "Chưa đăng nhập tài khoản Swipelate", "Not signed in to Swipelate").into());
     }
     Ok(token)
 }
@@ -26,41 +31,45 @@ fn remember(app: &AppHandle, email: &str, token: &str) -> Result<(), String> {
         current.clone()
     };
     settings::save(app, &updated).map_err(|e| e.to_string())?;
+    crate::features::forget();
     let _ = app.emit("settings-changed", ());
     Ok(())
 }
 
 #[tauri::command]
-pub async fn account_start(email: String) -> Result<(), String> {
+pub async fn account_start(app: AppHandle, email: String) -> Result<(), String> {
+    let ui = ui(&app);
     let email = email.trim().to_lowercase();
     if !email.contains('@') || email.len() > 254 {
-        return Err("Email không hợp lệ".into());
+        return Err(tr(&ui, "Email không hợp lệ", "Invalid email address").into());
     }
-    pro::start(&email).await.map_err(|e| e.to_string())
+    pro::start(&email, &ui).await.map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 pub async fn account_verify(app: AppHandle, email: String, code: String) -> Result<pro::Account, String> {
+    let ui = ui(&app);
     let email = email.trim().to_lowercase();
-    let token = pro::verify(&email, &code).await.map_err(|e| e.to_string())?;
+    let (token, signed_out) = pro::verify(&email, &code, &ui).await.map_err(|e| e.to_string())?;
     remember(&app, &email, &token)?;
-    pro::me(&token).await.map_err(|e| e.to_string())
+    let mut account = pro::me(&token, &ui).await.map_err(|e| e.to_string())?;
+    account.signed_out = signed_out;
+    Ok(account)
 }
 
 #[tauri::command]
 pub async fn account_me(app: AppHandle) -> Result<pro::Account, String> {
     let token = token(&app)?;
-    match pro::me(&token).await {
-        Ok(account) => Ok(account),
-        Err(error) => Err(error.to_string()),
-    }
+    // Refreshing the account (after paying, for one) also refreshes what it may use.
+    crate::features::forget();
+    pro::me(&token, &ui(&app)).await.map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 pub async fn account_logout(app: AppHandle) -> Result<(), String> {
     if let Ok(token) = token(&app) {
         // Signed out here even when the server cannot be reached.
-        if let Err(error) = pro::logout(&token).await {
+        if let Err(error) = pro::logout(&token, &ui(&app)).await {
             crate::log(format!("logout: {error:#}"));
         }
     }
@@ -71,19 +80,21 @@ pub async fn account_logout(app: AppHandle) -> Result<(), String> {
 #[tauri::command]
 pub async fn account_redeem(app: AppHandle, code: String) -> Result<pro::Account, String> {
     let token = token(&app)?;
+    let ui = ui(&app);
     if code.trim().is_empty() {
-        return Err("Nhập mã khuyến mãi".into());
+        return Err(tr(&ui, "Nhập mã khuyến mãi", "Enter a promo code").into());
     }
-    pro::redeem(&token, &code).await.map_err(|e| e.to_string())
+    pro::redeem(&token, &code, &ui).await.map_err(|e| e.to_string())
 }
 
-/// Opens the payment page for `plan` ("month" or "year") in the browser.
+/// Opens the payment page for `plan` ("month", "year" or "topup") in the browser.
 #[tauri::command]
 pub async fn account_checkout(app: AppHandle, plan: String) -> Result<(), String> {
     let token = token(&app)?;
-    let url = pro::checkout(&token, &plan).await.map_err(|e| e.to_string())?;
+    let ui = ui(&app);
+    let url = pro::checkout(&token, &plan, &ui).await.map_err(|e| e.to_string())?;
     if !url.starts_with("https://") {
-        return Err("Link thanh toán không hợp lệ".into());
+        return Err(tr(&ui, "Link thanh toán không hợp lệ", "Invalid payment link").into());
     }
     app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
 }

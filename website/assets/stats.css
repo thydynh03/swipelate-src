@@ -97,12 +97,30 @@
 .dash section { padding-block: 0; }
 
 /* Admin gate and sections (assets/admin.js) */
-.gate { min-height: 70vh; display: grid; place-items: center; padding: 24px 16px; }
-.gate-card { width: min(360px, 100%); display: grid; gap: 12px; padding: 28px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-1); }
-.gate-card h1 { margin: 0; font-size: 1.4rem; }
-.gate-card p { margin: 0; color: var(--text-muted); }
-.gate-card input { font: inherit; font-size: 1.4rem; letter-spacing: .3em; text-align: center; padding: 10px; border-radius: 10px; border: 1px solid var(--line); background: transparent; color: var(--ink); }
-.gate-error { color: #d14343; min-height: 1.2em; }
+/* `display` below would otherwise beat the hidden attribute: the gate must go once signed in. */
+.gate[hidden], .dash[hidden] { display: none; }
+.gate {
+  /* The gate sits outside .viz-root, so it needs the same tokens. */
+  --surface-1: var(--card);
+  --line: color-mix(in srgb, var(--ink) 12%, transparent);
+  --text-muted: var(--soft);
+  min-height: calc(100vh - 140px); display: grid; place-items: center; padding: 32px 16px;
+}
+.gate-card { width: min(380px, 100%); display: grid; gap: 14px; padding: 32px 28px; text-align: center; border: 1px solid var(--line); border-radius: 20px; background: var(--surface-1); box-shadow: var(--shadow); }
+.gate-icon { width: 48px; height: 48px; margin: 0 auto 2px; display: grid; place-items: center; border-radius: 14px; background: var(--accent-soft); color: var(--accent); }
+.gate-card h1 { margin: 0; font-size: 1.35rem; }
+.gate-card p { margin: 0; color: var(--text-muted); font-size: .95rem; }
+.gate-card input { font: inherit; font-size: 1.2rem; letter-spacing: .25em; text-align: center; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--paper); color: var(--ink); outline: none; transition: border-color .15s, box-shadow .15s; }
+.gate-card input::placeholder { letter-spacing: normal; color: var(--text-muted); }
+.gate-card input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent); }
+.gate-submit { font: inherit; font-weight: 700; padding: 12px; border: 0; border-radius: 12px; background: var(--accent); color: var(--accent-ink); cursor: pointer; transition: filter .15s; }
+.gate-submit:hover { filter: brightness(1.08); }
+.gate-submit:disabled { opacity: .6; cursor: progress; }
+.gate-error { color: #e5534b; min-height: 1.2em; font-size: .9rem; }
+.gate-error:empty { display: none; }
+.feature-switch { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.feature-switch:last-child { border-bottom: 0; }
+.feature-switch input { accent-color: var(--accent); width: 18px; height: 18px; align-self: center; }
 .promo-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 14px; }
 .promo-form label { display: grid; gap: 4px; font-size: .85rem; color: var(--text-muted); }
 .promo-form input { font: inherit; color: var(--ink); padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line); background: transparent; }

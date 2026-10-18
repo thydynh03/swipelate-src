@@ -40,6 +40,8 @@ export type Polished = {
   engine: string;
   /** Pro calls left this month, when Swipelate Pro answered. */
   remaining?: number | null;
+  /** Polishes this one cost on Swipelate Pro: 2 for a text over 400 characters. */
+  weight?: number | null;
 };
 
 export type Profile = { app: string; engine: string; primary_lang: string; tone?: string };
@@ -92,9 +94,20 @@ export type Account = {
   email: string;
   plan: "free" | "pro";
   pro_until: string;
+  /** Set for 3 days after Pro ends. */
+  grace_until?: string;
   trial_left: number;
   remaining: number;
+  /** 3,000 plus the polishes bought this month. */
   monthly_limit: number;
+  topup?: number;
+  daily_limit?: number;
+  daily_left?: number;
+  resets_at?: string;
+  /** Other devices signed out by this sign-in. */
+  signed_out?: number;
+  /** Features that need Pro right now (switched in the admin page). */
+  pro_only?: { polish: boolean; live: boolean };
 };
 
 export type UpdateInfo = {

@@ -62,13 +62,22 @@ CREATE TABLE IF NOT EXISTS usage (
   PRIMARY KEY (user_id, month)
 );
 
+-- Lượt dùng theo ngày (UTC), cho trần 200 lượt/ngày (20 trong 3 ngày ân hạn).
+-- Câu dài hơn 400 ký tự tính 2 lượt, ở cả bảng này và bảng usage. Tự xoá sau 7 ngày.
+CREATE TABLE IF NOT EXISTS usage_daily (
+  user_id INTEGER NOT NULL,
+  day TEXT NOT NULL,                     -- YYYY-MM-DD
+  calls INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (user_id, day)
+);
+
 -- Đơn thanh toán. provider_ref là mã đơn gửi cho cổng thanh toán (PayOS orderCode).
 CREATE TABLE IF NOT EXISTS payments (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id INTEGER NOT NULL,
   provider TEXT NOT NULL,
   provider_ref TEXT NOT NULL UNIQUE,
-  plan TEXT NOT NULL,                    -- 'month' | 'year'
+  plan TEXT NOT NULL,                    -- 'month' | 'year' | 'topup' (thêm 1.000 lượt cho tháng trả tiền)
   amount INTEGER NOT NULL,
   currency TEXT NOT NULL DEFAULT 'VND',
   status TEXT NOT NULL DEFAULT 'pending', -- 'pending' | 'paid'
@@ -99,6 +108,16 @@ CREATE TABLE IF NOT EXISTS redemptions (
   PRIMARY KEY (user_id, code)
 );
 INSERT OR IGNORE INTO promo_codes (code, days) VALUES ('swipelate2026', 3);
+
+-- Công tắc chức năng trong trang quản trị: pro_only = 0 là miễn phí cho mọi người,
+-- 1 là phải có Pro. polish: Trau chuốt qua máy chủ (máy chủ chặn); live: dịch thời
+-- gian thực (app chặn, đọc từ GET /features).
+CREATE TABLE IF NOT EXISTS features (
+  name TEXT PRIMARY KEY,
+  pro_only INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL DEFAULT 0
+);
+INSERT OR IGNORE INTO features (name, pro_only) VALUES ('polish', 0), ('live', 0);
 
 -- Trang quản trị (website/stats.html): đăng nhập bằng PIN (secret ADMIN_PIN), phiên lưu dạng băm.
 CREATE TABLE IF NOT EXISTS admin_sessions (

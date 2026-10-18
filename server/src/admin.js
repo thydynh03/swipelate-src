@@ -5,13 +5,11 @@
 // location shares the count.
 
 import { clientNetwork, json, randomToken, readJson, sameText, sha256 } from "./util.js";
-import { MONTHLY_LIMIT, month } from "./account.js";
+import { MONTHLY_LIMIT, PRICE, month } from "./quota.js";
 
 const SESSION_TTL = 12 * 3600 * 1000;
 const NETWORK_TRIES = { max: 5, window: 15 * 60 * 1000 };
 const TOTAL_TRIES = { max: 20, window: 60 * 60 * 1000 };
-// Claude Haiku 5.5, dollars per million tokens.
-const PRICE = { input: 0.1, output: 0.5 };
 
 async function tooManyFailures(env, key, rule, now) {
   const row = await env.DB.prepare("SELECT count, first_at FROM admin_failures WHERE network = ?").bind(key).first();

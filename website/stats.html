@@ -19,7 +19,7 @@
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap">
   </noscript>
   <link rel="stylesheet" href="assets/site.css?v=0.1.27">
-  <link rel="stylesheet" href="assets/stats.css?v=0.1.27">
+  <link rel="stylesheet" href="assets/stats.css?v=0.1.32.1">
   <script>
     (function(){
       const t = localStorage.getItem("swipelate-theme");
@@ -57,10 +57,13 @@
   <!-- Behind the admin PIN: the server refuses every admin API without the session it gives. -->
   <section class="gate" id="gate" hidden>
     <form class="gate-card" id="gate-form">
+      <span class="gate-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+      </span>
       <h1>Trang quản trị</h1>
-      <p>Nhập PIN để xem thống kê.</p>
-      <input id="gate-pin" type="password" inputmode="numeric" autocomplete="off" maxlength="12" aria-label="PIN" required>
-      <button class="ghost-btn" type="submit">Vào</button>
+      <p>Nhập PIN quản trị để xem thống kê và quản lý gói Pro.</p>
+      <input id="gate-pin" type="password" autocomplete="current-password" maxlength="64" placeholder="PIN" aria-label="PIN" required>
+      <button class="gate-submit" id="gate-submit" type="submit">Đăng nhập</button>
       <p class="gate-error" id="gate-error" role="alert"></p>
     </form>
   </section>
@@ -150,6 +153,17 @@
         <figcaption><span class="card-title">Lượt Trau chuốt mỗi ngày, 30 ngày gần nhất</span></figcaption>
         <div class="table-wrap" id="pro-daily"></div>
       </figure>
+    </section>
+
+    <section class="block" aria-labelledby="h-features">
+      <div class="block-head">
+        <h2 id="h-features">Chức năng cần Pro</h2>
+        <span class="source" id="features-state"></span>
+      </div>
+      <div class="card">
+        <p class="meta">Tắt: miễn phí cho mọi người. Bật: phải có Pro mới dùng được. App nhận thay đổi trong khoảng 1 phút đến 30 phút.</p>
+        <div id="features-list"></div>
+      </div>
     </section>
 
     <section class="block" aria-labelledby="h-promo">

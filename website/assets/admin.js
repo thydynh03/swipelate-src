@@ -76,6 +76,7 @@
   $("gate-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     $("gate-error").textContent = "";
+    $("gate-submit").disabled = true;
     try {
       const response = await fetch(API + "/admin/login", {
         method: "POST",
@@ -89,8 +90,11 @@
         sessionStorage.setItem(KEY, JSON.stringify(data));
       } catch {}
       openDashboard();
+      window.scrollTo(0, 0);
     } catch (error) {
       showGate(error.message);
+    } finally {
+      $("gate-submit").disabled = false;
     }
   });
 
@@ -268,16 +272,56 @@
   $("logs-more").addEventListener("click", () => loadLogs(true).catch(() => {}));
   $("admin-signout").addEventListener("click", signOut);
 
+  // ------------------------------------------------------------ feature switches
+  const FEATURE_NAMES = {
+    polish: ["Trau chuốt qua Swipelate", "Tắt: ai đăng nhập cũng dùng được, không trừ lượt thử, vẫn giữ trần 200 lượt/ngày. Tốn tiền AI của bạn."],
+    live: ["Dịch thời gian thực", "Chạy trên máy người dùng; bật thì app đòi Pro trước khi mở."],
+  };
+
+  async function loadFeatures(data) {
+    const { features } = data || (await api("/admin/features"));
+    $("features-list").replaceChildren(
+      ...features.map((f) => {
+        const [title, hint] = FEATURE_NAMES[f.name] || [f.name, ""];
+        const box = el("input", {
+          type: "checkbox",
+          onchange: async (event) => {
+            const on = event.target.checked;
+            event.target.disabled = true;
+            $("features-state").textContent = "Đang lưu…";
+            try {
+              await loadFeatures(await api("/admin/features", { method: "POST", body: JSON.stringify({ name: f.name, pro_only: on }) }));
+              $("features-state").textContent = `Đã lưu: ${title} ${on ? "cần Pro" : "miễn phí"}`;
+            } catch (error) {
+              event.target.checked = !on;
+              event.target.disabled = false;
+              $("features-state").textContent = error.message;
+            }
+          },
+        });
+        box.checked = !!f.pro_only;
+        return el(
+          "label",
+          { class: "check feature-switch" },
+          box,
+          el("b", {}, ` ${title}: `),
+          f.pro_only ? "cần Pro" : "miễn phí",
+          el("span", { class: "meta" }, ` · ${hint}${f.updated_at ? ` · sửa lúc ${when(f.updated_at)}` : ""}`),
+        );
+      }),
+    );
+  }
+
   async function openDashboard() {
     $("gate").hidden = true;
     $("dash").hidden = false;
     window.statsLoad?.();
-    const results = await Promise.allSettled([loadOverview(), loadPromos(), loadInbox(), loadLogs()]);
+    const results = await Promise.allSettled([loadOverview(), loadFeatures(), loadPromos(), loadInbox(), loadLogs()]);
     const failed = results.find((r) => r.status === "rejected");
     if (failed && token) $("promo-state").textContent = failed.reason.message;
   }
 
-  $("refresh")?.addEventListener("click", () => token && Promise.allSettled([loadOverview(), loadPromos(), loadInbox(), loadLogs()]));
+  $("refresh")?.addEventListener("click", () => token && Promise.allSettled([loadOverview(), loadFeatures(), loadPromos(), loadInbox(), loadLogs()]));
 
   if (!API) {
     $("gate").hidden = false;

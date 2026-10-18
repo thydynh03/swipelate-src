@@ -206,6 +206,7 @@ export default function Polish({ text, source, replaceable, t, onResize }: Props
           </div>
           <p className="polish-foot">
             <span className="engine">{WRITING_ENGINE_NAMES[result.engine] ?? result.engine}</span>
+            {result.weight === 2 && <span>{t.polish_cost_two}</span>}
             {remainingLow && <span>{t.polish_remaining(result.remaining!)}</span>}
           </p>
           {note && <p className="note">{note}</p>}
