@@ -332,3 +332,96 @@ Chi phí AI cho một người dùng Pro rất thấp. Người dùng nhiều, k
 - Test Worker chạy được không cần mạng, bằng `wrangler dev` với D1 local: OTP sai 5 lần thì khoá; token giả bị từ chối; hết lượt trả 402; webhook có chữ ký sai bị từ chối; webhook gửi hai lần chỉ cộng hạn một lần.
 - `/polish` gửi văn bản dài quá giới hạn bị từ chối trước khi gọi Anthropic.
 - Thanh toán chạy ở chế độ sandbox của cổng trước khi bật thật.
+
+## 12. Tối ưu gói Pro: hạn mức, chống lạm dụng, giữ chân người dùng
+
+Viết ngày 2026-10-18. Chủ dự án đã chốt các mục (?): câu dài 2 lượt, 200 lượt/ngày, **tối đa 2 máy** (không phải 3), 3 ngày ân hạn, gói thêm 1.000 lượt giá 15.000 đ. Đã code: mục 1–5, 10, 11, 13 (branch `feat/pro-limits`). Còn: 6–9, 12, 14, 15.
+
+### 12.1 Hiện trạng (đọc từ code)
+
+| Chỗ | Đang có |
+|---|---|
+| `account.js` | `TRIAL = 30`, `MONTHLY_LIMIT = 3000`; email chỉ `trim().toLowerCase()`; số phiên đăng nhập của một tài khoản không giới hạn |
+| `polish.js` | Câu ≤ 1.000 ký tự; ≤ 10 lần/phút/người (`perUser` + `POLISH_LIMITER`); lượt Pro chỉ cộng khi gọi thành công; lượt thử bị trừ trước khi gọi và được trả lại nếu lỗi |
+| `billing.js` | Gia hạn cộng tiếp từ `pro_until` cũ, không mất ngày còn lại |
+| `writing.rs` | Có cache trên máy theo câu, giọng và cài đặt |
+| Dịch thường | App gọi thẳng Google hoặc engine offline, **không qua server**, nên Swipelate không tốn tiền |
+
+### 12.2 Có nên giới hạn số lượt dịch không
+
+**Không giới hạn dịch thường.** Dịch thường không qua server nên giới hạn không tiết kiệm được đồng nào. Nó còn phá câu "phần mềm dịch miễn phí" trên web và Store, và người dùng sẽ bỏ sang app khác. Lượt chỉ áp cho những việc tốn tiền AI của Swipelate: Trau chuốt, và Dịch bằng AI nếu sau này thêm (12.6).
+
+### 12.3 Chi phí xấu nhất của một tài khoản Pro
+
+Doanh thu 39.000 đ ≈ $1,48/tháng, chưa trừ phí cổng thanh toán (kiểm biểu phí PayOS).
+
+| Kiểu dùng | Chi phí một lượt | 3.000 lượt/tháng |
+|---|---|---|
+| Câu thường, khoảng 100 token | ~$0,00011 | ~$0,33 |
+| Câu 1.000 ký tự, kèm câu gốc tiếng Việt 2.000 ký tự, chế độ Sửa lỗi | ~$0,0005 (ước tính: ~1.300 token vào, ~700 token ra kể cả suy nghĩ) | **~$1,50, bằng cả tiền gói** |
+
+Hạn mức đếm theo lần gọi nên người gửi toàn câu dài sẽ làm gói lỗ. Đây là lỗ hổng chính cần vá.
+
+### 12.4 Việc nên làm, xếp theo mức ưu tiên
+
+**P1. Chặn lỗ, làm trước khi bật thanh toán**
+
+1. **Tính lượt theo độ dài (?)**: câu ≤ 400 ký tự tính 1 lượt, từ 401 đến 1.000 ký tự tính 2 lượt. Người dùng vẫn thấy con số "lượt" dễ hiểu, và trường hợp xấu nhất giảm còn khoảng $0,75. Sửa: `polish.js` cộng `calls + weight`; kiểm hạn mức bằng `calls + weight > MONTHLY_LIMIT`; app hiện "câu dài tính 2 lượt" khi vượt 400 ký tự.
+2. **Trần chi phí ẩn theo token**: bảng `usage` đã có `input_tokens` và `output_tokens`. Khi chi phí tháng của một người vượt **$0,80** thì trả 402 "đã vượt hạn mức dùng hợp lý", gọi tiếp được từ tháng sau. Người dùng bình thường không bao giờ chạm tới mức này. Giá Haiku để trong hằng số hoặc biến `wrangler.toml`, dùng chung công thức với `admin.js` (`month_cost_usd`).
+3. **Trần theo ngày: 200 lượt/ngày (?)**. Người dùng nhiều chỉ khoảng 30 lượt/ngày. Trần này chặn script và tài khoản dùng chung, vì một người không thể tiêu 3.000 lượt trong 2 ngày. Sửa: thêm bảng `usage_daily (user_id, day, calls)`, hoặc đếm từ `polish_logs` (đã có `at`, giữ 7 ngày).
+4. **Ngân sách tổng ở Anthropic Console**: chủ dự án tự đặt spend limit hằng tháng cho key của Worker, ví dụ $20. Thêm cờ `POLISH_PAUSED` trong `wrangler.toml` để tắt `/polish` mà không phải deploy code.
+
+**P2. Chống lạm dụng tài khoản**
+
+5. **Giới hạn thiết bị: tối đa 2 phiên**. Đăng nhập trên máy thứ 3 thì xoá phiên có `last_seen` cũ nhất (`account.js`, sau `INSERT INTO sessions`). Chặn một tài khoản Pro dùng chung cho cả nhóm. Trang Tài khoản liệt kê các máy và có nút "Đăng xuất máy này".
+6. **Chuẩn hoá email cho lượt thử**: với Gmail, bỏ dấu chấm và phần `+tag` (`a.b+x@gmail.com` → `ab@gmail.com`). Chỉ dùng khoá chuẩn hoá này để chống tạo nhiều tài khoản thử, còn mã OTP vẫn gửi về email gốc. Thêm cột `email_key` có `UNIQUE`.
+7. **Giới hạn số tài khoản mới theo mạng**: tối đa 3 tài khoản mới/ngày/mạng (`clientNetwork` đã có).
+8. **Bảo vệ hạn mức email OTP**: gói miễn phí của Resend có giới hạn theo ngày và theo tháng (kiểm số hiện tại trên trang giá Resend). Kẻ phá có thể xin OTP liên tục để đốt hạn mức, khiến người thật không đăng nhập được. `AUTH_LIMITER` và `RESEND_AFTER` đã có; thêm một trần tổng số OTP/ngày cho cả server, khi vượt thì báo "thử lại sau" và ghi log cho admin.
+
+**P3. Giữ chân và tăng gia hạn**
+
+PayOS là chuyển khoản một lần, không tự trừ tiền hằng tháng, nên gia hạn phụ thuộc vào việc nhắc người dùng.
+
+9. **Nhắc gia hạn**: gửi email 3 ngày trước `pro_until` qua Resend, chạy bằng Cron Trigger của Worker mỗi ngày một lần. App hiện dải "Pro còn N ngày · Gia hạn" khi còn ≤ 5 ngày.
+10. **3 ngày ân hạn sau khi hết hạn (?)**: vẫn dùng được với tối đa 20 lượt/ngày. Chi phí gần như bằng 0, mà người dùng không bị cắt ngang giữa việc.
+11. **Hiện lượt rõ ràng**: còn bao nhiêu lượt, ngày đặt lại lượt (đầu tháng), và cảnh báo khi đã dùng 80%. `describe()` đã trả `remaining`; thêm `resets_at` và `daily_left`.
+12. **Đẩy gói năm**: trang giá ghi "390.000 đ/năm, tương đương 32.500 đ/tháng". Gói năm giảm số lần phải nhắc gia hạn và giảm phí giao dịch trên mỗi tháng.
+13. **Gói thêm lượt (?)**: ví dụ 1.000 lượt giá 15.000 đ, chỉ dùng trong tháng mua. Dành cho người hết lượt giữa tháng mà không muốn đợi. Chỉ làm khi admin thấy có người chạm trần thật.
+
+**P4. Đo đạc (admin)**
+
+14. `stats.html`: thêm top 20 người dùng theo chi phí tháng, số người chạm trần ngày/tháng, tỉ lệ dùng thử chuyển sang Pro, và số Pro sắp hết hạn trong 7 ngày.
+15. Cảnh báo khi tổng chi phí AI trong tháng vượt X% doanh thu tháng (doanh thu tính từ bảng `payments`).
+
+### 12.5 Không nên làm
+
+- **Cache kết quả trên server**: app đã cache trên máy. Người dùng bấm lại một câu thường là muốn một bản viết khác, nên trả lại kết quả cũ là sai ý họ.
+- **Nhiều bậc giá (Lite/Pro/Max)** ở bản đầu: phân vân giữa nhiều gói làm người mua chậm quyết định, và mỗi bậc lại thêm code thanh toán. Giữ một gói Pro cộng gói thêm lượt.
+- **Hạ model xuống rẻ hơn Haiku**: chi phí trung bình $0,33/tháng đã rất thấp so với giá gói; chất lượng viết lại mới là lý do người dùng trả tiền.
+
+### 12.6 Mở rộng giá trị Pro (để sau)
+
+**Dịch bằng AI (?)**: dịch đoạn chọn bằng Haiku, hiểu ngữ cảnh và thuật ngữ, dùng chung lượt với Trau chuốt. Dịch Google vẫn miễn phí và không giới hạn. Không áp cho phụ đề trực tiếp: mỗi dòng phụ đề là một lần gọi, sẽ đốt lượt rất nhanh.
+
+### 12.7 Thứ tự làm
+
+| Đợt | Việc | Ghi chú |
+|---|---|---|
+| A | 1, 2, 3, 4 | Trước khi bật PayOS. Test: câu 401 ký tự trừ 2 lượt; vượt trần ngày trả 429; vượt trần chi phí trả 402; `POLISH_PAUSED` trả 503 |
+| B | 5, 6, 7, 8 | Cùng đợt với đăng nhập OTP lên production |
+| C | 9, 10, 11, 12 | Sau khi có người trả tiền đầu tiên |
+| D | 13, 14, 15, 12.6 | Khi có số liệu thật từ admin |
+
+Cập nhật `terms.html` (mục dùng hợp lý: tính lượt theo độ dài, trần ngày, 3 thiết bị) và `pricing.html` trong cùng đợt với thay đổi tương ứng.
+
+### 12.8 Công tắc chức năng Pro (đã làm 2026-10-18)
+
+Chủ dự án bật/tắt trong trang quản trị (`stats.html`, khối "Chức năng cần Pro"). Tắt: miễn phí cho mọi người; bật: phải có Pro (Pro hoặc 3 ngày ân hạn).
+
+| Chức năng | Ai chặn | Khi tắt (miễn phí) |
+|---|---|---|
+| `polish`: Trau chuốt qua server | Server (`polish.js`) | Vẫn phải đăng nhập email; không trừ lượt thử; vẫn 200 lượt/ngày, 3.000/tháng, trần chi phí |
+| `live`: dịch thời gian thực | App (`src-tauri/src/features.rs`, đọc `GET /features`) | Không cần tài khoản |
+
+- Bảng D1 `features`, mặc định cả hai tắt (miễn phí). Server đọc lại sau tối đa 30 giây; app nhớ 30 phút, và hỏi lại server trước khi từ chối người dùng.
+- `live` chạy trên máy người dùng nên có thể bị lách (chặn mạng tới server thì app cho dùng). Chấp nhận được: chỉ là chức năng thu phí, không tốn tiền của chủ dự án.

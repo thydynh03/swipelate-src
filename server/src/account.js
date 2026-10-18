@@ -3,9 +3,13 @@
 
 import { clientNetwork, json, limited, minuteCounter, randomToken, readJson, sameText, sha256 } from "./util.js";
 import { codeMessage, sendMail } from "./mail.js";
+import { say } from "./messages.js";
+import { GRACE_DAYS, LONG_CHARS, TRIAL, isPro, left, quota, resets } from "./quota.js";
+import { proOnly } from "./features.js";
 
-export const TRIAL = 30;
-export const MONTHLY_LIMIT = 3000;
+export { MONTHLY_LIMIT, isPro, month } from "./quota.js";
+/** Signing in on one more device signs out the one used longest ago. */
+export const MAX_DEVICES = 2;
 const CODE_TTL = 10 * 60 * 1000;
 const RESEND_AFTER = 60 * 1000;
 const MAX_ATTEMPTS = 5;
@@ -13,7 +17,6 @@ const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
 
 const startsPerNetwork = minuteCounter(5);
 
-export const month = (now = Date.now()) => new Date(now).toISOString().slice(0, 7);
 const codeHash = (email, code) => sha256(`${email}:${code}`);
 
 /** The signed-in user for the request's bearer token, or null. */
@@ -36,24 +39,29 @@ export async function sessionUser(env, request) {
   return user;
 }
 
-export const isPro = (user, now = Date.now()) => user.pro_until > now;
+const iso = (ms) => (ms ? new Date(ms).toISOString() : "");
 
-/** Calls this user can still make: this month's Pro allowance, or the trial. */
-export async function remaining(env, user, now = Date.now()) {
-  if (!isPro(user, now)) return user.trial_left;
-  const row = await env.DB.prepare("SELECT calls FROM usage WHERE user_id = ? AND month = ?").bind(user.id, month(now)).first();
-  return Math.max(MONTHLY_LIMIT - (row?.calls ?? 0), 0);
-}
-
-export async function describe(env, user) {
-  const pro = isPro(user);
+export async function describe(env, user, now = Date.now(), open) {
+  const free = await proOnly(env, now);
+  const q = await quota(env, user, now, open ?? !free.polish);
   return {
     email: user.email,
-    plan: pro ? "pro" : "free",
-    pro_until: user.pro_until ? new Date(user.pro_until).toISOString() : "",
+    plan: isPro(user, now) ? "pro" : "free",
+    pro_until: iso(user.pro_until),
+    // Set while Pro has ended less than GRACE_DAYS ago.
+    grace_until: q.kind === "grace" ? iso(user.pro_until + GRACE_DAYS * 86400000) : "",
     trial_left: user.trial_left,
-    remaining: await remaining(env, user),
-    monthly_limit: MONTHLY_LIMIT,
+    // Calls left: this month's Pro allowance, or the trial.
+    remaining: left(user, q),
+    monthly_limit: q.month_limit,
+    topup: q.extra,
+    daily_limit: q.day_limit,
+    daily_left: Math.max(q.day_limit - q.day_used, 0),
+    resets_at: iso(resets(now).month),
+    long_chars: LONG_CHARS,
+    max_devices: MAX_DEVICES,
+    // Features that need Pro right now (admin page switches); the rest are free.
+    pro_only: free,
   };
 }
 
@@ -61,16 +69,16 @@ export async function describe(env, user) {
 export async function start(request, env) {
   const where = clientNetwork(request);
   if (startsPerNetwork(where) || (await limited(env.AUTH_LIMITER, where))) {
-    return json({ error: "Gửi mã quá nhiều lần, thử lại sau một phút" }, 429);
+    return json({ error: say(request, "auth_too_many") }, 429);
   }
   const body = await readJson(request, 1024);
   const email = String(body?.email ?? "").trim().toLowerCase();
-  if (!EMAIL.test(email)) return json({ error: "Email không hợp lệ" }, 400);
+  if (!EMAIL.test(email)) return json({ error: say(request, "email_invalid") }, 400);
 
   const now = Date.now();
   const previous = await env.DB.prepare("SELECT sent_at FROM otps WHERE email = ?").bind(email).first();
   if (previous && now - previous.sent_at < RESEND_AFTER) {
-    return json({ error: "Vừa gửi mã tới email này, đợi một phút rồi thử lại" }, 429);
+    return json({ error: say(request, "code_just_sent") }, 429);
   }
   const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, "0");
   await env.DB.prepare(
@@ -84,7 +92,7 @@ export async function start(request, env) {
   } catch (error) {
     console.log(`mail failed: ${error.message}`);
     await env.DB.prepare("DELETE FROM otps WHERE email = ?").bind(email).run();
-    return json({ error: "Không gửi được email, thử lại sau" }, 502);
+    return json({ error: say(request, "mail_failed") }, 502);
   }
   return json({ ok: true });
 }
@@ -94,38 +102,43 @@ export async function verify(request, env) {
   const body = await readJson(request, 1024);
   const email = String(body?.email ?? "").trim().toLowerCase();
   const code = String(body?.code ?? "").trim();
-  if (!EMAIL.test(email) || !/^\d{6}$/.test(code)) return json({ error: "Mã không đúng" }, 400);
+  if (!EMAIL.test(email) || !/^\d{6}$/.test(code)) return json({ error: say(request, "code_wrong") }, 400);
 
   const now = Date.now();
   const otp = await env.DB.prepare("SELECT * FROM otps WHERE email = ?").bind(email).first();
-  if (!otp || otp.expires_at < now) return json({ error: "Mã đã hết hạn, xin mã mới" }, 400);
-  if (otp.attempts >= MAX_ATTEMPTS) return json({ error: "Nhập sai quá 5 lần, xin mã mới" }, 429);
+  if (!otp || otp.expires_at < now) return json({ error: say(request, "code_expired") }, 400);
+  if (otp.attempts >= MAX_ATTEMPTS) return json({ error: say(request, "code_locked") }, 429);
   if (!sameText(await codeHash(email, code), otp.code_hash)) {
     // Counted before answering, so parallel guesses cannot get past the limit.
     await env.DB.prepare("UPDATE otps SET attempts = attempts + 1 WHERE email = ?").bind(email).run();
     const left = MAX_ATTEMPTS - otp.attempts - 1;
-    return json({ error: left > 0 ? `Mã không đúng, còn ${left} lần thử` : "Nhập sai quá 5 lần, xin mã mới" }, left > 0 ? 400 : 429);
+    return json({ error: left > 0 ? say(request, "code_wrong_left", left) : say(request, "code_locked") }, left > 0 ? 400 : 429);
   }
 
   // A code works once: deleting it is the claim, so a second request with it fails here.
   const claimed = await env.DB.prepare("DELETE FROM otps WHERE email = ? AND code_hash = ?").bind(email, otp.code_hash).run();
-  if (!claimed.meta.changes) return json({ error: "Mã đã hết hạn, xin mã mới" }, 400);
+  if (!claimed.meta.changes) return json({ error: say(request, "code_expired") }, 400);
 
   const token = randomToken();
   const device = String(body?.device ?? "").slice(0, 80);
-  await env.DB.batch([
+  const [, , dropped] = await env.DB.batch([
     env.DB.prepare("INSERT OR IGNORE INTO users (email, trial_left, created_at) VALUES (?, ?, ?)").bind(email, TRIAL, now),
     env.DB.prepare(
       "INSERT INTO sessions (token_hash, user_id, device, created_at, last_seen) SELECT ?, id, ?, ?, ? FROM users WHERE email = ?",
     ).bind(await sha256(token), device, now, now, email),
+    // At most MAX_DEVICES sessions: the new one stays, the ones used longest ago go.
+    env.DB.prepare(
+      "DELETE FROM sessions WHERE user_id = (SELECT id FROM users WHERE email = ?1) AND token_hash NOT IN " +
+        "(SELECT token_hash FROM sessions WHERE user_id = (SELECT id FROM users WHERE email = ?1) ORDER BY last_seen DESC, created_at DESC LIMIT ?2)",
+    ).bind(email, MAX_DEVICES),
   ]);
-  return json({ token });
+  return json({ token, signed_out: dropped.meta.changes ?? 0 });
 }
 
 /** POST /auth/logout: ends this session. */
 export async function logout(request, env) {
   const user = await sessionUser(env, request);
-  if (!user) return json({ error: "Chưa đăng nhập" }, 401);
+  if (!user) return json({ error: say(request, "not_signed_in") }, 401);
   await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(user.token_hash).run();
   return json({ ok: true });
 }
@@ -133,7 +146,7 @@ export async function logout(request, env) {
 /** GET /me: plan, end date, calls left. */
 export async function me(request, env) {
   const user = await sessionUser(env, request);
-  if (!user) return json({ error: "Chưa đăng nhập" }, 401);
+  if (!user) return json({ error: say(request, "not_signed_in") }, 401);
   return json(await describe(env, user));
 }
 
@@ -143,19 +156,19 @@ const DAY = 86400000;
 /** POST /redeem {code}: a promo code adds its days of Pro, once per account. */
 export async function redeem(request, env) {
   const user = await sessionUser(env, request);
-  if (!user) return json({ error: "Chưa đăng nhập" }, 401);
+  if (!user) return json({ error: say(request, "not_signed_in") }, 401);
   // Few tries a minute, so codes cannot be guessed.
-  if (redeemsPerUser(String(user.id))) return json({ error: "Thử quá nhiều lần, đợi một phút" }, 429);
+  if (redeemsPerUser(String(user.id))) return json({ error: say(request, "redeem_too_many") }, 429);
   const body = await readJson(request, 1024);
   const code = String(body?.code ?? "").trim().toLowerCase();
-  const invalid = json({ error: "Mã không hợp lệ hoặc đã hết hạn" }, 400);
+  const invalid = json({ error: say(request, "promo_invalid") }, 400);
   if (!code || code.length > 40) return invalid;
 
   const now = Date.now();
   const promo = await env.DB.prepare("SELECT * FROM promo_codes WHERE code = ?").bind(code).first();
   if (!promo || !promo.active || promo.starts_at > now || (promo.expires_at && promo.expires_at < now)) return invalid;
   const claimed = await env.DB.prepare("INSERT OR IGNORE INTO redemptions (user_id, code, at) VALUES (?, ?, ?)").bind(user.id, code, now).run();
-  if (!claimed.meta.changes) return json({ error: "Tài khoản này đã dùng mã này rồi" }, 409);
+  if (!claimed.meta.changes) return json({ error: say(request, "promo_used") }, 409);
   const counted = await env.DB.prepare("UPDATE promo_codes SET used = used + 1 WHERE code = ? AND (max_uses = 0 OR used < max_uses)").bind(code).run();
   if (!counted.meta.changes) {
     await env.DB.prepare("DELETE FROM redemptions WHERE user_id = ? AND code = ?").bind(user.id, code).run();

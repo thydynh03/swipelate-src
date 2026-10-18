@@ -43,6 +43,8 @@ pub struct Polished {
     pub engine: String,
     /// Pro calls left this month, when Swipelate Pro answered.
     pub remaining: Option<u32>,
+    /// Calls this polish cost on Swipelate Pro: 2 for a text over 400 characters.
+    pub weight: Option<u32>,
     /// Input and output tokens the model reported, for measuring cost.
     #[serde(skip)]
     pub usage: (u64, u64),
