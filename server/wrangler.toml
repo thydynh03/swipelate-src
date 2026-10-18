@@ -36,6 +36,15 @@ namespace_id = "1003"
   limit = 10
   period = 60
 
+# Form liên hệ trên web: mỗi địa chỉ mạng tối đa 3 tin mỗi phút (thêm 5 tin/ngày, đếm trong D1).
+[[ratelimits]]
+name = "CONTACT_LIMITER"
+namespace_id = "1004"
+
+  [ratelimits.simple]
+  limit = 3
+  period = 60
+
 # Biến không bí mật. Bí mật đặt bằng `npx wrangler secret put <TÊN>`:
 #   ANTHROPIC_KEY, RESEND_KEY, PAYOS_CLIENT_ID, PAYOS_API_KEY, PAYOS_CHECKSUM_KEY, ADMIN_PIN
 [vars]
@@ -44,3 +53,5 @@ MAIL_FROM = "Swipelate <no-reply@swipelate.com>"
 PUBLIC_SITE = "https://swipelate.com"
 # Số ngày giữ nhật ký Trau chuốt (polish_logs) cho trang quản trị.
 LOG_DAYS = "7"
+# Email nhận thông báo khi có tin liên hệ mới (không phải bí mật). Để trống thì không gửi.
+# CONTACT_NOTIFY = "ban@vi-du.com"

@@ -27,6 +27,7 @@ dist-ssr
 
 # wrangler local state
 server/.wrangler/
+website/.wrangler/
 
 # Store packages
 *.msix

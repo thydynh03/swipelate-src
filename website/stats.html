@@ -177,6 +177,22 @@
       </figure>
     </section>
 
+    <section class="block" aria-labelledby="h-inbox">
+      <div class="block-head">
+        <h2 id="h-inbox">Hộp thư liên hệ</h2>
+        <span class="source" id="inbox-note">Tin gửi từ trang Liên hệ, giữ 180 ngày</span>
+      </div>
+      <div class="logs-search" role="group" aria-label="Lọc tin">
+        <select id="inbox-filter">
+          <option value="new">Chưa xử lý</option>
+          <option value="done">Đã xử lý</option>
+          <option value="">Tất cả</option>
+        </select>
+      </div>
+      <div class="logs" id="inbox"></div>
+      <button class="ghost-btn" id="inbox-more" type="button" hidden>Xem thêm</button>
+    </section>
+
     <section class="block" aria-labelledby="h-logs">
       <div class="block-head">
         <h2 id="h-logs">Nhật ký AI</h2>
@@ -197,6 +213,6 @@
 
   <script src="assets/stats-config.js?v=0.1.32"></script>
   <script src="assets/stats.js?v=0.1.32" defer></script>
-  <script src="assets/admin.js?v=0.1.32" defer></script>
+  <script src="assets/admin.js?v=0.1.33" defer></script>
 </body>
 </html>

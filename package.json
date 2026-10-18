@@ -1,7 +1,7 @@
 {
   "name": "swipelate",
   "private": true,
-  "license": "MIT",
+  "license": "UNLICENSED",
   "version": "0.1.32",
   "type": "module",
   "scripts": {

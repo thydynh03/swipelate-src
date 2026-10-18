@@ -1,7 +1,11 @@
 name: release
 
-# Builds the installers and publishes them as a GitHub release.
-# Asset names are fixed so the website can link to releases/latest/download/<name>.
+# Builds the installers and publishes them as a release of the PUBLIC repository
+# thydynh03/swipelate, which holds only a README and the releases; this repository
+# (the source) is private. Asset names are fixed so the website can link to
+# releases/latest/download/<name>, and installed apps check that repository for updates.
+# Needs secret RELEASE_TOKEN: a fine-grained token with "Contents: read and write"
+# on thydynh03/swipelate only (docs/private-source.md).
 
 on:
   push:
@@ -13,10 +17,11 @@ on:
         required: true
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   TAG: ${{ inputs.tag || github.ref_name }}
+  PUBLIC_REPO: thydynh03/swipelate
 
 jobs:
   build:
@@ -96,6 +101,7 @@ jobs:
         with:
           path: src
           ref: ${{ env.TAG }}
+          fetch-depth: 0
       - name: Pack the browser extension
         working-directory: src/extension
         run: |
@@ -116,13 +122,31 @@ jobs:
       - name: Checksums
         working-directory: out
         run: sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - name: Release notes
+        # docs/release-notes/<tag>.md when it exists; otherwise the commit subjects since the
+        # previous tag. Generated notes would come from the public repository, which has no history.
+        working-directory: src
+        run: |
+          git fetch --tags --quiet origin
+          if [ -f "docs/release-notes/$TAG.md" ]; then
+            cp "docs/release-notes/$TAG.md" ../notes.md
+          else
+            previous=$(git describe --tags --abbrev=0 "$TAG^" 2>/dev/null || true)
+            git log --no-merges --pretty='- %s' ${previous:+"$previous.."}"$TAG" > ../notes.md
+          fi
+          cat ../notes.md
       - name: Publish release
         env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          GH_REPO: ${{ env.PUBLIC_REPO }}
         run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::Secret RELEASE_TOKEN is missing (docs/private-source.md)"; exit 1
+          fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" out/* --clobber
           else
-            gh release create "$TAG" out/* --title "Swipelate ${TAG#v}" --generate-notes
+            # The tag is created on the public repository's main (README only), so the
+            # "Source code" archives GitHub adds to every release hold no source.
+            gh release create "$TAG" out/* --target main --title "Swipelate ${TAG#v}" --notes-file notes.md
           fi

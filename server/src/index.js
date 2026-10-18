@@ -1,11 +1,13 @@
 // Máy chủ của Swipelate (Cloudflare Worker + D1):
 // - thống kê ẩn danh: app và web gửi POST /ping, dashboard đọc GET /stats;
-// - tài khoản và gói Pro cho Trau chuốt: /auth/*, /me, /polish, /billing/*.
-import { CORS, json, network } from "./util.js";
+// - tài khoản và gói Pro cho Trau chuốt: /auth/*, /me, /polish, /billing/*;
+// - form liên hệ trên web: POST /contact, đọc trong trang quản trị.
+import { CORS, dailySender, json, network } from "./util.js";
 import { logout, me, redeem, start, verify } from "./account.js";
 import { polish } from "./polish.js";
 import { checkout, webhook } from "./billing.js";
 import * as admin from "./admin.js";
+import { contact } from "./contact.js";
 
 const KINDS = new Set(["app", "web"]);
 const ID = /^[A-Za-z0-9-]{8,64}$/;
@@ -32,26 +34,6 @@ function tooFast(address, now) {
   return slot.count > PER_MINUTE;
 }
 
-// Muối của ngày hôm nay, giữ trong bộ nhớ của worker để khỏi đọc lại mỗi lần.
-let salt = { day: "", value: "" };
-
-/** Mã băm của địa chỉ gửi, chỉ có nghĩa trong ngày: muối đổi mỗi ngày và dòng cũ bị xoá. */
-async function sender(env, day, address) {
-  if (salt.day !== day) {
-    const fresh = crypto.randomUUID();
-    const [, row] = await env.DB.batch([
-      env.DB.prepare("INSERT OR IGNORE INTO salts (day, salt) VALUES (?, ?)").bind(day, fresh),
-      env.DB.prepare("SELECT salt FROM salts WHERE day = ?").bind(day),
-      env.DB.prepare("DELETE FROM salts WHERE day < ?").bind(day),
-      env.DB.prepare("DELETE FROM senders WHERE day < ?").bind(day),
-    ]);
-    salt = { day, value: row.results[0].salt };
-  }
-  const bytes = new TextEncoder().encode(`${salt.value}|${address}`);
-  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
-  return [...digest.slice(0, 12)].map((b) => b.toString(16).padStart(2, "0")).join("");
-}
-
 const ROUTES = {
   "POST /auth/start": start,
   "POST /auth/verify": verify,
@@ -61,6 +43,7 @@ const ROUTES = {
   "POST /polish": polish,
   "POST /billing/checkout": checkout,
   "POST /billing/webhook": webhook,
+  "POST /contact": contact,
   "POST /admin/login": admin.login,
   "POST /admin/logout": admin.adminOnly(admin.logout),
   "GET /admin/overview": admin.adminOnly(admin.overview),
@@ -68,6 +51,8 @@ const ROUTES = {
   "POST /admin/promos": admin.adminOnly(admin.savePromo),
   "GET /admin/redemptions": admin.adminOnly(admin.listRedemptions),
   "GET /admin/polish-logs": admin.adminOnly(admin.listPolishLogs),
+  "GET /admin/contact": admin.adminOnly(admin.listContact),
+  "POST /admin/contact": admin.adminOnly(admin.markContact),
 };
 
 export default {
@@ -108,7 +93,7 @@ export default {
         .first();
       if (known) return json({ ok: true });
 
-      const from = await sender(env, day, address);
+      const from = await dailySender(env, day, address);
       // Đọc trước khi ghi: địa chỉ đã hết lượt thì không tốn lượt ghi nào của cơ sở dữ liệu.
       const used = await env.DB.prepare("SELECT n FROM senders WHERE day = ? AND sender = ?").bind(day, from).first();
       if (used && used.n >= DAILY_NEW_IDS) return json({ error: "too many requests" }, 429);

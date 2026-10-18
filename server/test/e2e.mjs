@@ -8,6 +8,7 @@ import { createHmac } from "node:crypto";
 import { execSync } from "node:child_process";
 import { signedText, extend } from "../src/billing.js";
 import { parseAnswer, validate } from "../src/polish.js";
+import * as contactForm from "../src/contact.js";
 
 const BASE = process.env.BASE || "http://127.0.0.1:8787";
 const CHECKSUM = process.env.CHECKSUM || "test-checksum";
@@ -43,6 +44,16 @@ check("extend counts from now when expired", extend(1000, 1, Date.UTC(2026, 4, 1
 check("parseAnswer reads fenced JSON", parseAnswer('```json\n{"text":"Hi","warning":"null"}\n```')?.warning === "");
 check("validate refuses 1001 characters", validate({ text: "a".repeat(1001) }).status === 413);
 check("validate counts emoji as one character", !validate({ text: "😀".repeat(1000) }).error);
+check("contact: short message refused", contactForm.validate({ message: "hi" }).status === 400);
+check("contact: 4001 characters refused", contactForm.validate({ message: "😀".repeat(4001) }).status === 413);
+check("contact: 4000 emoji accepted", !contactForm.validate({ message: "😀".repeat(4000) }).error);
+check("contact: bad email refused", contactForm.validate({ message: "Ứng dụng bị treo khi mở", email: "a@b" }).status === 400);
+check("contact: four links refused", contactForm.validate({ message: "x http://a.vn https://b.vn www.c.vn http://d.vn" }).status === 400);
+check("contact: unknown topic becomes other", contactForm.validate({ message: "Ứng dụng bị treo khi mở", topic: "<b>" }).message?.topic === "other");
+check("contact: control characters removed", contactForm.validate({ message: "abc‮def ghi jkl" }).message?.message === "abcdef ghi jkl");
+check("contact: honeypot looks automated", contactForm.looksAutomated({ website: "spam.example", elapsed: 9000 }));
+check("contact: instant submit looks automated", contactForm.looksAutomated({ elapsed: 500 }) && contactForm.looksAutomated({}));
+check("contact: a person is not automated", !contactForm.looksAutomated({ website: "", elapsed: 9000 }));
 
 const email = `t${Date.now()}@example.com`;
 check("bad email refused", (await call("POST", "/auth/start", { email: "nope" })).status === 400);
@@ -151,8 +162,16 @@ if (process.env.PERSIST) {
   check("promo Pro can polish", used.status === 200 && used.data?.remaining === 2999, JSON.stringify(used.data));
 }
 
+// Contact form: stored for the admin page; bots get "ok" and nothing is stored.
+const contactMessage = { topic: "bug", name: "Lan", email: "Lan@Example.com", message: "Popup không hiện trong Word <script>", version: "0.1.32", elapsed: 8000 };
+check("contact: honeypot answered ok", (await call("POST", "/contact", { ...contactMessage, website: "x" })).status === 200);
+check("contact: message accepted", (await call("POST", "/contact", contactMessage)).status === 200);
+check("contact: second message accepted", (await call("POST", "/contact", { ...contactMessage, topic: "question", email: "" })).status === 200);
+check("contact: fourth message in a minute refused", (await call("POST", "/contact", contactMessage)).status === 429);
+
 // Admin: PIN, then every admin route needs the session.
 {
+  check("contact list needs admin", (await call("GET", "/admin/contact")).status === 401);
   check("stats need admin", (await call("GET", "/stats?days=7")).status === 401);
   check("admin overview needs admin", (await call("GET", "/admin/overview")).status === 401);
   check("user token is not admin", (await call("GET", "/admin/promos", undefined, token)).status === 401);
@@ -176,6 +195,15 @@ if (process.env.PERSIST) {
   check("promo not started yet refused", (await call("POST", "/redeem", { code: "later2026" }, token)).status === 400);
   await call("POST", "/admin/promos", { code: "later2026", days: 7, active: false }, adminToken);
   check("switched-off promo refused", (await call("POST", "/redeem", { code: "later2026" }, token)).status === 400);
+  const inbox = await call("GET", "/admin/contact", undefined, adminToken);
+  const got = inbox.data?.messages ?? [];
+  check("contact: only the two real messages stored", got.length === 2, JSON.stringify(got).slice(0, 300));
+  check("contact: text kept as sent, email lower case", got[1]?.message === contactMessage.message && got[1]?.email === "lan@example.com" && got[1]?.topic === "bug");
+  check("overview counts new messages", (await call("GET", "/admin/overview", undefined, adminToken)).data?.contact_new === 2);
+  check("contact: mark done", (await call("POST", "/admin/contact", { id: got[1]?.id, status: "done" }, adminToken)).status === 200);
+  check("contact: bad status refused", (await call("POST", "/admin/contact", { id: got[1]?.id, status: "deleted" }, adminToken)).status === 400);
+  const open = await call("GET", "/admin/contact?status=new", undefined, adminToken);
+  check("contact: filter by status", open.data?.messages?.length === 1 && open.data.messages[0].topic === "question");
   check("admin logout", (await call("POST", "/admin/logout", {}, adminToken)).status === 200);
   check("admin session gone after logout", (await call("GET", "/admin/overview", undefined, adminToken)).status === 401);
 }

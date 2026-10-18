@@ -231,12 +231,12 @@ export const DICTIONARY = {
     up_to_date: (ver: string) => `Bạn đang dùng bản mới nhất (${ver}).`,
     update_now: "Cập nhật ngay",
     downloading_installer: (pct: number | null) => (pct !== null ? `Đang tải ${pct}%` : "Cập nhật ngay"),
-    view_github: "Xem trên GitHub",
+    view_release_notes: "Xem ghi chú phát hành",
     auto_check_update: "Tự kiểm tra bản mới khi mở app và mỗi ngày",
     about_notice:
       "Bộ cài được kiểm tra mã SHA-256 trước khi chạy. Trên Windows app tự đóng, cài bản mới rồi mở lại.",
     about_license_text:
-      "Bản quyền © 2026 thydynh03. Phần mềm phát hành theo giấy phép MIT: bạn được dùng, sao chép và sửa đổi miễn phí, kèm theo thông báo bản quyền. Phần mềm được cung cấp nguyên trạng, không có bảo hành.",
+      "Bản quyền © 2026 thydynh03. Swipelate miễn phí cho cá nhân và công việc; bạn được chia sẻ bộ cài chính thức còn nguyên vẹn. Phần mềm được cung cấp nguyên trạng, không có bảo hành. Xem toàn văn ở trang Giấy phép.",
     about_dict_license:
       "Danh sách từ Anh–Việt lấy từ Wiktionary (CC BY-SA 3.0). Model dịch offline Opus-MT của Helsinki-NLP (CC BY 4.0) được tải về khi bạn yêu cầu.",
     about_docs: "Hướng dẫn sử dụng",
@@ -548,12 +548,12 @@ export const DICTIONARY = {
     up_to_date: (ver: string) => `You are using the latest version (${ver}).`,
     update_now: "Update now",
     downloading_installer: (pct: number | null) => (pct !== null ? `Downloading ${pct}%` : "Update now"),
-    view_github: "View on GitHub",
+    view_release_notes: "View release notes",
     auto_check_update: "Check for updates on app start and daily",
     about_notice:
       "Installer is SHA-256 verified before running. On Windows, app closes automatically, installs, and restarts.",
     about_license_text:
-      "Copyright © 2026 thydynh03. Released under the MIT License: you are free to use, copy, and modify it with attribution. Software is provided 'as is' without warranty.",
+      "Copyright © 2026 thydynh03. Swipelate is free for personal and commercial use; you may share the official installers unmodified. Software is provided 'as is' without warranty. See the License page for the full text.",
     about_dict_license:
       "English–Vietnamese word lists from Wiktionary (CC BY-SA 3.0). Offline Opus-MT model by Helsinki-NLP (CC BY 4.0) downloaded on demand.",
     about_docs: "User guide",

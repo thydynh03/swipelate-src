@@ -52,6 +52,7 @@ Cùng worker, thêm các route (chi tiết: `docs/plan-writing-assist.md` mục 
 - `GET /me`, `POST /auth/logout` (header `Authorization: Bearer <token>`).
 - `POST /polish {text, source, tone, lang, ui, previous}` → `{text, changes, warning, remaining}`. Kiểm token → độ dài (≤ 1.000 ký tự) → 10 lần/phút → còn Pro (3.000 lượt/tháng) hoặc còn lượt thử (30) → gọi `claude-haiku-5-5` bằng secret `ANTHROPIC_KEY`. Hết lượt trả 402. Không ghi nội dung, chỉ đếm lượt và token (bảng `usage`). Prompt giống `src-tauri/src/engine/writing.rs`.
 - `POST /billing/checkout {plan: "month"|"year"}` → `{url}` link PayOS (39.000 đ / 390.000 đ).
+- `POST /contact {topic, message, email, name, version, lang, website, elapsed}`: form liên hệ trên web (`src/contact.js`). Ô bẫy `website` có chữ hoặc gửi chưa đủ 3 giây sau khi mở trang thì trả `ok` nhưng không lưu. Nội dung 10–4.000 ký tự, tối đa 3 link; 3 lần/phút (`CONTACT_LIMITER` + bộ đếm trong bộ nhớ), 5 tin/ngày mỗi mạng, 200 tin/ngày tổng. Lưu ở bảng `contact_messages` 180 ngày; trang quản trị đọc qua `GET /admin/contact`, đánh dấu bằng `POST /admin/contact {id, status}`. Đặt biến `CONTACT_NOTIFY` (email) để nhận thư báo khi có tin mới.
 - `POST /billing/webhook`: PayOS báo đã thanh toán. Kiểm chữ ký HMAC-SHA256 bằng `PAYOS_CHECKSUM_KEY`; mỗi đơn chỉ cộng hạn một lần; đơn lạ (cuộc gọi thử của PayOS) trả 200 và bỏ qua.
 
 Gửi email nằm trong `src/mail.js` (`MAIL_PROVIDER`: `resend` mặc định, `log` để thử cục bộ). Đổi dịch vụ chỉ cần thêm một hàm ở đó.

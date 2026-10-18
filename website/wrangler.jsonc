@@ -1,0 +1,17 @@
+// Trang swipelate.com trên Cloudflare (Workers static assets), tự deploy khi đẩy main
+// qua Workers Builds (thư mục gốc của dự án: website, lệnh deploy: npx wrangler deploy).
+// Không dùng Cloudflare Pages vì Pages luôn chuyển /x.html sang /x, làm hỏng file xác minh
+// Google, canonical và sitemap. html_handling "none" giữ nguyên URL .html; worker.js lo "/",
+// đường dẫn không đuôi và trang 404, giống GitHub Pages trước đây.
+// Hướng dẫn: docs/private-source.md
+{
+  "name": "swipelate-site",
+  "main": "worker.js",
+  "compatibility_date": "2026-09-01",
+  "assets": {
+    "directory": ".",
+    "binding": "ASSETS",
+    "html_handling": "none",
+    "not_found_handling": "none"
+  }
+}

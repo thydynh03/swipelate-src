@@ -19,6 +19,26 @@ export function network(address) {
 
 export const clientNetwork = (request) => network(request.headers.get("cf-connecting-ip") || "unknown");
 
+// Muối của ngày hôm nay, giữ trong bộ nhớ của worker để khỏi đọc lại mỗi lần.
+let salt = { day: "", value: "" };
+
+/** Mã băm của địa chỉ gửi, chỉ có nghĩa trong ngày: muối đổi mỗi ngày và dòng cũ bị xoá. */
+export async function dailySender(env, day, address) {
+  if (salt.day !== day) {
+    const fresh = crypto.randomUUID();
+    const [, row] = await env.DB.batch([
+      env.DB.prepare("INSERT OR IGNORE INTO salts (day, salt) VALUES (?, ?)").bind(day, fresh),
+      env.DB.prepare("SELECT salt FROM salts WHERE day = ?").bind(day),
+      env.DB.prepare("DELETE FROM salts WHERE day < ?").bind(day),
+      env.DB.prepare("DELETE FROM senders WHERE day < ?").bind(day),
+    ]);
+    salt = { day, value: row.results[0].salt };
+  }
+  const bytes = new TextEncoder().encode(`${salt.value}|${address}`);
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  return [...digest.slice(0, 12)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 const hex = (bytes) => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
 
 export async function sha256(text) {

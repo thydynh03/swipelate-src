@@ -77,7 +77,7 @@ export async function overview(request, env) {
   const days = 30;
   const since = now - (days - 1) * 86400000;
   const sinceDay = new Date(since).toISOString().slice(0, 10);
-  const [users, pro, usage, daily, paid, promos] = await env.DB.batch([
+  const [users, pro, usage, daily, paid, promos, contact] = await env.DB.batch([
     env.DB.prepare("SELECT COUNT(*) AS n, SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END) AS recent FROM users").bind(since),
     env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE pro_until > ?").bind(now),
     env.DB.prepare("SELECT COUNT(DISTINCT user_id) AS users, SUM(calls) AS calls, SUM(input_tokens) AS input, SUM(output_tokens) AS output FROM usage WHERE month = ?").bind(month(now)),
@@ -86,6 +86,7 @@ export async function overview(request, env) {
     ).bind(since),
     env.DB.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(amount), 0) AS amount FROM payments WHERE status = 'paid'"),
     env.DB.prepare("SELECT COUNT(*) AS n, COUNT(DISTINCT user_id) AS users FROM redemptions"),
+    env.DB.prepare("SELECT COUNT(*) AS n FROM contact_messages WHERE status = 'new'"),
   ]);
   const u = usage.results[0] ?? {};
   const cost = ((u.input ?? 0) * PRICE.input + (u.output ?? 0) * PRICE.output) / 1e6;
@@ -107,6 +108,7 @@ export async function overview(request, env) {
     revenue_vnd: paid.results[0]?.amount ?? 0,
     redemptions: promos.results[0]?.n ?? 0,
     redeemers: promos.results[0]?.users ?? 0,
+    contact_new: contact.results[0]?.n ?? 0,
   });
 }
 
@@ -170,4 +172,28 @@ export async function listPolishLogs(request, env) {
     .bind(before, q ? like : "", limit)
     .all();
   return json({ logs: results, log_days: Number(env.LOG_DAYS) || 7 });
+}
+
+/** GET /admin/contact?status=new|done|all&before=&limit=: messages from the contact form, newest first. */
+export async function listContact(request, env) {
+  const params = new URL(request.url).searchParams;
+  const limit = Math.min(Math.max(Number(params.get("limit")) || 50, 1), 200);
+  const before = Number(params.get("before")) || Number.MAX_SAFE_INTEGER;
+  const status = ["new", "done"].includes(params.get("status")) ? params.get("status") : "";
+  const { results } = await env.DB.prepare(
+    "SELECT id, at, topic, name, email, message, version, lang, status FROM contact_messages " +
+      "WHERE id < ?1 AND (?2 = '' OR status = ?2) ORDER BY id DESC LIMIT ?3",
+  )
+    .bind(before, status, limit)
+    .all();
+  return json({ messages: results });
+}
+
+/** POST /admin/contact {id, status: "new"|"done"}: marks a message as handled (or not). */
+export async function markContact(request, env) {
+  const body = await readJson(request, 256);
+  const id = Math.trunc(Number(body?.id));
+  if (!Number.isFinite(id) || id < 1 || !["new", "done"].includes(body?.status)) return json({ error: "Yêu cầu không hợp lệ" }, 400);
+  const { meta } = await env.DB.prepare("UPDATE contact_messages SET status = ? WHERE id = ?").bind(body.status, id).run();
+  return meta.changes ? json({ ok: true }) : json({ error: "Không tìm thấy tin" }, 404);
 }

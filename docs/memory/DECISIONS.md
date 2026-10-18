@@ -7,8 +7,8 @@
 | 2026-10 | Offline dùng Opus-MT ONNX, tải khi cần | Không cần key; giữ bộ cài nhỏ |
 | 2026-10 | Cambridge, Oxford Learner's: chỉ mở link | Cambridge không có API công khai; không cào web |
 | 2026-10 | Oxford API: tuỳ chọn, người dùng tự nhập key | API trả phí |
-| 2026-10-12 | Giấy phép MIT, repo công khai | Cần công khai để tải từ web và dùng GitHub Pages miễn phí |
-| 2026-10-12 | Web tĩnh trong `website/`, GitHub Pages | Không tốn phí, tải nhanh, dễ SEO |
+| 2026-10-12 | Giấy phép MIT, repo công khai | Cần công khai để tải từ web và dùng GitHub Pages miễn phí (thay bằng quyết định 2026-10-18 bên dưới) |
+| 2026-10-12 | Web tĩnh trong `website/`, GitHub Pages | Không tốn phí, tải nhanh, dễ SEO (chuyển sang Cloudflare ngày 2026-10-18) |
 | 2026-10-12 | Bộ cài chưa ký số; macOS ký ad-hoc | Chứng chỉ ký là tài nguyên trả phí của chủ dự án |
 | 2026-10-12 | Commit dùng email noreply của GitHub | Không công khai email cá nhân |
 | 2026-10-14 | Quản lý linh hoạt Lịch sử & Từ vựng | Caching in-memory `vocab_has` (0 ms, zero disk I/O); tự động prune lịch sử theo số ngày & dung lượng; thêm công cụ dọn dẹp, sao lưu/phục hồi JSON và xuất CSV Anki; phân trang lazy loading giảm tải DOM. |
@@ -22,3 +22,6 @@
 | 2026-10-18 | Dùng LanguageTool public API cho chế độ Sửa lỗi khi không có key và không có Pro | Có đường miễn phí, không cần key; ghi vào privacy.html |
 | 2026-10-18 | Phím tắt Trau chuốt mặc định `Alt+T` (macOS `Option+T`) | Ngắn, nối tiếp dãy Alt+Q/W/E/R sẵn có; "T" là Trau chuốt |
 | 2026-10-18 | Mã khuyến mãi lưu trong bảng D1 `promo_codes` (seed `swipelate2026` = Pro 3 ngày), mỗi tài khoản dùng mỗi mã một lần | Chủ dự án yêu cầu; thêm/khoá mã bằng một câu SQL, không cần deploy. Mã nằm trong `schema.sql` (repo công khai) nên ai đọc repo cũng biết; nếu cần mã kín thì thêm thẳng vào D1, không ghi vào repo |
+| 2026-10-18 | Mã nguồn private (`swipelate-src`); repo public `swipelate` chỉ có README + Releases | Chủ dự án muốn giấu mã nguồn. Giữ đúng tên `swipelate` cho repo public để link tải `releases/latest/download/<tên>` và bộ cập nhật của các bản đã cài không đổi. Các bản đến 0.1.32 vẫn theo MIT; từ 0.1.33 là giấy phép dùng miễn phí (`LICENSE`, `license.html`) |
+| 2026-10-18 | Web `website/` trên Cloudflare Workers static assets (`html_handling: "none"` + `worker.js`), không phải Cloudflare Pages | GitHub Pages không chạy cho repo private ở gói Free. Pages ép `/x.html` → `/x` (không tắt được), làm hỏng file xác minh Google, canonical, sitemap |
+| 2026-10-18 | Liên hệ / báo lỗi bằng form trên web (`POST /contact`, bảng D1 `contact_messages`, giữ 180 ngày), thay GitHub Issues | Repo mã nguồn private nên không còn Issues công khai; tin nhắn riêng tư hợp với câu hỏi thanh toán, tài khoản |

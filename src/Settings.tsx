@@ -28,7 +28,6 @@ const TAB_ICONS: Record<Tab, React.ReactNode> = {
 };
 
 const SITE = "https://swipelate.com/";
-const REPO = "https://github.com/thydynh03/swipelate";
 
 function About({
   checkUpdates,
@@ -119,7 +118,7 @@ function About({
                 <button className="primary" onClick={install} disabled={busy}>
                   {t.downloading_installer(progress)}
                 </button>
-                <button onClick={() => openUrl(update.page)}>{t.view_github}</button>
+                <button onClick={() => openUrl(update.page)}>{t.view_release_notes}</button>
               </div>
               <p className="help">{t.about_notice}</p>
             </>
@@ -144,7 +143,7 @@ function About({
         <button onClick={() => openUrl(`${SITE}docs.html`)}>{t.about_docs}</button>
         <button onClick={() => openUrl(`${SITE}license.html`)}>{t.about_license}</button>
         <button onClick={() => openUrl(`${SITE}privacy.html`)}>{t.about_privacy}</button>
-        <button onClick={() => openUrl(`${REPO}/issues`)}>{t.about_report}</button>
+        <button onClick={() => openUrl(`${SITE}contact.html?topic=bug`)}>{t.about_report}</button>
       </div>
     </section>
   );
