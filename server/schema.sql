@@ -148,3 +148,20 @@ CREATE TABLE IF NOT EXISTS polish_logs (
   output_tokens INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS polish_logs_at ON polish_logs (at);
+
+-- Form liên hệ / báo lỗi trên web (website/contact.html), thay cho GitHub Issues.
+-- `sender` là mã băm của mạng người gửi trộn với muối của ngày (như bảng senders), không lưu IP.
+-- Tự xoá sau 180 ngày (KEEP_DAYS trong src/contact.js). Đã ghi trong privacy.html.
+CREATE TABLE IF NOT EXISTS contact_messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at INTEGER NOT NULL,
+  topic TEXT NOT NULL,                   -- bug | question | billing | license | other
+  name TEXT NOT NULL DEFAULT '',
+  email TEXT NOT NULL DEFAULT '',
+  message TEXT NOT NULL,
+  version TEXT NOT NULL DEFAULT '',
+  lang TEXT NOT NULL DEFAULT 'vi',
+  sender TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'new'     -- new | done
+);
+CREATE INDEX IF NOT EXISTS contact_messages_at ON contact_messages (at);

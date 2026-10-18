@@ -1549,3 +1549,68 @@ details p {
   background: var(--accent-soft);
   font-weight: 600;
 }
+
+/* contact.html */
+.contact-form {
+  display: grid;
+  gap: 6px;
+  max-width: 640px;
+  margin-top: 24px;
+}
+.contact-form label {
+  margin-top: 10px;
+  font-weight: 600;
+}
+.contact-form input,
+.contact-form select,
+.contact-form textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--soft) 45%, transparent);
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+}
+.contact-form textarea {
+  resize: vertical;
+  min-height: 140px;
+}
+.contact-form :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.contact-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.contact-row > div {
+  display: grid;
+  gap: 6px;
+}
+.contact-count {
+  margin: 0;
+  text-align: right;
+}
+.contact-trap {
+  position: absolute;
+  left: -10000px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+.contact-form .btn {
+  justify-self: start;
+  margin-top: 6px;
+}
+.contact-form .btn:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+@media (max-width: 560px) {
+  .contact-row {
+    grid-template-columns: 1fr;
+  }
+}

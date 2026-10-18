@@ -1,10 +1,12 @@
 # Swipelate
 
+> Repo mã nguồn **riêng tư** (`swipelate-src`). Bộ cài phát hành công khai ở repo `thydynh03/swipelate` (chỉ có README và Releases). Không đưa link tới repo này lên web hay app.
+
 Ứng dụng desktop chạy nền: bôi đen văn bản ở bất kỳ phần mềm nào, bản dịch hiện trong popup ngay tại vùng bôi đen. Mặc định dịch Anh ↔ Việt.
 
 Trước bản 0.1.22 app có tên **Quick Translate**. Bản cài cũ tự cập nhật lên Swipelate và giữ nguyên cài đặt; trên macOS, kéo Swipelate vào Applications rồi xoá "Quick Translate" cũ.
 
-**Trang giới thiệu và tải về:** https://swipelate.com/ · [Tài liệu](https://swipelate.com/docs.html) · [Giấy phép](LICENSE)
+**Trang giới thiệu và tải về:** https://swipelate.com/ · [Tài liệu](https://swipelate.com/docs.html) · [Giấy phép](https://swipelate.com/license.html)
 
 ## Tải về
 
@@ -74,8 +76,8 @@ cd src-tauri && cargo test offline_end_to_end -- --ignored --nocapture
 - `src-tauri/src/engine/`: các engine dịch và từ điển.
 - `src-tauri/src/popup.rs`, `trigger.rs`, `capture.rs`: popup, nhận diện thao tác bôi đen, chọn vùng OCR.
 - `src/`: giao diện React (popup, lớp chọn vùng, cài đặt).
-- `website/`: trang giới thiệu tĩnh, triển khai lên GitHub Pages bằng workflow `website`.
-- `.github/workflows/`: `build` (test trên Windows + macOS), `release` (đẩy tag `v*` để dựng và phát hành bộ cài), `website`.
+- `website/`: trang giới thiệu tĩnh, Cloudflare Pages tự triển khai khi đẩy `main` (xem `docs/private-source.md`).
+- `.github/workflows/`: `build` (test trên Windows + macOS), `release` (đẩy tag `v*` để dựng bộ cài và đăng lên Releases của repo công khai `thydynh03/swipelate`).
 - `docs/PLAN.md`, `docs/memory/`: kế hoạch, tiến độ, bài học, quyết định.
 
 ## Giới hạn hiện tại
@@ -88,4 +90,4 @@ cd src-tauri && cargo test offline_end_to_end -- --ignored --nocapture
 
 ## Giấy phép
 
-MIT, © 2026 thydynh03. Xem [LICENSE](LICENSE). Dữ liệu từ điển Anh–Việt lấy từ Wiktionary (CC BY-SA), xem `src-tauri/data/NOTICE.md`.
+© 2026 thydynh03, phần mềm miễn phí, mã nguồn không công khai từ bản 0.1.33; các bản đến 0.1.32 theo MIT. Xem [LICENSE](LICENSE). Dữ liệu từ điển Anh–Việt lấy từ Wiktionary (CC BY-SA), xem `src-tauri/data/NOTICE.md`.

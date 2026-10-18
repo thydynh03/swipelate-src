@@ -1,4 +1,4 @@
-// Admin part of stats.html: the PIN gate, Pro numbers, promo codes and the AI log.
+// Admin part of stats.html: the PIN gate, Pro numbers, promo codes, the contact inbox and the AI log.
 // The PIN is checked by the server (secret ADMIN_PIN), which answers with a
 // session token kept in sessionStorage; every admin API refuses requests without it.
 // Text from the server (including what users sent to the AI) only ever goes
@@ -111,6 +111,7 @@
     set("calls-meta", `${fmt(o.month_users)} người, tháng ${o.month}`);
     set("cost", `$${o.month_cost_usd.toFixed(4)}`);
     set("cost-meta", `${fmt(o.month_input_tokens)} token vào · ${fmt(o.month_output_tokens)} token ra`);
+    $("inbox-note").textContent = `${fmt(o.contact_new)} tin chưa xử lý · giữ 180 ngày`;
     const rows = [...o.daily].reverse().map((d) => el("tr", {}, el("td", {}, d.day), el("td", { class: "num" }, fmt(d.calls)), el("td", { class: "num" }, fmt(d.users))));
     $("pro-daily").replaceChildren(rows.length ? tableOf([["Ngày"], ["Lượt", 1], ["Người dùng", 1]], rows) : el("p", { class: "state" }, "Chưa có lượt nào."));
   }
@@ -194,6 +195,49 @@
     }
   });
 
+  // ------------------------------------------------------------ contact inbox
+  const TOPIC = { bug: "Báo lỗi", question: "Câu hỏi", billing: "Tài khoản, thanh toán", license: "Giấy phép", other: "Khác" };
+  let inboxOldest = 0;
+
+  async function loadInbox(more = false) {
+    if (!more) inboxOldest = 0;
+    const params = new URLSearchParams({ limit: "50", status: $("inbox-filter").value });
+    if (inboxOldest) params.set("before", String(inboxOldest));
+    const { messages } = await api(`/admin/contact?${params}`);
+    const items = messages.map((m) => {
+      const done = m.status === "done";
+      const toggle = el("button", { class: "ghost-btn", type: "button" }, done ? "Đánh dấu chưa xử lý" : "Đánh dấu đã xử lý");
+      toggle.addEventListener("click", async () => {
+        toggle.disabled = true;
+        try {
+          await api("/admin/contact", { method: "POST", body: JSON.stringify({ id: m.id, status: done ? "new" : "done" }) });
+          await Promise.allSettled([loadInbox(), loadOverview()]);
+        } catch (error) {
+          toggle.textContent = error.message;
+        }
+      });
+      const who = [m.name, m.email].filter(Boolean).join(" · ") || "Không để lại email";
+      const meta = `${when(m.at)} · ${TOPIC[m.topic] || m.topic} · ${who}${m.version ? ` · app ${m.version}` : ""} · ${m.lang}`;
+      const reply = m.email
+        ? el("a", { class: "link-btn", href: `mailto:${encodeURIComponent(m.email)}?subject=${encodeURIComponent("Swipelate: trả lời liên hệ")}` }, "Trả lời qua email")
+        : "";
+      return el(
+        "article",
+        { class: "log" },
+        el("div", { class: "log-meta" }, el("span", { class: `badge ${done ? "off" : "on"}` }, done ? "Đã xử lý" : "Mới"), " ", meta),
+        el("p", {}, m.message),
+        el("div", { class: "row-actions" }, toggle, reply),
+      );
+    });
+    if (more) $("inbox").append(...items);
+    else $("inbox").replaceChildren(...(items.length ? items : [el("p", { class: "state" }, "Không có tin nào.")]));
+    if (messages.length) inboxOldest = messages[messages.length - 1].id;
+    $("inbox-more").hidden = messages.length < 50;
+  }
+
+  $("inbox-filter").addEventListener("change", () => loadInbox().catch((error) => $("inbox").replaceChildren(el("p", { class: "state" }, error.message))));
+  $("inbox-more").addEventListener("click", () => loadInbox(true).catch(() => {}));
+
   // ------------------------------------------------------------ AI log
   let oldest = 0;
   let query = "";
@@ -272,12 +316,12 @@
     $("gate").hidden = true;
     $("dash").hidden = false;
     window.statsLoad?.();
-    const results = await Promise.allSettled([loadOverview(), loadFeatures(), loadPromos(), loadLogs()]);
+    const results = await Promise.allSettled([loadOverview(), loadFeatures(), loadPromos(), loadInbox(), loadLogs()]);
     const failed = results.find((r) => r.status === "rejected");
     if (failed && token) $("promo-state").textContent = failed.reason.message;
   }
 
-  $("refresh")?.addEventListener("click", () => token && Promise.allSettled([loadOverview(), loadFeatures(), loadPromos(), loadLogs()]));
+  $("refresh")?.addEventListener("click", () => token && Promise.allSettled([loadOverview(), loadFeatures(), loadPromos(), loadInbox(), loadLogs()]));
 
   if (!API) {
     $("gate").hidden = false;

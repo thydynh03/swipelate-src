@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Liên hệ và báo lỗi – Swipelate</title>
+  <meta name="description" content="Gửi câu hỏi, báo lỗi hoặc yêu cầu về tài khoản, thanh toán cho Swipelate.">
+  <link rel="canonical" href="https://swipelate.com/contact.html">
+  <link rel="alternate" hreflang="vi" href="https://swipelate.com/contact.html">
+  <link rel="alternate" hreflang="en" href="https://swipelate.com/contact.html">
+  <link rel="alternate" hreflang="x-default" href="https://swipelate.com/contact.html">
+  <meta property="og:type" content="article">
+  <meta property="og:locale" content="vi_VN">
+  <meta property="og:site_name" content="Swipelate">
+  <meta property="og:title" content="Liên hệ và báo lỗi – Swipelate">
+  <meta property="og:description" content="Gửi câu hỏi, báo lỗi hoặc yêu cầu về tài khoản, thanh toán cho Swipelate.">
+  <meta property="og:url" content="https://swipelate.com/contact.html">
+  <meta property="og:image" content="https://swipelate.com/assets/og.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#c03546">
+  <link rel="icon" href="favicon.ico" sizes="any">
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="assets/icon-256.png">
+  <link rel="manifest" href="site.webmanifest">
+  <link rel="preload" as="image" href="assets/icon.svg" type="image/svg+xml">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" onload="this.onload=null;this.rel='stylesheet'">
+  <noscript>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap">
+  </noscript>
+  <link rel="stylesheet" href="assets/site.css?v=0.1.33">
+  <script>
+    (function(){
+      const t = localStorage.getItem("swipelate-theme");
+      if (t === "dark" || (t !== "light" && matchMedia("(prefers-color-scheme: dark)").matches)) {
+        document.documentElement.dataset.theme = "dark";
+      } else if (t === "light") {
+        document.documentElement.dataset.theme = "light";
+      }
+    })();
+  </script>
+  <script src="assets/theme-i18n.js?v=0.1.33" defer></script>
+</head>
+<body data-page="contact">
+  <a class="skip" href="#main" data-i18n="nav-skip">Bỏ qua điều hướng</a>
+  <header class="top">
+    <a class="brand" href="./" aria-label="Swipelate, trang chủ">
+      <img src="assets/icon.svg" alt="Swipelate Logo" width="28" height="28" decoding="async">
+      <span>Swipelate</span>
+    </a>
+    <nav class="nav" aria-label="Điều hướng chính">
+      <a href="./#cach-dung" data-i18n="nav-how">Cách dùng</a>
+      <a href="./#offline" data-i18n="nav-offline">Dịch offline</a>
+      <a href="docs.html" data-i18n="nav-docs">Tài liệu</a>
+      <a href="pricing.html" data-i18n="nav-pricing">Giá</a>
+    </nav>
+    <div class="top-controls">
+      <div class="lang-switch" role="group" aria-label="Ngôn ngữ / Language">
+        <button class="lang-btn active" data-lang="vi" type="button" title="Tiếng Việt">VI</button>
+        <button class="lang-btn" data-lang="en" type="button" title="English">EN</button>
+      </div>
+      <button class="theme-btn" id="theme-toggle" type="button" aria-label="Chuyển giao diện sáng/tối" title="Chuyển giao diện sáng/tối">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+      </button>
+      <a class="btn small" href="./#tai-ve" data-i18n="nav-download">Tải về</a>
+    </div>
+  </header>
+
+  <div class="doc single">
+    <main id="main" class="prose">
+      <h1 data-i18n="contact-title">Liên hệ và báo lỗi</h1>
+      <p data-i18n="contact-intro">Gửi câu hỏi, báo lỗi, hay yêu cầu về tài khoản và thanh toán. Tin nhắn chỉ người quản lý Swipelate đọc được, không hiện công khai. Muốn được trả lời thì để lại email.</p>
+
+      <form class="contact-form" id="contact-form" novalidate>
+        <label for="c-topic" data-i18n="contact-topic">Chủ đề</label>
+        <select id="c-topic" name="topic">
+          <option value="bug" data-i18n="contact-topic-bug">Báo lỗi</option>
+          <option value="question" data-i18n="contact-topic-question">Câu hỏi cách dùng</option>
+          <option value="billing" data-i18n="contact-topic-billing">Tài khoản, thanh toán, hoàn tiền</option>
+          <option value="license" data-i18n="contact-topic-license">Bản quyền, giấy phép</option>
+          <option value="other" data-i18n="contact-topic-other">Khác</option>
+        </select>
+
+        <label for="c-message" data-i18n="contact-message">Nội dung</label>
+        <textarea id="c-message" name="message" rows="7" minlength="10" maxlength="4000" required data-i18n-ph="contact-message-ph" placeholder="Bạn gặp lỗi gì, ở ứng dụng nào, làm thế nào để thấy lại lỗi đó?"></textarea>
+        <p class="fine contact-count"><span id="c-count">0</span> / 4000</p>
+
+        <div class="contact-row">
+          <div>
+            <label for="c-email" data-i18n="contact-email">Email (không bắt buộc)</label>
+            <input id="c-email" name="email" type="email" maxlength="254" autocomplete="email" data-i18n-ph="contact-email-ph" placeholder="Để được trả lời">
+          </div>
+          <div>
+            <label for="c-version" data-i18n="contact-version">Phiên bản app (nếu có)</label>
+            <input id="c-version" name="version" maxlength="24" placeholder="0.1.32">
+          </div>
+        </div>
+        <label for="c-name" data-i18n="contact-name">Tên (không bắt buộc)</label>
+        <input id="c-name" name="name" maxlength="80" autocomplete="name">
+
+        <!-- Ô bẫy: người dùng không thấy; máy gửi tự điền thì tin bị bỏ. -->
+        <div class="contact-trap" aria-hidden="true">
+          <label for="c-website">Website</label>
+          <input id="c-website" name="website" tabindex="-1" autocomplete="off">
+        </div>
+
+        <p class="fine" data-i18n="contact-privacy">Không gửi mật khẩu, API key hay số thẻ. Tin nhắn được lưu tối đa 180 ngày, xem <a href="privacy.html#form-lien-he">quyền riêng tư</a>.</p>
+        <button class="btn" type="submit" id="c-send" data-i18n="contact-send">Gửi</button>
+        <p class="pay-status" id="c-status" role="status" hidden></p>
+      </form>
+    </main>
+  </div>
+
+  <footer class="foot">
+    <div class="wrap foot-row">
+      <p data-i18n="footer-copy">© 2026 thydynh03. Miễn phí, xem <a href="license.html">giấy phép</a>.</p>
+      <nav aria-label="Liên kết cuối trang">
+        <a href="./" data-i18n="nav-home">Trang chủ</a>
+        <a href="docs.html" data-i18n="footer-doc">Tài liệu</a>
+        <a href="privacy.html" data-i18n="footer-privacy">Quyền riêng tư</a>
+        <a href="pricing.html" data-i18n="footer-pricing">Giá</a>
+        <a href="terms.html" data-i18n="footer-terms">Điều khoản</a>
+        <a href="contact.html" aria-current="page" data-i18n="footer-contact">Liên hệ</a>
+      </nav>
+    </div>
+  </footer>
+  <script src="assets/stats-config.js?v=0.1.27" defer></script>
+  <script src="assets/contact.js?v=0.1.33" defer></script>
+</body>
+</html>

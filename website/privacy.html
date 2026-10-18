@@ -136,29 +136,32 @@
         <li data-i18n="privp-net-2">Model dịch offline được tải từ Hugging Face khi bạn bấm Tải về.</li>
       </ul>
 
+      <h2 id="form-lien-he" data-i18n="privp-form-title">Form liên hệ</h2>
+      <p data-i18n="privp-form-p">Khi bạn gửi form ở <a href="contact.html">trang Liên hệ</a>, máy chủ Swipelate (Cloudflare) lưu chủ đề, nội dung, phiên bản app, và tên, email nếu bạn tự điền. Để chống spam, máy chủ giữ thêm mã băm của mạng gửi trộn với muối đổi mỗi ngày, không lưu địa chỉ IP. Chỉ người quản lý Swipelate đọc được tin nhắn; tin tự xoá sau 180 ngày. Muốn xoá sớm hơn, gửi yêu cầu qua chính form này.</p>
+
       <h2 id="tre-em" data-i18n="privp-kids-title">Trẻ em</h2>
-      <p data-i18n="privp-kids-p">Swipelate không cố ý thu thập thông tin cá nhân của trẻ em. Thông tin cá nhân duy nhất Swipelate giữ là email của người tự tạo tài khoản Pro.</p>
+      <p data-i18n="privp-kids-p">Swipelate không cố ý thu thập thông tin cá nhân của trẻ em. Thông tin cá nhân duy nhất Swipelate giữ là email của người tự tạo tài khoản Pro, và tên, email bạn tự để lại trong form liên hệ.</p>
 
       <h2 id="lien-he" data-i18n="privp-contact-title">Thay đổi và liên hệ</h2>
-      <p data-i18n="privp-contact-p">Khi chính sách này thay đổi, ngày cập nhật ở đầu trang sẽ đổi theo. Câu hỏi về quyền riêng tư: mở issue tại <a href="https://github.com/thydynh03/swipelate/issues" rel="noopener">github.com/thydynh03/swipelate/issues</a>.</p>
+      <p data-i18n="privp-contact-p">Khi chính sách này thay đổi, ngày cập nhật ở đầu trang sẽ đổi theo. Câu hỏi về quyền riêng tư: gửi qua <a href="contact.html">trang Liên hệ</a>.</p>
 
       <h2 id="english" lang="en" data-i18n="privp-tldr-title">Summary in English</h2>
       <div lang="en">
-        <p data-i18n="privp-tldr-p">Translation needs no account; a Swipelate account (email sign-in code, no password) is only for the optional Pro plan. No ads or data sales. Text you translate is sent to the translation service you pick (Google Translate by default, DeepL, Anthropic Claude or an OpenAI-compatible API you enter); with fallback on (the default), a failed translation is retried offline, then with another engine you entered a key for. Text you polish goes to your own AI key, to the Swipelate server and on to Anthropic with Pro (kept 7 days to prevent abuse and fix errors, then deleted), or to LanguageTool for grammar fixes; the result goes to Google Translate for its meaning. Pro accounts keep email, plan, usage counts and payment status (PayOS); sign-in emails go through Resend. The Offline engine and OCR run on your device. Settings, history, vocabulary and API keys stay on your device. A daily anonymous ping (random install id, version, OS) counts users and can be turned off in Settings; for abuse protection the stats server keeps a truncated SHA-256 hash of the sender's network per day, never the IP address. The website loads fonts from Google Fonts. The GitHub build checks GitHub for updates; the Microsoft Store build is updated by the Store. Contact: GitHub issues.</p>
+        <p data-i18n="privp-tldr-p">Translation needs no account; a Swipelate account (email sign-in code, no password) is only for the optional Pro plan. No ads or data sales. Text you translate is sent to the translation service you pick (Google Translate by default, DeepL, Anthropic Claude or an OpenAI-compatible API you enter); with fallback on (the default), a failed translation is retried offline, then with another engine you entered a key for. Text you polish goes to your own AI key, to the Swipelate server and on to Anthropic with Pro (kept 7 days to prevent abuse and fix errors, then deleted), or to LanguageTool for grammar fixes; the result goes to Google Translate for its meaning. Pro accounts keep email, plan, usage counts and payment status (PayOS); sign-in emails go through Resend. The Offline engine and OCR run on your device. Settings, history, vocabulary and API keys stay on your device. A daily anonymous ping (random install id, version, OS) counts users and can be turned off in Settings; for abuse protection the stats server keeps a truncated SHA-256 hash of the sender's network per day, never the IP address. The website loads fonts from Google Fonts. The GitHub build checks GitHub for updates; the Microsoft Store build is updated by the Store. Messages sent through the contact form are kept for 180 days. Contact: the form at swipelate.com/contact.html.</p>
       </div>
     </main>
   </div>
 
   <footer class="foot">
     <div class="wrap foot-row">
-      <p data-i18n="footer-copy">© 2026 thydynh03. Phát hành theo <a href="license.html">giấy phép MIT</a>.</p>
+      <p data-i18n="footer-copy">© 2026 thydynh03. Miễn phí, xem <a href="license.html">giấy phép</a>.</p>
       <nav aria-label="Liên kết cuối trang">
         <a href="./" data-i18n="nav-home">Trang chủ</a>
         <a href="docs.html" data-i18n="footer-doc">Tài liệu</a>
         <a href="privacy.html" data-i18n="footer-privacy">Quyền riêng tư</a>
         <a href="pricing.html" data-i18n="footer-pricing">Giá</a>
         <a href="terms.html" data-i18n="footer-terms">Điều khoản</a>
-        <a href="https://github.com/thydynh03/swipelate" rel="noopener" data-i18n="footer-source">Mã nguồn</a>
+        <a href="contact.html" data-i18n="footer-contact">Liên hệ</a>
       </nav>
     </div>
   </footer>

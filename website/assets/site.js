@@ -24,7 +24,7 @@
       window.swipelateVersion = version;
       const line = document.getElementById("release-line");
       const isEn = window.SwipelateI18n?.getActiveLang?.() === "en";
-      if (line) line.textContent = isEn ? `Version ${version}. Free, open source, no account required.` : `Phiên bản ${version}. Miễn phí, mã nguồn mở, không cần tài khoản.`;
+      if (line) line.textContent = isEn ? `Version ${version}. Free, no account required.` : `Phiên bản ${version}. Miễn phí, không cần tài khoản.`;
       document.querySelectorAll("[data-asset]").forEach((link) => {
         const asset = release.assets.find((item) => item.name === link.dataset.asset);
         const size = link.querySelector(".size");
@@ -399,8 +399,8 @@
     const version = window.swipelateVersion;
     if (line && version) {
       line.textContent = e.detail.lang === "en"
-        ? `Version ${version}. Free, open source, no account required.`
-        : `Phiên bản ${version}. Miễn phí, mã nguồn mở, không cần tài khoản.`;
+        ? `Version ${version}. Free, no account required.`
+        : `Phiên bản ${version}. Miễn phí, không cần tài khoản.`;
     }
     if (initialized) start(current);
   });

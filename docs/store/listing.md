@@ -6,7 +6,7 @@ Product: Swipelate, Store ID `9NWX2CTRQ2RX`, MSIX. Screenshots: `screenshot-1-po
 - Category: Productivity (subcategory: none). Secondary: Education.
 - Privacy policy URL: https://swipelate.com/privacy.html
 - Website: https://swipelate.com/
-- Support contact: https://github.com/thydynh03/swipelate/issues
+- Support contact: https://swipelate.com/contact.html
 - Product declarations: none needed (no in-app purchases, no ads).
 - System requirements: Windows 10 1809 or later, x64, with the WebView2 Runtime (built into Windows 11; delivered to Windows 10 by Windows Update). Live caption translation needs Windows 11 22H2 or later. Internet for online engines; offline engine needs a model download.
 
@@ -30,7 +30,7 @@ Swipelate dịch văn bản bạn bôi đen ở bất kỳ ứng dụng nào và
 - Sổ từ vựng, lịch sử dịch, bảng clipboard, hồ sơ ngôn ngữ theo từng ứng dụng.
 - Giao diện sáng/tối, chạy nền gọn trong khay hệ thống.
 
-Mã nguồn mở theo giấy phép MIT. Không quảng cáo, không tài khoản.
+Miễn phí. Không quảng cáo, không cần tài khoản để dịch.
 
 **Tính năng (mỗi dòng một mục):**
 - Bôi đen ở mọi ứng dụng là dịch
@@ -57,7 +57,7 @@ Swipelate translates the text you select in any app and shows the translation ri
 - Vocabulary book, translation history, clipboard board, per-app language profiles.
 - Light and dark themes; runs quietly in the system tray.
 
-Open source under the MIT License. No ads, no account.
+Free. No ads, no account needed to translate.
 
 **Features:**
 - Translate selected text in any app
