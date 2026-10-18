@@ -169,5 +169,5 @@ export async function listPolishLogs(request, env) {
   )
     .bind(before, q ? like : "", limit)
     .all();
-  return json({ logs: results, log_days: Number(env.LOG_DAYS) || 30 });
+  return json({ logs: results, log_days: Number(env.LOG_DAYS) || 7 });
 }

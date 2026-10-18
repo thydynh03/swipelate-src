@@ -43,4 +43,4 @@ MAIL_PROVIDER = "resend"
 MAIL_FROM = "Swipelate <no-reply@swipelate.com>"
 PUBLIC_SITE = "https://swipelate.com"
 # Số ngày giữ nhật ký Trau chuốt (polish_logs) cho trang quản trị.
-LOG_DAYS = "30"
+LOG_DAYS = "7"

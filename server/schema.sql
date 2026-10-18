@@ -115,7 +115,7 @@ CREATE TABLE IF NOT EXISTS admin_failures (
 
 -- Nhật ký các lần Trau chuốt qua gói Pro: câu gửi lên, câu gốc tiếng Việt, câu AI trả về.
 -- Chỉ có các lần đi qua máy chủ Swipelate (người tự gắn key không đi qua đây).
--- Tự xoá sau LOG_DAYS ngày (mặc định 30). Đã ghi trong privacy.html.
+-- Tự xoá sau LOG_DAYS ngày (mặc định 7). Đã ghi trong privacy.html.
 CREATE TABLE IF NOT EXISTS polish_logs (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id INTEGER NOT NULL,
