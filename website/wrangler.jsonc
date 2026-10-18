@@ -8,6 +8,8 @@
   "name": "swipelate-site",
   "main": "worker.js",
   "compatibility_date": "2026-09-01",
+  // Phục vụ swipelate.com (bản ghi DNS đã bật Proxied). www được Redirect Rule chuyển về đây.
+  "routes": [{ "pattern": "swipelate.com/*", "zone_name": "swipelate.com" }],
   "assets": {
     "directory": ".",
     "binding": "ASSETS",
