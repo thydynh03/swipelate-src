@@ -95,3 +95,33 @@
 .tip .sw { margin-left: 0; }
 
 .dash section { padding-block: 0; }
+
+/* Admin gate and sections (assets/admin.js) */
+.gate { min-height: 70vh; display: grid; place-items: center; padding: 24px 16px; }
+.gate-card { width: min(360px, 100%); display: grid; gap: 12px; padding: 28px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-1); }
+.gate-card h1 { margin: 0; font-size: 1.4rem; }
+.gate-card p { margin: 0; color: var(--text-muted); }
+.gate-card input { font: inherit; font-size: 1.4rem; letter-spacing: .3em; text-align: center; padding: 10px; border-radius: 10px; border: 1px solid var(--line); background: transparent; color: var(--ink); }
+.gate-error { color: #d14343; min-height: 1.2em; }
+.promo-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 14px; }
+.promo-form label { display: grid; gap: 4px; font-size: .85rem; color: var(--text-muted); }
+.promo-form input { font: inherit; color: var(--ink); padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line); background: transparent; }
+.promo-form .check { display: flex; align-items: center; gap: 8px; }
+.promo-form .wide { grid-column: 1 / -1; }
+.row-actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.admin-table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+.admin-table th, .admin-table td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.admin-table tbody tr.clickable { cursor: pointer; }
+.admin-table tbody tr.clickable:hover { background: rgba(127, 127, 127, .08); }
+.admin-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: .78rem; border: 1px solid var(--line); }
+.badge.on { border-color: #2ea043; color: #2ea043; }
+.badge.off { color: var(--text-muted); }
+.logs-search { display: flex; gap: 8px; margin-bottom: 12px; }
+.logs-search input { flex: 1; min-width: 0; font: inherit; color: var(--ink); padding: 8px 12px; border-radius: 999px; border: 1px solid var(--line); background: transparent; }
+.logs { display: grid; gap: 10px; margin-bottom: 12px; }
+.log { padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-1); }
+.log-meta { font-size: .8rem; color: var(--text-muted); margin-bottom: 6px; }
+.log p { margin: 4px 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.log .src { color: var(--text-muted); }
+.log .out { font-weight: 600; }

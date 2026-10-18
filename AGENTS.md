@@ -25,4 +25,6 @@ Swipelate: app desktop Tauri 2 (Rust + React/TypeScript). Bôi đen văn bản �
 - Tên tệp phát hành cố định (`Swipelate-Setup-x64.exe`, `Swipelate-macOS-AppleSilicon.dmg`): web liên kết tới `releases/latest/download/<tên>`.
 - Phát hành: tăng version ở `package.json`, `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json`, rồi đẩy tag `vX.Y.Z`.
 - Commit, push, tạo tag: chỉ khi chủ dự án yêu cầu. Không nhập API key hay secret thay người dùng.
+- Key Anthropic của proxy Pro (và key Resend, PayOS) chỉ nằm trong secret của Worker (`wrangler secret put`), không bao giờ nằm trong app hay repo. Server không ghi nội dung văn bản người dùng vào log hay D1.
+- Trau chuốt có thứ tự engine riêng (key Claude → API kiểu OpenAI → Swipelate Pro → LanguageTool), không đổi thứ tự engine dịch. Prompt nằm ở hai nơi: `src-tauri/src/engine/writing.rs` và `server/src/polish.js`; sửa cả hai.
 - Lỗi đã gặp ghi vào `docs/memory/LESSONS.md`; quyết định ghi vào `docs/memory/DECISIONS.md`.

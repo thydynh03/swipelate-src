@@ -23,10 +23,26 @@ export type PopupState =
   | { mode: "hidden" }
   | { mode: "icon" }
   | { mode: "loading"; source: string }
-  | { mode: "result"; source: string; result: Translation; partial?: boolean }
-  | { mode: "error"; source: string; message: string };
+  | { mode: "result"; source: string; result: Translation; partial?: boolean; replaceable?: boolean }
+  | { mode: "error"; source: string; message: string }
+  | { mode: "polish"; source: string; replaceable?: boolean };
 
-export type Profile = { app: string; engine: string; primary_lang: string };
+export type PolishTone = "fix" | "professional" | "polite" | "concise" | "friendly";
+
+export const POLISH_TONES: PolishTone[] = ["fix", "professional", "polite", "concise", "friendly"];
+
+export type Polished = {
+  text: string;
+  changes: { from: string; to: string; why: string }[];
+  /** The new text translated back into the primary language. */
+  meaning: string;
+  warning: string | null;
+  engine: string;
+  /** Pro calls left this month, when Swipelate Pro answered. */
+  remaining?: number | null;
+};
+
+export type Profile = { app: string; engine: string; primary_lang: string; tone?: string };
 
 export type Settings = {
   hotkey: string;
@@ -63,6 +79,22 @@ export type Settings = {
   openai_key: string;
   openai_model: string;
   profiles: Profile[];
+  polish_hotkey: string;
+  polish_tone: PolishTone;
+  polish_engine: "auto" | "claude" | "openai" | "pro" | "languagetool";
+  writing_model: string;
+  /** The session token never reaches this side; only the email. */
+  account_email: string;
+};
+
+/** The Swipelate account, as `/me` reports it. */
+export type Account = {
+  email: string;
+  plan: "free" | "pro";
+  pro_until: string;
+  trial_left: number;
+  remaining: number;
+  monthly_limit: number;
 };
 
 export type UpdateInfo = {
@@ -81,6 +113,8 @@ export type HistoryEntry = {
   from: string;
   to: string;
   engine: string;
+  /** "polish" for a text fixed or rewritten by "Trau chuốt". */
+  kind?: "translate" | "polish";
 };
 
 export const LANGUAGES: [string, string][] = [
@@ -135,6 +169,14 @@ export const ENGINE_NAMES: Record<string, string> = {
   claude: "Claude",
   offline: "Offline",
   openai: "AI (OpenAI API)",
+};
+
+/** Engines that can polish; LanguageTool only fixes grammar. */
+export const WRITING_ENGINE_NAMES: Record<string, string> = {
+  claude: "Claude",
+  openai: "AI (OpenAI API)",
+  pro: "Swipelate Pro",
+  languagetool: "LanguageTool",
 };
 
 export function langName(code: string, appLang?: string): string {

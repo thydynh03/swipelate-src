@@ -1,9 +1,12 @@
-// Thống kê ẩn danh cho Quick Translate: app và web gửi POST /ping, dashboard đọc GET /stats.
-const CORS = {
-  "access-control-allow-origin": "*",
-  "access-control-allow-methods": "GET, POST, OPTIONS",
-  "access-control-allow-headers": "content-type",
-};
+// Máy chủ của Swipelate (Cloudflare Worker + D1):
+// - thống kê ẩn danh: app và web gửi POST /ping, dashboard đọc GET /stats;
+// - tài khoản và gói Pro cho Trau chuốt: /auth/*, /me, /polish, /billing/*.
+import { CORS, json, network } from "./util.js";
+import { logout, me, redeem, start, verify } from "./account.js";
+import { polish } from "./polish.js";
+import { checkout, webhook } from "./billing.js";
+import * as admin from "./admin.js";
+
 const KINDS = new Set(["app", "web"]);
 const ID = /^[A-Za-z0-9-]{8,64}$/;
 const clip = (value) => String(value ?? "").replace(/[^\w.+-]/g, "").slice(0, 24);
@@ -18,13 +21,6 @@ const PER_MINUTE = 10;
 // nên là lớp chặn thêm bên cạnh PING_LIMITER (bộ đếm của Cloudflare không chặn chặt khi thử thật).
 const recent = new Map();
 
-/** Một mạng IPv6 có vô số địa chỉ, nên tính theo 64 bit đầu; IPv4 giữ nguyên. */
-function network(address) {
-  if (!address.includes(":")) return address;
-  const groups = address.split("::")[0].split(":");
-  while (groups.length < 4) groups.push("0");
-  return groups.slice(0, 4).join(":");
-}
 function tooFast(address, now) {
   const slot = recent.get(address);
   if (!slot || now - slot.start >= 60000) {
@@ -56,13 +52,39 @@ async function sender(env, day, address) {
   return [...digest.slice(0, 12)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-const json = (body, status = 200) =>
-  new Response(JSON.stringify(body), { status, headers: { ...CORS, "content-type": "application/json" } });
+const ROUTES = {
+  "POST /auth/start": start,
+  "POST /auth/verify": verify,
+  "POST /auth/logout": logout,
+  "GET /me": me,
+  "POST /redeem": redeem,
+  "POST /polish": polish,
+  "POST /billing/checkout": checkout,
+  "POST /billing/webhook": webhook,
+  "POST /admin/login": admin.login,
+  "POST /admin/logout": admin.adminOnly(admin.logout),
+  "GET /admin/overview": admin.adminOnly(admin.overview),
+  "GET /admin/promos": admin.adminOnly(admin.listPromos),
+  "POST /admin/promos": admin.adminOnly(admin.savePromo),
+  "GET /admin/redemptions": admin.adminOnly(admin.listRedemptions),
+  "GET /admin/polish-logs": admin.adminOnly(admin.listPolishLogs),
+};
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (request.method === "OPTIONS") return new Response(null, { headers: CORS });
+
+    const route = ROUTES[`${request.method} ${url.pathname}`];
+    if (route) {
+      try {
+        return await route(request, env);
+      } catch (error) {
+        // Only the message: request bodies may hold the user's text.
+        console.log(`${url.pathname} failed: ${error.message}`);
+        return json({ error: "Lỗi máy chủ" }, 500);
+      }
+    }
 
     if (url.pathname === "/ping" && request.method === "POST") {
       const address = network(request.headers.get("cf-connecting-ip") || "unknown");
@@ -107,6 +129,8 @@ export default {
     }
 
     if (url.pathname === "/stats" && request.method === "GET") {
+      // The dashboard is behind the admin PIN (website/stats.html).
+      if (!(await admin.isAdmin(env, request))) return json({ error: "Cần đăng nhập quản trị" }, 401);
       const days = Math.min(Math.max(Math.trunc(Number(url.searchParams.get("days"))) || 30, 1), 365);
       const since = new Date(Date.now() - (days - 1) * 86400000).toISOString().slice(0, 10);
       const [daily, totals, versions, systems] = await env.DB.batch([

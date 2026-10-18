@@ -75,7 +75,7 @@
       }
     })();
   </script>
-  <script src="assets/theme-i18n.js?v=0.1.31" defer></script>
+  <script src="assets/theme-i18n.js?v=0.1.32" defer></script>
 </head>
 <body data-page="docs">
   <a class="skip" href="#main" data-i18n="nav-skip">Bỏ qua điều hướng</a>
@@ -108,6 +108,7 @@
       <a href="#bat-dau" data-i18n="doc-toc-start">Bắt đầu nhanh</a>
       <a href="#phim-tat" data-i18n="doc-toc-keys">Thao tác và phím tắt</a>
       <a href="#engine" data-i18n="doc-toc-engine">Nguồn dịch</a>
+      <a href="#trau-chuot" data-i18n="doc-toc-polish">Trau chuốt</a>
       <a href="#offline" data-i18n="doc-toc-offline">Dịch offline</a>
       <a href="#ocr" data-i18n="doc-toc-ocr">Quét chữ trên ảnh</a>
       <a href="#clipboard" data-i18n="doc-toc-clip">Bảng clipboard</a>
@@ -165,6 +166,7 @@
           <tr><td data-i18n="doc-k-act-3"><kbd>Alt</kbd><kbd>W</kbd> rồi kéo một hình chữ nhật</td><td data-i18n="doc-k-res-3">Nhận dạng và dịch chữ trong vùng màn hình</td></tr>
           <tr><td data-i18n="doc-k-act-4"><kbd>Alt</kbd><kbd>E</kbd></td><td data-i18n="doc-k-res-4">Dịch cả cửa sổ đang mở: bản dịch phủ lên từng đoạn chữ. Bấm chuột hoặc <kbd>Esc</kbd> để đóng</td></tr>
           <tr><td data-i18n="doc-k-act-5"><kbd>Alt</kbd><kbd>R</kbd></td><td data-i18n="doc-k-res-5">Bật hoặc tắt dịch thời gian thực (toàn màn hình hoặc một vùng)</td></tr>
+          <tr><td data-i18n="doc-k-act-11"><kbd>Alt</kbd><kbd>T</kbd></td><td data-i18n="doc-k-res-11">Trau chuốt vùng đang bôi đen: sửa ngữ pháp hoặc viết lại theo giọng, không dịch (macOS: <kbd>Option</kbd><kbd>T</kbd>)</td></tr>
           <tr><td data-i18n="doc-k-act-6">Bấm một từ trong câu gốc của popup</td><td data-i18n="doc-k-res-6">Tra riêng từ đó</td></tr>
           <tr><td data-i18n="doc-k-act-7">Giữ <kbd>Ctrl</kbd> và để chuột trên văn bản</td><td data-i18n="doc-k-res-7">Dịch cả câu dưới con trỏ, từ đầu câu đến hết câu; tuỳ chọn chỉ dịch một từ (bật trong Cài đặt; trên macOS dùng phím <kbd>Control</kbd>)</td></tr>
           <tr><td data-i18n="doc-k-act-8">Bấm biểu tượng ở khay hệ thống</td><td data-i18n="doc-k-res-8">Bật hoặc tắt nhanh; biểu tượng chuyển xám khi tắt. Phím tắt vẫn dùng được lúc tắt</td></tr>
@@ -187,6 +189,18 @@
       </table>
       <p data-i18n="doc-p-eng-desc">Chọn nguồn chính trong <strong>Cài đặt → Engine dịch</strong>. Khi nguồn chính không phản hồi, ứng dụng thử lần lượt offline, Claude, DeepL, AI qua OpenAI API, Google và ghi chú trong popup là đã dùng nguồn dự phòng.</p>
       <p class="note" data-i18n="doc-p-eng-note">Google Translate được gọi qua địa chỉ web công khai, không phải API trả phí. Google có thể giới hạn nếu gửi quá nhiều yêu cầu trong thời gian ngắn; khi đó ứng dụng chuyển sang nguồn dự phòng.</p>
+
+      <h2 id="trau-chuot" data-i18n="doc-h2-polish">Trau chuốt câu chữ</h2>
+      <p data-i18n="doc-polish-p1">Dành cho lúc bạn viết tiếng Anh: email gửi sếp, khách hàng, tin nhắn Teams hay Slack. Có hai cách mở:</p>
+      <ul>
+        <li data-i18n="doc-polish-li1">Dịch câu tiếng Việt của bạn sang tiếng Anh, rồi bấm <strong>Trau chuốt</strong> dưới bản dịch. Câu tiếng Việt gốc được gửi kèm để bản viết lại giữ đúng ý.</li>
+        <li data-i18n="doc-polish-li2">Bôi đen câu tiếng Anh tự viết rồi nhấn <kbd>Alt</kbd><kbd>T</kbd>, hoặc chuyển sang tab <strong>Sửa</strong> trên đầu popup.</li>
+      </ul>
+      <p data-i18n="doc-polish-p2">Chọn giọng: <strong>Sửa lỗi</strong> (chỉ sửa ngữ pháp, chính tả), <strong>Chuyên nghiệp</strong>, <strong>Lịch sự</strong>, <strong>Ngắn gọn</strong>, <strong>Thân thiện</strong>. Ứng dụng nhớ giọng bạn chọn lần trước; giọng riêng cho từng ứng dụng (ví dụ Outlook → Chuyên nghiệp) đặt trong Hồ sơ theo ứng dụng.</p>
+      <p data-i18n="doc-polish-p3">Kết quả luôn có <strong>Nghĩa</strong> tiếng Việt (dịch ngược bằng Google) để bạn kiểm tra máy không viết lệch ý, và chỗ thay đổi được tô màu. <strong>Thay thế</strong> dán bản mới đè lên chỗ đang bôi đen rồi trả lại clipboard cũ; nếu ứng dụng không nhận dán, bản mới nằm sẵn trong clipboard để bạn tự dán. <strong>Viết kiểu khác</strong> cho một phương án nữa.</p>
+      <h3 id="trau-chuot-nguon" data-i18n="doc-h3-polish-engine">Nguồn AI cho Trau chuốt</h3>
+      <p data-i18n="doc-polish-p4">Thứ tự mặc định (đổi trong <strong>Cài đặt → Viết</strong>): key Claude của bạn (Haiku 5.5, chọn được Sonnet 5.5) → API tương thích OpenAI của bạn (Gemini miễn phí, OpenAI, Ollama hoặc LM Studio trên máy) → <a href="pricing.html">Swipelate Pro</a> → LanguageTool. LanguageTool miễn phí, không cần key, nhưng chỉ làm được giọng Sửa lỗi. Các giọng viết lại cần một trong ba nguồn AI đầu.</p>
+      <p data-i18n="doc-polish-p5">Swipelate Pro: đăng nhập bằng email trong <strong>Cài đặt → Tài khoản</strong> (mã 6 số, không mật khẩu), được thử 30 lượt, rồi 39.000 đ/tháng hoặc 390.000 đ/năm với 3.000 lượt/tháng, câu tối đa 1.000 ký tự. Xem <a href="terms.html">điều khoản</a>.</p>
 
       <h2 id="offline" data-i18n="doc-h2-offline">Dịch offline</h2>
       <ol>
@@ -306,6 +320,8 @@
         <a href="stats.html" data-i18n="footer-stats">Thống kê</a>
         <a href="https://github.com/thydynh03/swipelate/issues" rel="noopener" data-i18n="footer-issues">Báo lỗi</a>
         <a href="privacy.html" data-i18n="footer-privacy">Quyền riêng tư</a>
+        <a href="pricing.html" data-i18n="footer-pricing">Giá</a>
+        <a href="terms.html" data-i18n="footer-terms">Điều khoản</a>
         <a href="https://github.com/thydynh03/swipelate" rel="noopener" data-i18n="footer-source">Mã nguồn</a>
       </nav>
     </div>

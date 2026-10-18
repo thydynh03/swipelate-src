@@ -354,33 +354,87 @@ fn auto_paste(app: AppHandle, target: isize) {
             log("clipboard: no target window recorded, paste left to user");
             return;
         }
-
-        platform::activate(target);
-
-        let start = std::time::Instant::now();
-        let deadline = start + Duration::from_millis(350);
-        let mut focused = false;
-        let mut elapsed = Duration::ZERO;
-
-        while std::time::Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(30));
-            if platform::foreground_handle() == target {
-                focused = true;
-                elapsed = start.elapsed();
-                break;
-            }
-        }
-
-        if !focused {
-            let current = platform::foreground_handle();
-            log(format!("clipboard: target {target} not frontmost after 350ms (current: {current}), paste left to user"));
-            return;
-        }
-
-        log(format!("clipboard: focus restored to {target} in {}ms, sending paste", elapsed.as_millis()));
-        std::thread::sleep(Duration::from_millis(40));
-        platform::send_paste();
+        paste_into(target);
     });
+}
+
+/// Brings `target` back in front and presses paste. False, with nothing
+/// pasted, when the window did not come back in time.
+pub fn paste_into(target: isize) -> bool {
+    platform::activate(target);
+
+    let start = std::time::Instant::now();
+    let deadline = start + Duration::from_millis(350);
+    let mut focused = false;
+    let mut elapsed = Duration::ZERO;
+
+    while std::time::Instant::now() < deadline {
+        if platform::foreground_handle() == target {
+            focused = true;
+            elapsed = start.elapsed();
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(30));
+    }
+
+    if !focused {
+        let current = platform::foreground_handle();
+        log(format!("clipboard: target {target} not frontmost after 350ms (current: {current}), paste left to user"));
+        return false;
+    }
+
+    log(format!("clipboard: focus restored to {target} in {}ms, sending paste", elapsed.as_millis()));
+    std::thread::sleep(Duration::from_millis(40));
+    platform::send_paste();
+    true
+}
+
+/// What the clipboard held before the app pasted something of its own.
+enum Saved {
+    Text(String, Option<String>),
+    Image(arboard::ImageData<'static>),
+    Nothing,
+}
+
+fn save_clipboard() -> Saved {
+    let Ok(mut clipboard) = arboard::Clipboard::new() else { return Saved::Nothing };
+    if let Ok(text) = clipboard.get_text() {
+        return Saved::Text(text, platform::clipboard_html());
+    }
+    match clipboard.get_image() {
+        Ok(image) => Saved::Image(image.to_owned_img()),
+        Err(_) => Saved::Nothing,
+    }
+}
+
+fn restore_clipboard(saved: Saved) {
+    let _ = own(|| match saved {
+        Saved::Text(text, Some(html)) => platform::set_clipboard_html(&html, &text).map_err(|e| e.to_string()),
+        Saved::Text(text, None) => {
+            arboard::Clipboard::new().and_then(|mut c| c.set_text(text)).map_err(|e| e.to_string())
+        }
+        Saved::Image(image) => arboard::Clipboard::new().and_then(|mut c| c.set_image(image)).map_err(|e| e.to_string()),
+        Saved::Nothing => Ok(()),
+    });
+}
+
+/// Pastes `text` over the selection in `target`. The user's clipboard comes
+/// back afterwards and none of this enters the clipboard list. When the window
+/// does not come back, `text` stays on the clipboard for the user to paste
+/// and the answer is false.
+pub fn replace_in(target: isize, text: &str) -> bool {
+    let saved = save_clipboard();
+    let text = text.to_string();
+    if own(|| arboard::Clipboard::new().and_then(|mut c| c.set_text(text))).is_err() {
+        return false;
+    }
+    if target == 0 || !paste_into(target) {
+        return false;
+    }
+    // The target reads the clipboard while it handles the paste; give it time.
+    std::thread::sleep(Duration::from_millis(500));
+    restore_clipboard(saved);
+    true
 }
 
 /// Puts a text of the list back on the clipboard and pastes it where the user was.

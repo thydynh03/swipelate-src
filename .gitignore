@@ -31,3 +31,8 @@ server/.wrangler/
 # Store packages
 *.msix
 docs/store/package/
+
+# secrets cho wrangler dev, không bao giờ commit
+server/.dev.vars
+.env
+.env.*

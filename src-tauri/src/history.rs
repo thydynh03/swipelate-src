@@ -23,6 +23,13 @@ pub struct Entry {
     pub from: String,
     pub to: String,
     pub engine: String,
+    /// "translate", or "polish" for a text fixed or rewritten by "Trau chuốt".
+    #[serde(default = "translate")]
+    pub kind: String,
+}
+
+fn translate() -> String {
+    "translate".into()
 }
 
 fn path(app: &AppHandle) -> PathBuf {
@@ -61,34 +68,54 @@ pub fn push(entries: &mut Vec<Entry>, entry: Entry) {
 }
 
 pub fn add_with_limits(app: &AppHandle, source: &str, translation: &Translation, max_entries: usize, retention_days: u32) {
+    let entry = Entry {
+        at: 0,
+        source: source.to_string(),
+        text: translation.text.clone(),
+        from: translation.from.clone(),
+        to: translation.to.clone(),
+        engine: translation.engine.clone(),
+        kind: translate(),
+    };
+    add_entry(app, entry, max_entries, retention_days);
+}
+
+fn add_entry(app: &AppHandle, mut entry: Entry, max_entries: usize, retention_days: u32) {
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut entries = read(app);
     let at = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-    push_with_limits(
-        &mut entries,
-        Entry {
-            at,
-            source: source.to_string(),
-            text: translation.text.clone(),
-            from: translation.from.clone(),
-            to: translation.to.clone(),
-            engine: translation.engine.clone(),
-        },
-        max_entries,
-        retention_days,
-        at,
-    );
+    entry.at = at;
+    push_with_limits(&mut entries, entry, max_entries, retention_days, at);
     write(app, &entries);
 }
 
-pub fn add(app: &AppHandle, source: &str, translation: &Translation) {
-    let (max, retention) = match app.try_state::<crate::AppState>() {
+fn limits(app: &AppHandle) -> (usize, u32) {
+    match app.try_state::<crate::AppState>() {
         Some(state) => {
             let s = state.settings.read();
             (s.history_max_entries, s.history_retention_days)
         }
         None => (DEFAULT_MAX_ENTRIES, 30),
+    }
+}
+
+/// Records a polish: `source` is the text before, `text` after, both in `lang`.
+pub fn add_polish(app: &AppHandle, source: &str, text: &str, lang: &str, engine: &str) {
+    let (max, retention) = limits(app);
+    let entry = Entry {
+        at: 0,
+        source: source.to_string(),
+        text: text.to_string(),
+        from: lang.to_string(),
+        to: lang.to_string(),
+        engine: engine.to_string(),
+        kind: "polish".into(),
     };
+    add_entry(app, entry, max, retention);
+}
+
+pub fn add(app: &AppHandle, source: &str, translation: &Translation) {
+    let (max, retention) = limits(app);
     add_with_limits(app, source, translation, max, retention);
 }
 
@@ -174,7 +201,13 @@ mod tests {
     use super::*;
 
     fn entry(source: &str, at: u64) -> Entry {
-        Entry { at, source: source.into(), text: "x".into(), from: "en".into(), to: "vi".into(), engine: "google".into() }
+        Entry { at, source: source.into(), text: "x".into(), from: "en".into(), to: "vi".into(), engine: "google".into(), kind: translate() }
+    }
+
+    #[test]
+    fn old_entries_read_as_translations() {
+        let entry: Entry = serde_json::from_str(r#"{"at":1,"source":"a","text":"b","from":"en","to":"vi","engine":"google"}"#).unwrap();
+        assert_eq!(entry.kind, "translate");
     }
 
     #[test]

@@ -1,0 +1,243 @@
+// Admin part of stats.html: the PIN gate, Pro numbers, promo codes and the AI log.
+// The PIN is checked by the server (secret ADMIN_PIN), which answers with a
+// session token kept in sessionStorage; every admin API refuses requests without it.
+// Text from the server (including what users sent to the AI) only ever goes
+// into the page through textContent.
+(() => {
+  const API = (window.QT_STATS_URL || "").replace(/\/$/, "");
+  const KEY = "swipelate-admin";
+  const $ = (id) => document.getElementById(id);
+  const fmt = (n) => Number(n || 0).toLocaleString("vi-VN");
+  const when = (ms) => (ms ? new Date(ms).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" }) : "–");
+  // <input type="datetime-local"> works in local time.
+  const toLocalInput = (ms) => (ms ? new Date(ms - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16) : "");
+  const fromLocalInput = (value) => (value ? new Date(value).getTime() : 0);
+
+  let token = "";
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(KEY) || "null");
+    if (saved && saved.expires_at > Date.now()) token = saved.token;
+  } catch {}
+
+  function el(tag, props = {}, ...children) {
+    const node = document.createElement(tag);
+    for (const [k, v] of Object.entries(props)) {
+      if (k === "class") node.className = v;
+      else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+      else node.setAttribute(k, v);
+    }
+    for (const child of children) node.append(child instanceof Node ? child : document.createTextNode(String(child ?? "")));
+    return node;
+  }
+
+  function tableOf(head, rows) {
+    return el(
+      "table",
+      { class: "admin-table" },
+      el("thead", {}, el("tr", {}, ...head.map(([text, num]) => el("th", num ? { class: "num" } : {}, text)))),
+      el("tbody", {}, ...rows),
+    );
+  }
+
+  async function api(path, options = {}) {
+    const response = await fetch(API + path, {
+      ...options,
+      cache: "no-store",
+      headers: { "content-type": "application/json", authorization: `Bearer ${token}`, ...(options.headers || {}) },
+    });
+    if (response.status === 401) {
+      signOut();
+      throw new Error("Phiên quản trị đã hết, nhập lại PIN");
+    }
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || `Lỗi ${response.status}`);
+    return data;
+  }
+
+  function showGate(message = "") {
+    $("dash").hidden = true;
+    $("gate").hidden = false;
+    $("gate-error").textContent = message;
+    $("gate-pin").value = "";
+    $("gate-pin").focus();
+  }
+
+  function signOut() {
+    if (token) fetch(API + "/admin/logout", { method: "POST", headers: { authorization: `Bearer ${token}` } }).catch(() => {});
+    token = "";
+    try {
+      sessionStorage.removeItem(KEY);
+    } catch {}
+    showGate();
+  }
+
+  window.SwipelateAdmin = { headers: () => (token ? { authorization: `Bearer ${token}` } : {}), signOut };
+
+  $("gate-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    $("gate-error").textContent = "";
+    try {
+      const response = await fetch(API + "/admin/login", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ pin: $("gate-pin").value }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || `Lỗi ${response.status}`);
+      token = data.token;
+      try {
+        sessionStorage.setItem(KEY, JSON.stringify(data));
+      } catch {}
+      openDashboard();
+    } catch (error) {
+      showGate(error.message);
+    }
+  });
+
+  // ------------------------------------------------------------ overview
+  async function loadOverview() {
+    const o = await api("/admin/overview");
+    const tiles = $("pro-tiles");
+    const set = (k, v) => (tiles.querySelector(`[data-k="${k}"]`).textContent = v);
+    set("users", fmt(o.users));
+    set("users-meta", `+${fmt(o.users_recent)} trong 30 ngày`);
+    set("pro", fmt(o.pro));
+    set("pro-meta", `${fmt(o.payments)} lần trả phí · ${fmt(o.revenue_vnd)} đ · ${fmt(o.redeemers)} người dùng mã`);
+    set("calls", fmt(o.month_calls));
+    set("calls-meta", `${fmt(o.month_users)} người, tháng ${o.month}`);
+    set("cost", `$${o.month_cost_usd.toFixed(4)}`);
+    set("cost-meta", `${fmt(o.month_input_tokens)} token vào · ${fmt(o.month_output_tokens)} token ra`);
+    const rows = [...o.daily].reverse().map((d) => el("tr", {}, el("td", {}, d.day), el("td", { class: "num" }, fmt(d.calls)), el("td", { class: "num" }, fmt(d.users))));
+    $("pro-daily").replaceChildren(rows.length ? tableOf([["Ngày"], ["Lượt", 1], ["Người dùng", 1]], rows) : el("p", { class: "state" }, "Chưa có lượt nào."));
+  }
+
+  // ------------------------------------------------------------ promo codes
+  const form = $("promo-form");
+
+  function fillForm(p) {
+    form.code.value = p.code;
+    form.days.value = p.days;
+    form.max_uses.value = p.max_uses;
+    form.starts_at.value = toLocalInput(p.starts_at);
+    form.expires_at.value = toLocalInput(p.expires_at);
+    form.active.checked = !!p.active;
+    form.note.value = p.note || "";
+    form.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+
+  function promoState(p, now) {
+    if (!p.active) return ["Đã tắt", "off"];
+    if (p.starts_at && p.starts_at > now) return ["Chưa tới ngày", "off"];
+    if (p.expires_at && p.expires_at < now) return ["Hết hạn", "off"];
+    if (p.max_uses && p.used >= p.max_uses) return ["Hết lượt", "off"];
+    return ["Đang dùng được", "on"];
+  }
+
+  async function loadPromos() {
+    const { promos, now } = await api("/admin/promos");
+    const total = promos.reduce((sum, p) => sum + p.redeemers, 0);
+    $("promo-summary").textContent = `${promos.length} mã · ${fmt(total)} lượt dùng`;
+    const rows = promos.map((p) => {
+      const [label, cls] = promoState(p, now);
+      const count = el("button", { class: "link-btn", type: "button", onclick: (e) => (e.stopPropagation(), loadRedemptions(p.code)) }, fmt(p.redeemers));
+      return el(
+        "tr",
+        { class: "clickable", onclick: () => fillForm(p), title: "Bấm để sửa" },
+        el("td", {}, el("b", {}, p.code), p.note ? el("div", { class: "state" }, p.note) : ""),
+        el("td", { class: "num" }, p.days),
+        el("td", {}, when(p.starts_at)),
+        el("td", {}, when(p.expires_at)),
+        el("td", { class: "num" }, p.max_uses ? `${fmt(p.used)} / ${fmt(p.max_uses)}` : fmt(p.used)),
+        el("td", { class: "num" }, count),
+        el("td", {}, when(p.last_at)),
+        el("td", {}, el("span", { class: `badge ${cls}` }, label)),
+      );
+    });
+    $("promo-table").replaceChildren(
+      tableOf([["Mã"], ["Ngày Pro", 1], ["Bắt đầu"], ["Hết hạn"], ["Đã dùng", 1], ["Người dùng", 1], ["Lần cuối"], ["Trạng thái"]], rows),
+    );
+  }
+
+  async function loadRedemptions(code) {
+    const { redemptions } = await api(`/admin/redemptions?code=${encodeURIComponent(code)}`);
+    $("redeem-card").hidden = false;
+    $("redeem-title").textContent = `Người đã dùng mã ${code} (${fmt(redemptions.length)})`;
+    const rows = redemptions.map((r) => el("tr", {}, el("td", {}, r.email), el("td", {}, when(r.at)), el("td", {}, when(r.pro_until))));
+    $("redeem-table").replaceChildren(rows.length ? tableOf([["Email"], ["Dùng lúc"], ["Pro tới"]], rows) : el("p", { class: "state" }, "Chưa ai dùng mã này."));
+    $("redeem-card").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    $("promo-state").textContent = "Đang lưu…";
+    try {
+      await api("/admin/promos", {
+        method: "POST",
+        body: JSON.stringify({
+          code: form.code.value,
+          days: Number(form.days.value),
+          max_uses: Number(form.max_uses.value || 0),
+          starts_at: fromLocalInput(form.starts_at.value),
+          expires_at: fromLocalInput(form.expires_at.value),
+          active: form.active.checked,
+          note: form.note.value,
+        }),
+      });
+      $("promo-state").textContent = `Đã lưu mã ${form.code.value.trim().toLowerCase()}.`;
+      await loadPromos();
+    } catch (error) {
+      $("promo-state").textContent = error.message;
+    }
+  });
+
+  // ------------------------------------------------------------ AI log
+  let oldest = 0;
+  let query = "";
+
+  async function loadLogs(more = false) {
+    if (!more) oldest = 0;
+    const params = new URLSearchParams({ limit: "50", q: query });
+    if (oldest) params.set("before", String(oldest));
+    const { logs, log_days } = await api(`/admin/polish-logs?${params}`);
+    $("logs-note").textContent = `Các lần Trau chuốt qua gói Pro (giữ ${log_days} ngày): câu gửi lên, câu gốc và câu AI viết`;
+    const items = logs.map((l) =>
+      el(
+        "article",
+        { class: "log" },
+        el("div", { class: "log-meta" }, `${when(l.at)} · ${l.email} · ${l.tone} · ${l.lang} · ${fmt(l.input_tokens)}/${fmt(l.output_tokens)} token`),
+        l.source ? el("p", { class: "src" }, `Gốc: ${l.source}`) : "",
+        el("p", {}, `Gửi: ${l.input}`),
+        el("p", { class: "out" }, `AI: ${l.output}`),
+      ),
+    );
+    if (more) $("logs").append(...items);
+    else $("logs").replaceChildren(...(items.length ? items : [el("p", { class: "state" }, query ? "Không tìm thấy." : "Chưa có lượt nào.")]));
+    if (logs.length) oldest = logs[logs.length - 1].id;
+    $("logs-more").hidden = logs.length < 50;
+  }
+
+  $("logs-search").addEventListener("submit", (event) => {
+    event.preventDefault();
+    query = event.target.q.value.trim();
+    loadLogs().catch((error) => $("logs").replaceChildren(el("p", { class: "state" }, error.message)));
+  });
+  $("logs-more").addEventListener("click", () => loadLogs(true).catch(() => {}));
+  $("admin-signout").addEventListener("click", signOut);
+
+  async function openDashboard() {
+    $("gate").hidden = true;
+    $("dash").hidden = false;
+    window.statsLoad?.();
+    const results = await Promise.allSettled([loadOverview(), loadPromos(), loadLogs()]);
+    const failed = results.find((r) => r.status === "rejected");
+    if (failed && token) $("promo-state").textContent = failed.reason.message;
+  }
+
+  $("refresh")?.addEventListener("click", () => token && Promise.allSettled([loadOverview(), loadPromos(), loadLogs()]));
+
+  if (!API) {
+    $("gate").hidden = false;
+    $("gate-error").textContent = "Chưa cấu hình địa chỉ máy chủ (assets/stats-config.js).";
+  } else if (token) openDashboard();
+  else showGate();
+})();

@@ -38,6 +38,9 @@ pub struct PopupState {
     pub payload: Value,
     /// Bumped on every show/hide so stale async results are dropped.
     pub generation: u64,
+    /// The window the shown text was selected in, for "Replace"; 0 when the
+    /// text did not come from a selection (hover, OCR, clipboard list).
+    pub target: isize,
 }
 
 impl Default for PopupState {
@@ -49,6 +52,7 @@ impl Default for PopupState {
             pinned: false,
             payload: json!({ "mode": "hidden" }),
             generation: 0,
+            target: 0,
         }
     }
 }
@@ -196,6 +200,7 @@ pub fn show_icon(app: &AppHandle, pending: Pending, x: i32, y: i32, rect: Option
         }
         popup.mode = Mode::Icon;
         popup.pending = Some(pending);
+        popup.target = platform::foreground_handle();
         // Keep the pointer as anchor when the reported rectangle is far away
         // from it (some apps report the whole document).
         popup.anchor = match rect {
@@ -212,8 +217,17 @@ pub fn show_icon(app: &AppHandle, pending: Pending, x: i32, y: i32, rect: Option
 }
 
 /// Opens the card in its loading state and translates `text` into it.
+/// Translates text that was not selected by the user (hover, OCR, clipboard
+/// list), so there is nothing to replace.
 pub fn translate_text(app: &AppHandle, text: String, anchor: Option<Rect>) {
+    state(app).popup.lock().target = 0;
     translate_in_context(app, text, None, anchor);
+}
+
+/// Translates the user's selection in the window in front, which "Replace" can paste into.
+pub fn translate_selected(app: &AppHandle, text: String, context: Option<String>, anchor: Rect) {
+    state(app).popup.lock().target = platform::foreground_handle();
+    translate_in_context(app, text, context, Some(anchor));
 }
 
 /// Like `translate_text`; a short `text` is also explained through `context`,
@@ -318,6 +332,10 @@ fn publish(app: &AppHandle, generation: u64, payload: Value) -> bool {
         if popup.generation != generation {
             return false;
         }
+        let mut payload = payload;
+        if let Some(fields) = payload.as_object_mut() {
+            fields.insert("replaceable".into(), json!(popup.target != 0));
+        }
         popup.payload = payload;
     }
     emit(app);
@@ -341,23 +359,56 @@ pub fn show_error(app: &AppHandle, message: &str, anchor: Option<Rect>) {
     show(app);
 }
 
-/// Translates the current selection: accessibility first, then copy.
+/// Reads the current selection, accessibility first, then copy: the text, the
+/// sentence around it, and where to anchor the card.
+fn read_selection() -> (Option<String>, Option<String>, Rect, Rect) {
+    let (x, y) = platform::cursor_pos();
+    let pointer = Rect { left: x, top: y - 10, right: x, bottom: y + 12 };
+    let selection = platform::selection_via_accessibility();
+    let (text, rect, context) = match selection {
+        Some(s) => (Some(s.text), s.rect, s.context),
+        None => (crate::clipboard::own(platform::selection_via_copy), None, None),
+    };
+    log(format!("hotkey: text={:?} rect={:?}", text.as_deref().map(preview), rect));
+    (text, context, rect.unwrap_or(pointer), pointer)
+}
+
+/// Translates the current selection.
 pub fn translate_selection(app: &AppHandle) {
     let app = app.clone();
-    std::thread::spawn(move || {
-        let (x, y) = platform::cursor_pos();
-        let pointer = Rect { left: x, top: y - 10, right: x, bottom: y + 12 };
-        let selection = platform::selection_via_accessibility();
-        let (text, rect, context) = match selection {
-            Some(s) => (Some(s.text), s.rect, s.context),
-            None => (crate::clipboard::own(platform::selection_via_copy), None, None),
-        };
-        log(format!("hotkey: text={:?} rect={:?}", text.as_deref().map(preview), rect));
-        match text {
-            Some(text) => translate_in_context(&app, text, context, Some(rect.unwrap_or(pointer))),
-            None => show_error(&app, "KhĂ´ng tĂ¬m tháº¥y vÄƒn báº£n Ä‘ang bĂ´i Ä‘en.", Some(pointer)),
-        }
+    std::thread::spawn(move || match read_selection() {
+        (Some(text), context, anchor, _) => translate_selected(&app, text, context, anchor),
+        (None, _, _, pointer) => show_error(&app, "Không tìm thấy văn bản đang bôi đen.", Some(pointer)),
     });
+}
+
+/// Opens the card on the "Polish" tab for the current selection, without translating it.
+pub fn polish_selection(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || match read_selection() {
+        (Some(text), _, anchor, _) => {
+            state(&app).popup.lock().target = platform::foreground_handle();
+            show_polish(&app, text, Some(anchor));
+        }
+        (None, _, _, pointer) => show_error(&app, "Không tìm thấy văn bản đang bôi đen.", Some(pointer)),
+    });
+}
+
+/// Shows `text` on the "Polish" tab; the card runs the polish itself.
+fn show_polish(app: &AppHandle, text: String, anchor: Option<Rect>) {
+    let (generation, anchor) = {
+        let mut popup = state(app).popup.lock();
+        popup.mode = Mode::Card;
+        popup.pending = None;
+        if let Some(anchor) = anchor {
+            popup.anchor = anchor;
+        }
+        popup.generation += 1;
+        (popup.generation, popup.anchor)
+    };
+    publish(app, generation, json!({ "mode": "polish", "source": text }));
+    place(app, anchor, CARD_WIDTH, LOADING_HEIGHT);
+    show(app);
 }
 
 pub fn preview(text: &str) -> String {
@@ -379,8 +430,8 @@ pub fn popup_activate(app: AppHandle) {
         Some(Pending::Text(text, context)) => translate_in_context(&app, text, context, None),
         Some(Pending::NeedCopy) => {
             std::thread::spawn(move || match crate::clipboard::own(platform::selection_via_copy) {
-                Some(text) => translate_text(&app, text, None),
-                None => show_error(&app, "KhĂ´ng láº¥y Ä‘Æ°á»£c vÄƒn báº£n á»Ÿ á»©ng dá»¥ng nĂ y.", None),
+                Some(text) => translate_in_context(&app, text, None, None),
+                None => show_error(&app, "Không lấy được văn bản ở ứng dụng này.", None),
             });
         }
         None => hide(&app),
@@ -416,6 +467,72 @@ pub fn popup_lookup(app: AppHandle, text: String, context: Option<String>) {
     let text = text.trim().to_string();
     if !text.is_empty() {
         translate_in_context(&app, text, context, None);
+    }
+}
+
+/// The card's "Polish" tab: polishes `text` itself instead of translating it.
+#[tauri::command]
+pub fn popup_polish_view(app: AppHandle, text: String) {
+    let text = text.trim().to_string();
+    if !text.is_empty() {
+        show_polish(&app, text, None);
+    }
+}
+
+/// The tone the polish starts in: the profile's for the app in front, if it
+/// has one (`fixed`), else the general setting.
+#[tauri::command]
+pub fn popup_default_tone(app: AppHandle) -> Value {
+    let general = state(&app).settings.read().polish_tone.clone();
+    let tone = crate::effective(&app).polish_tone;
+    json!({ "tone": tone, "fixed": tone != general })
+}
+
+/// Fixes or rewrites `text` in `tone`. `source` is the user's original when
+/// `text` is the translation the popup just showed.
+#[tauri::command]
+pub async fn popup_polish(
+    app: AppHandle,
+    text: String,
+    source: Option<String>,
+    tone: String,
+    previous: Option<String>,
+) -> Result<engine::writing::Polished, String> {
+    let settings = crate::effective(&app);
+    let lang = engine::lang::guess(&text).unwrap_or_else(|| settings.secondary_lang.clone());
+    match engine::writing::polish(&settings, &text, source.as_deref(), &tone, &lang, previous.as_deref()).await {
+        Ok(polished) => {
+            log(format!("polished by {}: {} in, {} out tokens", polished.engine, polished.usage.0, polished.usage.1));
+            if settings.save_history && polished.text.trim() != text.trim() {
+                history::add_polish(&app, &text, &polished.text, &lang, &polished.engine);
+            }
+            Ok(polished)
+        }
+        Err(error) => {
+            log(format!("polish failed: {error:#}"));
+            Err(error.to_string())
+        }
+    }
+}
+
+/// "Replace": pastes `text` over the selection it came from. Answers "pasted"
+/// (the popup closes) or "copied" when the window could not take the paste
+/// and `text` was left on the clipboard instead.
+#[tauri::command]
+pub async fn popup_replace(app: AppHandle, text: String) -> Result<&'static str, String> {
+    let target = state(&app).popup.lock().target;
+    if target == 0 {
+        return Err("Không biết văn bản này được bôi đen ở đâu".into());
+    }
+    let pasted = tauri::async_runtime::spawn_blocking(move || crate::clipboard::replace_in(target, &text))
+        .await
+        .map_err(|error| error.to_string())?;
+    log(format!("replace: {}", if pasted { "pasted" } else { "left on the clipboard" }));
+    if pasted {
+        hide(&app);
+        Ok("pasted")
+    } else {
+        Ok("copied")
     }
 }
 

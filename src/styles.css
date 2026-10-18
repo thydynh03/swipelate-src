@@ -7,6 +7,8 @@
   --accent: #2563eb;
   --accent-text: #ffffff;
   --danger: #c0392b;
+  --warn: #9a5b00;
+  --added: #d6f5dd;
   font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
   font-size: 14px;
   color: var(--text);
@@ -29,6 +31,8 @@
   --accent: #5b8def;
   --accent-text: #0e1116;
   --danger: #ff8a7a;
+  --warn: #f2b45a;
+  --added: #1f4a2b;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -41,6 +45,8 @@
     --accent: #5b8def;
     --accent-text: #0e1116;
     --danger: #ff8a7a;
+    --warn: #f2b45a;
+    --added: #1f4a2b;
   }
 }
 
@@ -166,6 +172,12 @@ html[data-window="popup"] body {
 }
 
 .tool.on {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.tool.on:hover {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
   color: var(--accent);
 }
 
@@ -329,7 +341,7 @@ html[data-window="popup"] body {
   height: 100%;
 }
 
-.tabs {
+.settings .tabs {
   flex: 0 0 195px;
   display: flex;
   flex-direction: column;
@@ -749,6 +761,271 @@ html[data-window="popup"] body {
   margin-left: 14px;
 }
 
+/* Polish ("Trau chuốt"): rewrite the translation in a tone. Colours come from
+   the theme variables, so light and dark both work. */
+.polish-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: 10px 0 0;
+  padding: 4px 10px;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.polish-open:hover,
+.polish-open.primary {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.polish-open.primary:hover {
+  filter: brightness(1.1);
+}
+
+.polish-actions {
+  gap: 6px;
+}
+
+.polish {
+  margin: 10px 0 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.tones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.tone {
+  padding: 2px 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.tone:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.tone.on {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.tone:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.tone.on:disabled {
+  opacity: 1;
+}
+
+.polish-text {
+  margin: 8px 0 0;
+  font-size: 1.1em;
+  font-weight: 500;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.polish-meaning {
+  margin: 6px 0 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.polish-meaning span {
+  font-weight: 600;
+}
+
+.polish-warning {
+  margin: 6px 0 0;
+  color: var(--warn);
+  font-size: 12px;
+}
+
+.polish-changes {
+  margin: 6px 0 0;
+  font-size: 12px;
+}
+
+.polish-changes summary {
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.polish-changes ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+
+.polish-changes s {
+  color: var(--danger);
+}
+
+.polish-changes span {
+  color: var(--muted);
+}
+
+.polish-actions {
+  display: flex;
+  align-items: center;
+}
+
+.polish-actions {
+  flex-wrap: wrap;
+}
+
+.polish-diff {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 10px 0 0 4px;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.polish-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.polish-foot .engine {
+  margin-left: 0;
+}
+
+/* Word diff: removed words struck through in red, added words on green. */
+.polish-text del {
+  color: var(--danger);
+  text-decoration: line-through;
+}
+
+.polish-text ins {
+  border-radius: 3px;
+  background: var(--added);
+  text-decoration: none;
+}
+
+.tabs {
+  display: inline-flex;
+  margin: 2px 0 6px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.tab {
+  padding: 2px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.tab.on {
+  background: var(--bg);
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
+}
+
+/* Settings → Writing and Account */
+.card-box .hint {
+  margin: 4px 0 10px;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.guide {
+  margin: 8px 0;
+  font-size: 13px;
+}
+
+.guide summary {
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.guide ol {
+  margin: 6px 0 8px;
+  padding-left: 20px;
+  line-height: 1.6;
+}
+
+.guide .link {
+  margin: 0;
+}
+
+.plans {
+  margin: 0 0 12px;
+  padding-left: 18px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.account-facts {
+  display: flex;
+  gap: 24px;
+  margin: 4px 0 8px;
+}
+
+.account-facts dt {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.account-facts dd {
+  margin: 2px 0 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.row.promo {
+  margin-top: 14px;
+}
+
+.row.promo input {
+  flex: 1;
+}
+
+.account-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.history small .badge-tag {
+  margin-left: 6px;
+}
+
 /* ---------------------------------------------------------------- capture */
 
 html[data-window="capture"],
@@ -779,6 +1056,38 @@ html[data-window="capture"] body {
   color: var(--text);
   line-height: 1.3;
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+}
+
+/* A region read live (film subtitles): the translation centred, larger, on a
+   blurred copy of what it covers. The copy comes from the app: a transparent
+   window cannot blur what lies under it. */
+.capture-text.centred {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  padding: 0.2em 0.7em;
+  overflow: hidden;
+  isolation: isolate;
+  border-radius: 12px;
+  background: rgba(12, 12, 14, 0.6);
+  color: #fff;
+  font-family: "Segoe UI", -apple-system, "Helvetica Neue", Arial, sans-serif;
+  font-weight: 600;
+  line-height: 1.32;
+  text-align: center;
+  text-wrap: balance;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.3);
+}
+
+.capture-text.centred::before {
+  content: "";
+  position: absolute;
+  inset: -18px;
+  z-index: -1;
+  background: var(--backdrop) center / 100% 100%;
+  filter: blur(12px) brightness(0.62) saturate(1.15);
 }
 
 
@@ -911,7 +1220,7 @@ html[data-window="capture"] body {
 
 .profile {
   display: grid;
-  grid-template-columns: 1.2fr 1fr 1fr auto;
+  grid-template-columns: 1.2fr 1fr 1fr 1fr auto;
   gap: 8px;
   margin-bottom: 8px;
 }

@@ -303,7 +303,8 @@
       return;
     }
     usersEmpty("Đang tải số người dùng…", "");
-    const response = await fetch(`${STATS}/stats?days=30`, { cache: "no-store" });
+    const response = await fetch(`${STATS}/stats?days=30`, { cache: "no-store", headers: window.SwipelateAdmin?.headers() ?? {} });
+    if (response.status === 401) return window.SwipelateAdmin?.signOut();
     if (!response.ok) throw new Error(`Máy chủ thống kê trả lỗi ${response.status}.`);
     const data = await response.json();
 
@@ -389,5 +390,6 @@
   });
 
   $("refresh").addEventListener("click", load);
-  load();
+  // assets/admin.js calls this once the admin PIN is accepted.
+  window.statsLoad = load;
 })();

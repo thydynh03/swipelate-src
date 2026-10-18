@@ -159,7 +159,7 @@ fn on_selection_gesture(app: &AppHandle, x: i32, y: i32) {
                     // Straight to the translation, placed like the shortcut does.
                     log("gesture: translating at once");
                     let pointer = platform::Rect { left: x, top: y - 10, right: x, bottom: y + 12 };
-                    popup::translate_in_context(&app, selection.text, selection.context, Some(selection.rect.unwrap_or(pointer)));
+                    popup::translate_selected(&app, selection.text, selection.context, selection.rect.unwrap_or(pointer));
                 } else {
                     popup::show_icon(&app, Pending::Text(selection.text, selection.context), x, y, selection.rect);
                 }

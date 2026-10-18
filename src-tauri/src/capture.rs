@@ -123,6 +123,10 @@ struct Translated {
     text: String,
     /// Drawn as a film subtitle (speech) instead of a patch over the text it replaces.
     subtitle: bool,
+    /// Centred, larger, over a blurred copy of what it covers (a region read live).
+    centred: bool,
+    /// That copy, as a small picture (data URL) the overlay stretches and blurs.
+    backdrop: Option<String>,
 }
 
 /// Merges consecutive lines that sit right under each other into paragraphs,
@@ -251,6 +255,8 @@ fn translated(block: &Block, text: &str, dx: i32, dy: i32) -> Option<Translated>
         line_height: block.line_height,
         text: text.to_string(),
         subtitle: false,
+        centred: false,
+        backdrop: None,
     })
 }
 
@@ -416,7 +422,8 @@ pub fn caption_units(text: &str) -> (Vec<String>, Option<String>) {
     let mut chars = text.chars().peekable();
     while let Some(c) = chars.next() {
         current.push(c);
-        if matches!(c, '.' | '?' | '!') && chars.peek().is_none_or(|next| *next == ' ') {
+        // Chinese and Japanese end sentences with marks of their own, with or without a space after.
+        if (matches!(c, '.' | '?' | '!') && chars.peek().is_none_or(|next| *next == ' ')) || matches!(c, '。' | '？' | '！') {
             finished.push(current.trim().to_string());
             current.clear();
         }
@@ -434,23 +441,107 @@ const HANGING: [&str; 40] = [
     "for", "with", "from", "by", "and", "or", "but", "is", "are", "was", "were", "be", "will", "would", "can", "could", "not", "very", "i",
     "we", "you",
 ];
+/// Words no sentence ends on, so a pause after them is the speaker thinking.
+const UNFINISHED: [&str; 24] = [
+    "a", "an", "the", "my", "your", "its", "our", "their", "of", "to", "for", "with", "from", "by", "and", "or", "but", "very", "is", "are",
+    "was", "were", "i", "we",
+];
 
 /// What of the last sentence the captions show can be translated now, given
 /// how long it has stayed unchanged: all of it once it has settled, otherwise
 /// what was said so far without its last words, so the translation follows
 /// the speech closely without changing meaning at every word.
-pub fn sayable(spoken: &str, ended: bool, quiet: Duration) -> Option<String> {
+///
+/// The captions' punctuation does not tell whether the sentence is over: they
+/// often put the full stop only once the next sentence has begun, and put one
+/// of their own after a word the speaker has not finished ("That is not an.").
+/// Settling does, unless the sentence stops on a word like "the".
+pub fn sayable(spoken: &str, quiet: Duration) -> Option<String> {
     let words: Vec<&str> = spoken.split(' ').filter(|word| !word.is_empty()).collect();
+    // Chinese and Japanese leave no space between words: what the captions keep
+    // apart are whole phrases, and only the last one may still be growing.
+    let unspaced = spoken.chars().any(|c| matches!(c as u32, 0x3040..=0x30FF | 0x3400..=0x4DBF | 0x4E00..=0x9FFF));
+    let (hold, least) = if unspaced { (1, 1) } else { (LISTEN_HOLD, 2) };
+    let complete = words.last().is_some_and(|word| !UNFINISHED.contains(&word.trim_matches(['.', ',', '?', '!']).to_lowercase().as_str()));
     if words.is_empty() {
         None
-    } else if (ended && quiet >= LISTEN_SETTLE) || (quiet >= LISTEN_PAUSE && words.len() >= 3) {
+    } else if (complete && quiet >= LISTEN_SETTLE) || (quiet >= LISTEN_PAUSE && words.len() >= 3) {
         Some(spoken.to_string())
     } else {
-        let mut part = &words[..words.len().saturating_sub(LISTEN_HOLD)];
-        while part.last().is_some_and(|word| HANGING.contains(&word.trim_matches(',').to_lowercase().as_str())) {
+        let mut part = &words[..words.len().saturating_sub(hold)];
+        while !unspaced && part.last().is_some_and(|word| HANGING.contains(&word.trim_matches(',').to_lowercase().as_str())) {
             part = &part[..part.len() - 1];
         }
-        (part.len() >= 2).then(|| part.join(" "))
+        (part.len() >= least).then(|| part.join(" "))
+    }
+}
+
+/// What has been made of the captions so far: the translations of finished
+/// sentences, and of what is said of the sentence still being spoken.
+struct Listening {
+    cache: HashMap<String, String>,
+    // The unfinished sentence as last heard and since when, and its translation once paused on.
+    open_heard: String,
+    open_since: Instant,
+    open_source: String,
+    open_text: String,
+}
+
+impl Listening {
+    fn new(now: Instant) -> Self {
+        Self { cache: HashMap::new(), open_heard: String::new(), open_since: now, open_source: String::new(), open_text: String::new() }
+    }
+
+    /// Takes in what the captions show at `now`, translating with `translate`
+    /// what needs it, and returns the translation to put on screen.
+    fn hear(&mut self, caption: &str, now: Instant, mut translate: impl FnMut(&str) -> String) -> String {
+        // The full stop the captions add or take back changes nothing:
+        // a sentence translated as soon as it settled is not sent again once the next one begins.
+        let said = |text: &str| text.strip_suffix('.').unwrap_or(text).to_string();
+        let cache = &mut self.cache;
+        let mut lookup = |text: &str| {
+            if !cache.contains_key(&said(text)) {
+                if cache.len() > LIVE_CACHE {
+                    cache.clear();
+                }
+                let translated = translate(text);
+                cache.insert(said(text), translated);
+            }
+            cache[&said(text)].clone()
+        };
+        let (mut finished, open) = caption_units(caption);
+        let spoken = open.or_else(|| finished.pop()).unwrap_or_default();
+        // Two sentences at most, as on a film.
+        let recent: Vec<String> = finished.iter().rev().take(2).rev().map(|sentence| lookup(sentence)).collect();
+        if said(&spoken) != said(&self.open_heard) {
+            self.open_since = now;
+        }
+        self.open_heard = spoken.clone();
+        if !spoken.starts_with(self.open_source.trim_end_matches(['.', '?', '!', '。', '？', '！'])) {
+            // Another sentence has begun.
+            self.open_source.clear();
+            self.open_text.clear();
+        }
+        // Only more than is on screen already: the words heard after a sentence
+        // shown whole do not take it back to the start of it.
+        let more = |part: &String| !said(&self.open_source).starts_with(&said(part));
+        if let Some(part) = sayable(&spoken, now - self.open_since).filter(more) {
+            self.open_text = lookup(&part);
+            // More is coming after a part that was cut short.
+            if part.len() < spoken.len() && !self.open_text.is_empty() {
+                self.open_text.push_str(" …");
+            }
+            self.open_source = part;
+        }
+        let mut lines: Vec<&str> = recent.iter().map(String::as_str).collect();
+        if !self.open_text.is_empty() {
+            // It takes the place of the older of two sentences.
+            if lines.len() == 2 {
+                lines.remove(0);
+            }
+            lines.push(&self.open_text);
+        }
+        lines.into_iter().filter(|line| !line.is_empty()).collect::<Vec<_>>().join(" ")
     }
 }
 
@@ -502,12 +593,7 @@ fn listen(app: AppHandle, session: u64, screen: Rect) {
     let hide = app.state::<crate::AppState>().settings.read().listen_hide_captions;
     let models = crate::engine::offline::models_dir(&app);
     let alive = || SESSION.load(Ordering::SeqCst) == session;
-    let mut cache: HashMap<String, String> = HashMap::new();
-    // The unfinished sentence as last heard and since when, and its translation once paused on.
-    let mut open_heard = String::new();
-    let mut open_since = Instant::now();
-    let mut open_source = String::new();
-    let mut open_text = String::new();
+    let mut listening = Listening::new(Instant::now());
     let mut heard = String::new();
     let mut changed = Instant::now();
     let mut shown: Option<Vec<Translated>> = None;
@@ -538,59 +624,14 @@ fn listen(app: AppHandle, session: u64, screen: Rect) {
             }
         }
         let settings = crate::effective(&app);
-        let translate = |text: &str| {
-            tauri::async_runtime::block_on(crate::engine::translate_text(&settings, &models, text))
-                .map(|found| found.text)
-                .unwrap_or_default()
-        };
-        let (mut finished, open) = caption_units(&caption.text);
-        // The captions put a full stop of their own after whatever they have heard so far
-        // ("Please open the."), so the last sentence is not final until more follows it.
-        let (spoken, ended) = match open {
-            Some(open) => (open, false),
-            None => (finished.pop().unwrap_or_default(), true),
-        };
-        // Two sentences at most, as on a film.
-        let recent: Vec<&String> = finished.iter().rev().take(2).rev().collect();
-        for sentence in &recent {
-            if !cache.contains_key(*sentence) {
-                if cache.len() > LIVE_CACHE {
-                    cache.clear();
-                }
-                let started = Instant::now();
-                let translated = translate(sentence);
-                log(format!("listen: {:?} in {} ms", popup::preview(sentence), started.elapsed().as_millis()));
-                cache.insert((*sentence).clone(), translated);
-            }
-        }
-        if spoken != open_heard {
-            open_heard = spoken.clone();
-            open_since = Instant::now();
-        }
-        if !spoken.starts_with(open_source.trim_end_matches(['.', '?', '!'])) {
-            // Another sentence has begun.
-            open_source.clear();
-            open_text.clear();
-        }
-        if let Some(part) = sayable(&spoken, ended, open_since.elapsed()).filter(|part| *part != open_source) {
+        let text = listening.hear(&caption.text, Instant::now(), |text| {
             let started = Instant::now();
-            open_text = translate(&part);
-            log(format!("listen: so far {:?} in {} ms", popup::preview(&part), started.elapsed().as_millis()));
-            // More is coming after a part that was cut short.
-            if part.len() < spoken.len() && !open_text.is_empty() {
-                open_text.push_str(" …");
-            }
-            open_source = part;
-        }
-        let mut lines: Vec<&str> = recent.iter().filter_map(|sentence| cache.get(*sentence)).map(String::as_str).collect();
-        if !open_text.is_empty() {
-            // It takes the place of the older of two sentences.
-            if lines.len() == 2 {
-                lines.remove(0);
-            }
-            lines.push(&open_text);
-        }
-        let text = lines.into_iter().filter(|line| !line.is_empty()).collect::<Vec<_>>().join(" ");
+            let translated = tauri::async_runtime::block_on(crate::engine::translate_text(&settings, &models, text))
+                .map(|found| found.text)
+                .unwrap_or_default();
+            log(format!("listen: {:?} in {} ms", popup::preview(text), started.elapsed().as_millis()));
+            translated
+        });
 
         let height = 44;
         let (rect, top) = if hide {
@@ -608,11 +649,12 @@ fn listen(app: AppHandle, session: u64, screen: Rect) {
         let frame: Vec<Translated> = if text.is_empty() || changed.elapsed() > LISTEN_SILENCE {
             Vec::new()
         } else {
-            vec![Translated { x: rect.left - screen.left, y: top - screen.top, width: rect.right - rect.left, height, line_height: 30, text, subtitle: true }]
+            vec![Translated { x: rect.left - screen.left, y: top - screen.top, width: rect.right - rect.left, height, line_height: 30, text, subtitle: true, centred: false, backdrop: None }]
         };
         if alive() && shown.as_ref() != Some(&frame) {
             if std::env::var_os("QT_LISTEN_TRACE").is_some() {
-                log(format!("listen: showing {:?}", frame.first().map(|block| block.text.as_str()).unwrap_or("")));
+                let text = frame.first().map(|block| block.text.as_str()).unwrap_or("");
+                log(format!("listen: showing {text:?}, {} ms after the captions changed", changed.elapsed().as_millis()));
             }
             let _ = app.emit_to(LABEL, "live-frame", frame.clone());
             shown = Some(frame);
@@ -651,15 +693,155 @@ fn save_memory(app: &AppHandle, scope: &str, cache: &HashMap<String, String>) {
     }
 }
 
+/// How long after a subtitle was last seen the next one may still finish its sentence.
+const LIVE_JOIN_GAP: Duration = Duration::from_secs(3);
+
+/// Whether two readings of a text differ only by a letter or two the reader
+/// got wrong over a moving picture ("Mhere were you" for "Where were you").
+fn alike(a: &str, b: &str) -> bool {
+    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, x) in a.iter().enumerate() {
+        let mut diagonal = row[0];
+        row[0] = i + 1;
+        for (j, y) in b.iter().enumerate() {
+            let above = row[j + 1];
+            row[j + 1] = (above + 1).min(row[j] + 1).min(diagonal + usize::from(x != y));
+            diagonal = above;
+        }
+    }
+    let distance = row[b.len()];
+    distance > 0 && distance * 100 <= 15 * a.len().max(b.len())
+}
+
+/// Whether `text` goes on with the sentence `before` began: a subtitle cut
+/// short ("I never said that") and one that starts in lower case ("to anyone.").
+fn continues(before: &str, text: &str) -> bool {
+    let open = before.trim_end().chars().last().is_some_and(|c| c.is_alphanumeric() || matches!(c, ',' | ';' | ':' | '-' | '—'));
+    let lower = text.chars().find(|c| c.is_alphabetic()).is_some_and(char::is_lowercase);
+    open && lower && before.len() + text.len() < 300
+}
+
+/// Keeps what is read of a region over a moving picture steady: a misread
+/// letter does not make a new text to translate (unless read again), and a
+/// sentence split over two subtitles is translated whole, with its beginning.
+#[derive(Default)]
+struct Steady {
+    /// The texts of the last reading as read, and as kept.
+    kept: HashMap<String, String>,
+    /// Texts of the last reading taken for misreadings; read again, they count.
+    doubted: HashSet<String>,
+    /// The last subtitle seen alone, as kept, and when.
+    before: Option<(String, Instant)>,
+}
+
+impl Steady {
+    fn settle(&mut self, blocks: &mut [Block], now: Instant) {
+        let alone = blocks.len() == 1;
+        let (mut kept, mut doubted) = (HashMap::new(), HashSet::new());
+        for block in blocks.iter_mut() {
+            let read = block.text.clone();
+            let same = if self.doubted.contains(&read) { None } else { self.kept.get(&read).cloned() };
+            let close = || {
+                let (_, text) = self.kept.iter().find(|(earlier, _)| !self.doubted.contains(*earlier) && alike(earlier, &read))?;
+                Some(text.clone())
+            };
+            let joined = || {
+                let (before, at) = self.before.as_ref().filter(|_| alone)?;
+                (now - *at < LIVE_JOIN_GAP && continues(before, &read)).then(|| format!("{before} {read}"))
+            };
+            block.text = match same {
+                Some(text) => text,
+                None => match close() {
+                    Some(text) => {
+                        doubted.insert(read.clone());
+                        text
+                    }
+                    None => joined().unwrap_or_else(|| read.clone()),
+                },
+            };
+            kept.insert(read, block.text.clone());
+        }
+        if let [block] = blocks {
+            self.before = Some((block.text.clone(), now));
+        }
+        (self.kept, self.doubted) = (kept, doubted);
+    }
+}
+
+/// The span a translation in a region takes: the text it covers with a margin,
+/// and room either side for a translation longer than its source.
+fn spread(block: &Block, width: i32, height: i32) -> Rect {
+    let rect = block.rect;
+    let line = block.line_height.max(8);
+    let wide = (rect.right - rect.left) * 3 / 20 + line;
+    let tall = line / 3;
+    Rect { left: (rect.left - wide).max(0), top: (rect.top - tall).max(0), right: (rect.right + wide).min(width), bottom: (rect.bottom + tall).min(height) }
+}
+
+/// A small, soft copy of `rect` of `picture` (top-down BGRA) as a data URL,
+/// for the overlay to stretch and blur behind a translation.
+fn backdrop(picture: &(Vec<u8>, i32, i32), rect: Rect) -> Option<String> {
+    use base64::Engine;
+    let (pixels, width, height) = picture;
+    let rect = Rect { left: rect.left.max(0), top: rect.top.max(0), right: rect.right.min(*width), bottom: rect.bottom.min(*height) };
+    let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
+    if w <= 0 || h <= 0 || pixels.len() < (width * height * 4) as usize {
+        return None;
+    }
+    // About eight rows: the blur on screen does the rest.
+    let step = (h / 8).max(1);
+    let mut small = image::RgbaImage::new(((w + step - 1) / step) as u32, ((h + step - 1) / step) as u32);
+    for (x, y, pixel) in small.enumerate_pixels_mut() {
+        let (left, top) = (rect.left + x as i32 * step, rect.top + y as i32 * step);
+        let (mut sum, mut count) = ([0u32; 3], 0u32);
+        for row in top..(top + step).min(rect.bottom) {
+            for column in left..(left + step).min(rect.right) {
+                let at = ((row * width + column) * 4) as usize;
+                sum = [sum[0] + pixels[at + 2] as u32, sum[1] + pixels[at + 1] as u32, sum[2] + pixels[at] as u32];
+                count += 1;
+            }
+        }
+        let count = count.max(1);
+        *pixel = image::Rgba([(sum[0] / count) as u8, (sum[1] / count) as u8, (sum[2] / count) as u8, 255]);
+    }
+    let mut png = std::io::Cursor::new(Vec::new());
+    small.write_to(&mut png, image::ImageFormat::Png).ok()?;
+    Some(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png.into_inner())))
+}
+
 /// Reads `target` whenever it changes and draws the translations over it.
 /// Translating runs beside the reading, so the screen is never left unwatched
 /// while an engine answers.
 fn follow(app: AppHandle, session: u64, screen: Rect, target: Rect) {
     let models = crate::engine::offline::models_dir(&app);
-    let mut settings = crate::effective(&app);
+    let settings = crate::effective(&app);
     let scope = format!("{}|{}", settings.engine, settings.primary_lang);
     let cache = Arc::new(Mutex::new(load_memory(&app, &scope)));
     log(format!("live: {} translations remembered", cache.lock().len()));
+    let watched = watch(session, screen, target, &models, &cache, || crate::effective(&app), |frame| {
+        let _ = app.emit_to(LABEL, "live-frame", frame);
+    });
+    if let Err(error) = watched {
+        log(format!("live ocr failed: {error:#}"));
+        popup::show_error(&app, &format!("OCR lỗi: {error}"), None);
+        end_live(&app);
+    }
+    save_memory(&app, &scope, &cache.lock());
+}
+
+/// The loop of `follow`, with the app left out: `settings` gives the settings
+/// in force, and `show` puts a frame of translations on screen.
+fn watch(
+    session: u64,
+    screen: Rect,
+    target: Rect,
+    models: &Path,
+    cache: &Arc<Mutex<HashMap<String, String>>>,
+    mut settings_now: impl FnMut() -> Settings,
+    mut show: impl FnMut(Vec<Translated>),
+) -> anyhow::Result<()> {
+    let mut settings = settings_now();
     // Texts an engine is working on, and how many requests are out.
     let pending: Arc<Mutex<HashSet<String>>> = Arc::default();
     let requests = Arc::new(AtomicUsize::new(0));
@@ -681,6 +863,9 @@ fn follow(app: AppHandle, session: u64, screen: Rect, target: Rect) {
     // it is read sooner and its text is translated at first sight.
     let eager = target != screen;
     let restless = if eager { LIVE_TICK } else { LIVE_RESTLESS };
+    let mut steady = Steady::default();
+    // For each block of a region: where its translation goes, and what lies under it.
+    let mut spans: Vec<(Rect, Option<String>)> = Vec::new();
 
     while alive() {
         let now = platform::fingerprint(target);
@@ -708,19 +893,28 @@ fn follow(app: AppHandle, session: u64, screen: Rect, target: Rect) {
             moving = None;
             read = now;
             seen = now;
-            settings = crate::effective(&app);
-            blocks = match read_blocks(target, &settings, &models) {
-                Ok(blocks) => blocks,
-                Err(error) => {
-                    log(format!("live ocr failed: {error:#}"));
-                    popup::show_error(&app, &format!("OCR lỗi: {error}"), None);
-                    end_live(&app);
-                    save_memory(&app, &scope, &cache.lock());
-                    return;
-                }
-            };
+            settings = settings_now();
+            let started = Instant::now();
+            blocks = read_blocks(target, &settings, models)?;
+            if eager {
+                steady.settle(&mut blocks, Instant::now());
+                let picture = platform::pixels(target);
+                let (width, height) = (target.right - target.left, target.bottom - target.top);
+                spans = blocks
+                    .iter()
+                    .map(|block| {
+                        let span = spread(block, width, height);
+                        (span, picture.as_ref().and_then(|picture| backdrop(picture, span)))
+                    })
+                    .collect();
+            }
             let texts: HashSet<String> = blocks.iter().map(|block| block.text.clone()).collect();
             wanted = texts.iter().filter(|text| stable || eager || previous.contains(*text)).cloned().collect();
+            if std::env::var_os("QT_LIVE_TRACE").is_some() {
+                let state = if stable { "still" } else { "moving" };
+                let texts: Vec<&str> = blocks.iter().map(|block| block.text.as_str()).collect();
+                log(format!("live: read {texts:?} in {} ms ({state}), {} may be translated", started.elapsed().as_millis(), wanted.len()));
+            }
             previous = texts;
         }
 
@@ -740,7 +934,7 @@ fn follow(app: AppHandle, session: u64, screen: Rect, target: Rect) {
             requests.fetch_add(1, Ordering::SeqCst);
             pending.lock().extend(fresh.iter().cloned());
             let (cache, pending, requests) = (cache.clone(), pending.clone(), requests.clone());
-            let (settings, models) = (settings.clone(), models.clone());
+            let (settings, models) = (settings.clone(), models.to_path_buf());
             tauri::async_runtime::spawn(async move {
                 let started = Instant::now();
                 let mut results: Vec<Option<String>> = vec![None; fresh.len()];
@@ -766,16 +960,29 @@ fn follow(app: AppHandle, session: u64, screen: Rect, target: Rect) {
 
         let frame: Vec<Translated> = {
             let cache = cache.lock();
-            blocks.iter().filter_map(|block| translated(block, cache.get(&block.text)?, dx, dy)).collect()
+            let place = |index: usize, block: &Block| {
+                let mut shown = translated(block, cache.get(&block.text)?, dx, dy)?;
+                if let Some((span, backdrop)) = spans.get(index).filter(|_| eager) {
+                    (shown.x, shown.y, shown.width, shown.height) = (span.left + dx, span.top + dy, span.right - span.left, span.bottom - span.top);
+                    shown.centred = true;
+                    shown.backdrop = backdrop.clone();
+                }
+                Some(shown)
+            };
+            blocks.iter().enumerate().filter_map(|(index, block)| place(index, block)).collect()
         };
         if alive() && shown.as_ref() != Some(&frame) {
-            log(format!("live: showing {} of {} blocks", frame.len(), blocks.len()));
-            let _ = app.emit_to(LABEL, "live-frame", frame.clone());
+            // A new backdrop alone, at every reading of a moving picture, is not worth a line.
+            let texts = |frame: &[Translated]| frame.iter().map(|block| block.text.clone()).collect::<Vec<_>>();
+            if shown.as_deref().is_none_or(|shown| texts(shown) != texts(&frame)) {
+                log(format!("live: showing {} of {} blocks", frame.len(), blocks.len()));
+            }
+            show(frame.clone());
             shown = Some(frame);
         }
         std::thread::sleep(LIVE_TICK);
     }
-    save_memory(&app, &scope, &cache.lock());
+    Ok(())
 }
 
 #[cfg(test)]
@@ -797,16 +1004,234 @@ mod tests {
     #[test]
     fn a_sentence_being_spoken_is_translated_without_its_last_words() {
         let soon = Duration::from_millis(100);
-        assert_eq!(sayable("Please open", false, soon), None);
-        assert_eq!(sayable("Please open the green", false, soon), None);
+        assert_eq!(sayable("Please open", soon), None);
+        assert_eq!(sayable("Please open the green", soon), None);
         // Not "Please open the green": that is a colour until the door is heard.
-        assert_eq!(sayable("Please open the green door slowly", false, soon).as_deref(), Some("Please open"));
-        assert_eq!(sayable("I will call you after the meeting tomorrow", false, soon).as_deref(), Some("I will call you after"));
+        assert_eq!(sayable("Please open the green door slowly", soon).as_deref(), Some("Please open"));
+        assert_eq!(sayable("I will call you after the meeting tomorrow", soon).as_deref(), Some("I will call you after"));
         // The captions' own full stop does not make it final at once.
-        assert_eq!(sayable("Please open the.", true, soon), None);
-        assert_eq!(sayable("Yes.", true, LISTEN_SETTLE).as_deref(), Some("Yes."));
+        assert_eq!(sayable("Please open the.", soon), None);
+        assert_eq!(sayable("Yes.", LISTEN_SETTLE).as_deref(), Some("Yes."));
         // Silence: nothing more is coming.
-        assert_eq!(sayable("Please open the green", false, LISTEN_PAUSE).as_deref(), Some("Please open the green"));
+        assert_eq!(sayable("Please open the green", LISTEN_PAUSE).as_deref(), Some("Please open the green"));
+    }
+
+    #[test]
+    fn a_settled_sentence_is_translated_whole_without_its_full_stop() {
+        // The captions often add the full stop only when the next sentence begins.
+        assert_eq!(sayable("That is not an excuse", LISTEN_SETTLE).as_deref(), Some("That is not an excuse"));
+        assert_eq!(sayable("Thank you.", LISTEN_SETTLE).as_deref(), Some("Thank you."));
+        // A full stop of their own after a word the speaker has not finished.
+        assert_eq!(sayable("That is not an.", LISTEN_SETTLE), None);
+        assert_eq!(sayable("I waited for you at the", LISTEN_SETTLE).as_deref(), Some("I waited"));
+        assert_eq!(sayable("I waited for you at the station my phone was", LISTEN_SETTLE).as_deref(), Some("I waited for you at the station"));
+    }
+
+    /// Real captions (Windows 11 Live Captions, en-US) heard while a voice spoke
+    /// one line at a time, in ms since the first line began.
+    const HEARD: [(u64, &str); 14] = [
+        (0, "Where were you last night"),
+        (1630, "Where were you last night I waited"),
+        (1800, "Where were you last night I waited for?"),
+        (1956, "Where were you last night I waited for you"),
+        (2112, "Where were you last night I waited for you at the"),
+        (4261, "Where were you last night? I waited for you at the station."),
+        (4779, "Where were you last night? I waited for you at the station my phone was"),
+        (6425, "Where were you last night? I waited for you at the station. My phone was dead."),
+        (7220, "Where were you last night? I waited for you at the station. My phone was dead that is"),
+        (7533, "Where were you last night? I waited for you at the station. My phone was dead that is not"),
+        (7874, "Where were you last night? I waited for you at the station. My phone was dead. That is not an."),
+        (9383, "Where were you last night? I waited for you at the station. My phone was dead. That is not an excuse"),
+        (10914, "Where were you last night? I waited for you at the station. My phone was dead. That is not an excuse I know"),
+        (11071, "Where were you last night? I waited for you at the station. My phone was dead. That is not an excuse. I know. I."),
+    ];
+
+    #[test]
+    fn japanese_captions_are_cut_at_their_own_full_stops() {
+        let (finished, open) = caption_units("夢かな人生だもん。 仕方ないよね 買い物邪魔してごめん。 言えるわけないじゃん 自分の弱いところ。 特に夏には");
+        assert_eq!(finished, vec!["夢かな人生だもん。", "仕方ないよね 買い物邪魔してごめん。", "言えるわけないじゃん 自分の弱いところ。"]);
+        assert_eq!(open.as_deref(), Some("特に夏には"));
+        assert_eq!(caption_units("你好。我很好！").0, vec!["你好。", "我很好！"]);
+        // Only the phrase still being heard is kept back.
+        let soon = Duration::from_millis(100);
+        assert_eq!(sayable("特に夏には", soon), None);
+        assert_eq!(sayable("特に夏には 私はあんたの憧れの存在だったから", soon).as_deref(), Some("特に夏には"));
+        assert_eq!(sayable("特に夏には 私はあんたの憧れの存在だったから", LISTEN_SETTLE).as_deref(), Some("特に夏には 私はあんたの憧れの存在だったから"));
+    }
+
+    #[test]
+    fn a_new_japanese_line_is_translated_without_waiting_for_the_next_one() {
+        // Japanese captions of a film (heard on this machine), in the steps they grew by.
+        const LINES: [(u64, &str); 6] = [
+            (0, "夢かな人生だもん。 仕方ないよね 買い物邪魔してごめん。"),
+            (1500, "夢かな人生だもん。 仕方ないよね 買い物邪魔してごめん。 言えるわけないじゃん"),
+            (2100, "夢かな人生だもん。 仕方ないよね 買い物邪魔してごめん。 言えるわけないじゃん 自分の弱いところ。"),
+            (3500, "夢かな人生だもん。 仕方ないよね 買い物邪魔してごめん。 言えるわけないじゃん 自分の弱いところ。 特に夏には"),
+            (4200, "夢かな人生だもん。 仕方ないよね 買い物邪魔してごめん。 言えるわけないじゃん 自分の弱いところ。 特に夏には 私はあんたの憧れの存在だったから"),
+            (5000, "夢かな人生だもん。 仕方ないよね 買い物邪魔してごめん。 言えるわけないじゃん 自分の弱いところ。 特に夏には 私はあんたの憧れの存在だったから もちろん"),
+        ];
+        let shown = replay(&LINES, 7000);
+        let settled = (LISTEN_SETTLE + 2 * LISTEN_TICK).as_millis() as u64;
+        let at = shown_whole(&shown, "言えるわけないじゃん 自分の弱いところ。");
+        assert!(at <= 2100 + settled && at < 3500, "{shown:?}");
+        assert!(shown_whole(&shown, "特に夏には") < 5000, "{shown:?}");
+        // The latest lines, as on a film, not all the captions keep.
+        assert!(shown.iter().all(|(_, text)| text.matches('<').count() <= 2), "{shown:?}");
+    }
+
+    /// When the translation of `line` was first shown whole, in ms like `HEARD`.
+    fn shown_whole(shown: &[(u64, String)], line: &str) -> u64 {
+        let whole = format!("<{line}>");
+        shown.iter().find(|(_, text)| text.contains(&whole)).unwrap_or_else(|| panic!("{line} never shown")).0
+    }
+
+    #[test]
+    fn a_new_line_is_translated_without_waiting_for_the_next_one() {
+        let shown = replay(&HEARD, 13000);
+        let heard = |line: &str| HEARD.iter().find(|(_, text)| text.ends_with(line)).unwrap().0;
+        // Each line is on screen in full shortly after the captions have it all,
+        // and before the captions hear anything of the line after it.
+        for (line, next) in [("Where were you last night", 1630), ("That is not an excuse", 10914)] {
+            let at = shown_whole(&shown, line);
+            assert!(at < next, "{line} shown at {at}, after the next line began at {next}: {shown:?}");
+            assert!(at - heard(line) <= LISTEN_SETTLE.as_millis() as u64 + 2 * LISTEN_TICK.as_millis() as u64, "{line} shown at {at}");
+        }
+        // Not "That is not an.": the captions' full stop after a word not yet finished.
+        assert!(shown.iter().all(|(_, text)| !text.contains("<That is not an.>")), "{shown:?}");
+        // A sentence translated when it settled is not changed once the captions end it.
+        let changes = shown.iter().filter(|(_, text)| text.contains("That is not an excuse")).count();
+        assert_eq!(changes, 2, "{shown:?}");
+    }
+
+    /// Plays `events` (ms, caption text) back through `Listening`, read every
+    /// tick as the app does, and returns when the shown text changed and to what.
+    fn replay(events: &[(u64, &str)], until: u64) -> Vec<(u64, String)> {
+        let start = Instant::now();
+        let mut listening = Listening::new(start);
+        let mut shown = Vec::<(u64, String)>::new();
+        let mut at = events[0].0;
+        while at <= until {
+            let caption = events.iter().rev().find(|(time, _)| *time <= at).map_or("", |(_, text)| *text);
+            let text = listening.hear(caption, start + Duration::from_millis(at - events[0].0), |text| format!("<{text}>"));
+            if shown.last().is_none_or(|(_, last)| *last != text) {
+                shown.push((at, text));
+            }
+            at += LISTEN_TICK.as_millis() as u64;
+        }
+        shown
+    }
+
+    /// A trace of the real captions written by `scripts/captions-trace.ps1` while speech plays:
+    /// QT_CAPTIONS_TRACE=path cargo test replays_a_captions_trace -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn replays_a_captions_trace() {
+        let trace = std::fs::read_to_string(std::env::var("QT_CAPTIONS_TRACE").unwrap()).unwrap();
+        let events: Vec<(u64, &str)> =
+            trace.lines().filter_map(|line| line.split_once('\t')).map(|(time, text)| (time.parse().unwrap(), text)).collect();
+        for (at, text) in replay(&events, events.last().unwrap().0 + 4000) {
+            let tail: String = text.chars().rev().take(110).collect::<Vec<_>>().into_iter().rev().collect();
+            println!("{at} {tail}");
+        }
+    }
+
+    /// How long one reading of the screen takes, which live mode waits for twice
+    /// before translating new text over a moving picture:
+    /// QT_OCR_RECT=left,top,right,bottom cargo test times_a_reading -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn times_a_reading() {
+        let edges: Vec<i32> = std::env::var("QT_OCR_RECT").unwrap().split(',').map(|edge| edge.trim().parse().unwrap()).collect();
+        let rect = Rect { left: edges[0], top: edges[1], right: edges[2], bottom: edges[3] };
+        for _ in 0..4 {
+            let started = Instant::now();
+            let lines = platform::ocr_lines(rect, None).unwrap();
+            println!("{} lines in {} ms", lines.len(), started.elapsed().as_millis());
+        }
+    }
+
+    /// Live translation of a screen region with the real reader and engine, for
+    /// as long as asked; prints what would be drawn and when (Unix ms):
+    /// QT_LIVE_RECT=left,top,right,bottom QT_LIVE_SECONDS=30 cargo test follows_a_region -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn follows_a_region() {
+        let edges: Vec<i32> = std::env::var("QT_LIVE_RECT").unwrap().split(',').map(|edge| edge.trim().parse().unwrap()).collect();
+        let target = Rect { left: edges[0], top: edges[1], right: edges[2], bottom: edges[3] };
+        let seconds: u64 = std::env::var("QT_LIVE_SECONDS").map_or(30, |value| value.parse().unwrap());
+        let session = SESSION.load(Ordering::SeqCst);
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(seconds));
+            SESSION.fetch_add(1, Ordering::SeqCst);
+        });
+        let settings = Settings { engine: "google".into(), primary_lang: "vi".into(), ..Settings::default() };
+        let screen = Rect { left: 0, top: 0, right: 100_000, bottom: 100_000 };
+        let cache = Arc::default();
+        let unix = || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis();
+        watch(session, screen, target, &std::env::temp_dir(), &cache, || settings.clone(), |frame| {
+            let texts: Vec<&str> = frame.iter().map(|block| block.text.as_str()).collect();
+            println!("{} {texts:?}", unix());
+        })
+        .unwrap();
+    }
+
+    fn subtitle(text: &str) -> Vec<Block> {
+        vec![Block { rect: Rect { left: 100, top: 200, right: 700, bottom: 240 }, text: text.to_string(), line_height: 40 }]
+    }
+
+    #[test]
+    fn a_misread_letter_is_not_a_new_text() {
+        assert!(alike("Where were you last night?", "Mhere were you last night?"));
+        assert!(alike("to anyone, I promise.", "o.nyone, I promise."));
+        assert!(!alike("Can you hear me?", "Stay close to me."));
+        assert!(!alike("same", "same"));
+        let (mut steady, now) = (Steady::default(), Instant::now());
+        let read = |steady: &mut Steady, text: &str| {
+            let mut blocks = subtitle(text);
+            steady.settle(&mut blocks, now);
+            blocks[0].text.clone()
+        };
+        assert_eq!(read(&mut steady, "Where were you last night?"), "Where were you last night?");
+        assert_eq!(read(&mut steady, "Mhere were you last night?"), "Where were you last night?");
+        assert_eq!(read(&mut steady, "Where were you last night?"), "Where were you last night?");
+        // A real change that looks like the last text counts once it is read again.
+        assert_eq!(read(&mut steady, "Where were you last night!"), "Where were you last night?");
+        assert_eq!(read(&mut steady, "Where were you last night!"), "Where were you last night!");
+    }
+
+    #[test]
+    fn a_sentence_split_over_two_subtitles_is_translated_whole() {
+        assert!(continues("I never said that", "to anyone, I promise."));
+        assert!(continues("If you go now,", "you will miss it."));
+        assert!(!continues("Where were you last night?", "it was late."));
+        assert!(!continues("I never said that", "I promise."));
+        let (mut steady, start) = (Steady::default(), Instant::now());
+        let read = |steady: &mut Steady, text: &str, at: u64| {
+            let mut blocks = if text.is_empty() { vec![] } else { subtitle(text) };
+            steady.settle(&mut blocks, start + Duration::from_millis(at));
+            blocks.first().map(|block| block.text.clone()).unwrap_or_default()
+        };
+        assert_eq!(read(&mut steady, "I never said that", 0), "I never said that");
+        assert_eq!(read(&mut steady, "I never said that", 300), "I never said that");
+        assert_eq!(read(&mut steady, "to anyone, I promise.", 2500), "I never said that to anyone, I promise.");
+        // Read again, or misread, it stays the whole sentence.
+        assert_eq!(read(&mut steady, "to anyone, I promise.", 2800), "I never said that to anyone, I promise.");
+        assert_eq!(read(&mut steady, "o.nyone, I promise.", 3100), "I never said that to anyone, I promise.");
+        // A sentence that ended is not taken further, and a long pause ends one.
+        assert_eq!(read(&mut steady, "and then she left", 5600), "and then she left");
+        assert_eq!(read(&mut steady, "", 6000), "");
+        assert_eq!(read(&mut steady, "without a word.", 9800), "without a word.");
+    }
+
+    #[test]
+    fn a_backdrop_is_a_small_copy_of_what_lies_under() {
+        // 40 x 16 pixels, left half red, right half blue (BGRA).
+        let pixels: Vec<u8> = (0..16).flat_map(|_| (0..40).flat_map(|x| if x < 20 { [0, 0, 255, 255] } else { [255, 0, 0, 255] })).collect();
+        let url = backdrop(&(pixels, 40, 16), Rect { left: 0, top: 0, right: 40, bottom: 16 }).unwrap();
+        assert!(url.starts_with("data:image/png;base64,"));
+        assert_eq!(backdrop(&(vec![], 40, 16), Rect { left: 0, top: 0, right: 40, bottom: 16 }), None);
+        let span = spread(&subtitle("x")[0], 800, 300);
+        assert!(span.left < 100 && span.right > 700 && span.top < 200 && span.bottom > 240);
     }
 
     #[test]

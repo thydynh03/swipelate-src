@@ -16,10 +16,13 @@ pub mod deepl;
 pub mod dictionary;
 pub mod google;
 pub mod lang;
+pub mod languagetool;
 pub mod ocr_vi;
 pub mod offline;
 pub mod openai;
+pub mod pro;
 pub mod wordbook;
+pub mod writing;
 
 /// One client for the short requests, so that a translation reuses the open
 /// connection instead of paying for a new TLS handshake every time.

@@ -1475,3 +1475,77 @@ details p {
     }
   }
 }
+
+/* Polish demo in the home page */
+.polish-tones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 12px;
+}
+
+.polish-tones span {
+  padding: 2px 10px;
+  border: 1px solid var(--tone);
+  border-radius: 999px;
+  font-size: 0.8rem;
+}
+
+.polish-tones .on {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.polish-out del {
+  color: var(--accent);
+  opacity: 0.8;
+}
+
+.polish-out ins {
+  border-radius: 4px;
+  background: rgba(46, 160, 67, 0.18);
+  text-decoration: none;
+}
+
+.polish-mean {
+  margin: 10px 0 0;
+  opacity: 0.85;
+}
+
+/* pricing.html */
+.plans-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 16px;
+  margin: 24px 0 32px;
+}
+
+.plan {
+  padding: 20px;
+  border: 1px solid var(--tone);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+
+.plan.featured {
+  border: 2px solid var(--accent);
+}
+
+.plan h2 {
+  margin: 0 0 6px;
+  font-size: 1.15rem;
+}
+
+.prose .plan-cost {
+  margin: 0 0 10px;
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.pay-status {
+  padding: 12px 16px;
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+  font-weight: 600;
+}
