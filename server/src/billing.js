@@ -1,0 +1,122 @@
+// Swipelate Pro payments through PayOS (VietQR bank transfer), written from
+// https://payos.vn/docs/api/ and
+// https://payos.vn/docs/tich-hop-webhook/kiem-tra-du-lieu-voi-signature/
+// Secrets: PAYOS_CLIENT_ID, PAYOS_API_KEY, PAYOS_CHECKSUM_KEY.
+
+import { json, readJson, sameText, hmacSha256 } from "./util.js";
+import { sessionUser } from "./account.js";
+
+export const PLANS = {
+  month: { amount: 39000, months: 1 },
+  year: { amount: 390000, months: 12 },
+};
+const API = "https://api-merchant.payos.vn/v2/payment-requests";
+
+/** PayOS's signed string: keys sorted, `key=value` joined by `&`; null/undefined become "". */
+export function signedText(data) {
+  const value = (v) => {
+    if (v === null || v === undefined || v === "null" || v === "undefined") return "";
+    if (Array.isArray(v)) return JSON.stringify(v.map((item) => (item && typeof item === "object" ? sortKeys(item) : item)));
+    if (typeof v === "object") return JSON.stringify(sortKeys(v));
+    return String(v);
+  };
+  return Object.keys(data)
+    .sort()
+    .map((key) => `${key}=${value(data[key])}`)
+    .join("&");
+}
+
+function sortKeys(object) {
+  return Object.fromEntries(Object.keys(object).sort().map((key) => [key, object[key]]));
+}
+
+export const sign = (checksumKey, data) => hmacSha256(checksumKey, signedText(data));
+
+/** `until` (ms) moved forward by `months` calendar months, from now if it has passed. */
+export function extend(until, months, now = Date.now()) {
+  const from = new Date(Math.max(until, now));
+  const day = from.getUTCDate();
+  from.setUTCMonth(from.getUTCMonth() + months);
+  // 31 January + 1 month must not become 3 March.
+  if (from.getUTCDate() < day) from.setUTCDate(0);
+  return from.getTime();
+}
+
+/** POST /billing/checkout {plan}: a PayOS payment link for the signed-in user. */
+export async function checkout(request, env) {
+  const user = await sessionUser(env, request);
+  if (!user) return json({ error: "Chưa đăng nhập" }, 401);
+  const body = await readJson(request, 1024);
+  const plan = PLANS[body?.plan] ? body.plan : null;
+  if (!plan) return json({ error: "Gói không hợp lệ" }, 400);
+  if (!env.PAYOS_CLIENT_ID || !env.PAYOS_API_KEY || !env.PAYOS_CHECKSUM_KEY) {
+    return json({ error: "Thanh toán chưa được bật" }, 503);
+  }
+
+  const now = Date.now();
+  // Unique, positive and within JavaScript's safe integers.
+  const orderCode = now * 10 + Math.floor(Math.random() * 10);
+  const site = (env.PUBLIC_SITE || "https://swipelate.com").replace(/\/$/, "");
+  const fields = {
+    amount: PLANS[plan].amount,
+    cancelUrl: `${site}/pricing.html?payment=cancelled`,
+    // At most 9 characters for bank accounts not linked through PayOS.
+    description: `SW${String(orderCode).slice(-7)}`,
+    orderCode,
+    returnUrl: `${site}/pricing.html?payment=done`,
+  };
+  await env.DB.prepare(
+    "INSERT INTO payments (user_id, provider, provider_ref, plan, amount, currency, status, created_at) VALUES (?, 'payos', ?, ?, ?, 'VND', 'pending', ?)",
+  )
+    .bind(user.id, String(orderCode), plan, fields.amount, now)
+    .run();
+
+  const response = await fetch(env.PAYOS_API || API, {
+    method: "POST",
+    headers: { "x-client-id": env.PAYOS_CLIENT_ID, "x-api-key": env.PAYOS_API_KEY, "content-type": "application/json" },
+    body: JSON.stringify({ ...fields, signature: await sign(env.PAYOS_CHECKSUM_KEY, fields) }),
+  });
+  const answer = await response.json().catch(() => null);
+  const url = answer?.data?.checkoutUrl;
+  if (!response.ok || answer?.code !== "00" || typeof url !== "string") {
+    console.log(`payos checkout failed: ${response.status} ${answer?.code} ${answer?.desc}`);
+    return json({ error: "Không tạo được link thanh toán, thử lại sau" }, 502);
+  }
+  return json({ url, orderCode });
+}
+
+/**
+ * POST /billing/webhook: PayOS reports a payment. The signature must match;
+ * an order is credited once, however many times PayOS repeats the call.
+ * Anything signed but unknown (like PayOS's test call when the webhook URL is
+ * saved) is acknowledged with 200 and ignored.
+ */
+export async function webhook(request, env) {
+  if (!env.PAYOS_CHECKSUM_KEY) return json({ error: "not configured" }, 503);
+  const body = await readJson(request, 16384);
+  const data = body?.data;
+  if (!data || typeof data !== "object" || typeof body.signature !== "string") return json({ error: "bad request" }, 400);
+  if (!sameText(await sign(env.PAYOS_CHECKSUM_KEY, data), body.signature.toLowerCase())) {
+    return json({ error: "bad signature" }, 401);
+  }
+  if (body.code !== "00" || body.success === false || data.code !== "00") return json({ ok: true });
+
+  const ref = String(data.orderCode ?? "");
+  const payment = await env.DB.prepare("SELECT * FROM payments WHERE provider = 'payos' AND provider_ref = ?").bind(ref).first();
+  if (!payment || payment.status === "paid") return json({ ok: true });
+  if (Number(data.amount) < payment.amount) {
+    console.log(`payos ${ref}: paid ${data.amount}, expected ${payment.amount}`);
+    return json({ ok: true });
+  }
+
+  const now = Date.now();
+  // Only the request that flips the order to paid goes on to credit it.
+  const flipped = await env.DB.prepare("UPDATE payments SET status = 'paid', paid_at = ? WHERE id = ? AND status = 'pending'")
+    .bind(now, payment.id)
+    .run();
+  if (!flipped.meta.changes) return json({ ok: true });
+  const user = await env.DB.prepare("SELECT pro_until FROM users WHERE id = ?").bind(payment.user_id).first();
+  const until = extend(user?.pro_until ?? 0, PLANS[payment.plan]?.months ?? 1, now);
+  await env.DB.prepare("UPDATE users SET plan = 'pro', pro_until = ? WHERE id = ?").bind(until, payment.user_id).run();
+  return json({ ok: true });
+}

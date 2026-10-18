@@ -21,3 +21,111 @@ CREATE TABLE IF NOT EXISTS salts (
   day TEXT PRIMARY KEY,
   salt TEXT NOT NULL
 );
+
+-- Tài khoản Swipelate (đăng nhập bằng mã gửi qua email) và gói Pro cho Trau chuốt.
+-- Không lưu mật khẩu, không lưu nội dung văn bản; chỉ đếm lượt và token.
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  email TEXT NOT NULL UNIQUE,
+  plan TEXT NOT NULL DEFAULT 'free',     -- 'free' | 'pro' (pro khi pro_until còn hạn)
+  pro_until INTEGER NOT NULL DEFAULT 0,  -- hết hạn Pro, mili giây Unix; 0 là chưa từng trả phí
+  trial_left INTEGER NOT NULL DEFAULT 30,
+  created_at INTEGER NOT NULL
+);
+
+-- Phiên đăng nhập: chỉ lưu SHA-256 của token, token gốc chỉ nằm trong app.
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL,
+  device TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  last_seen INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS sessions_user ON sessions (user_id);
+
+-- Mã đăng nhập 6 số, lưu dạng băm, hết hạn sau 10 phút, tối đa 5 lần nhập sai.
+CREATE TABLE IF NOT EXISTS otps (
+  email TEXT PRIMARY KEY,
+  code_hash TEXT NOT NULL,
+  expires_at INTEGER NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  sent_at INTEGER NOT NULL
+);
+
+-- Lượt dùng Pro theo tháng (UTC).
+CREATE TABLE IF NOT EXISTS usage (
+  user_id INTEGER NOT NULL,
+  month TEXT NOT NULL,                   -- YYYY-MM
+  calls INTEGER NOT NULL DEFAULT 0,
+  input_tokens INTEGER NOT NULL DEFAULT 0,
+  output_tokens INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (user_id, month)
+);
+
+-- Đơn thanh toán. provider_ref là mã đơn gửi cho cổng thanh toán (PayOS orderCode).
+CREATE TABLE IF NOT EXISTS payments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  provider TEXT NOT NULL,
+  provider_ref TEXT NOT NULL UNIQUE,
+  plan TEXT NOT NULL,                    -- 'month' | 'year'
+  amount INTEGER NOT NULL,
+  currency TEXT NOT NULL DEFAULT 'VND',
+  status TEXT NOT NULL DEFAULT 'pending', -- 'pending' | 'paid'
+  created_at INTEGER NOT NULL,
+  paid_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS payments_user ON payments (user_id);
+
+-- Mã khuyến mãi: nhập trong app (Cài đặt → Tài khoản) để được Pro `days` ngày.
+-- max_uses = 0 là không giới hạn tổng số lượt; expires_at = 0 là không hết hạn.
+-- Thêm, sửa, khoá mã trong trang quản trị (website/stats.html).
+CREATE TABLE IF NOT EXISTS promo_codes (
+  code TEXT PRIMARY KEY,                 -- chữ thường
+  days INTEGER NOT NULL,
+  max_uses INTEGER NOT NULL DEFAULT 0,
+  used INTEGER NOT NULL DEFAULT 0,
+  starts_at INTEGER NOT NULL DEFAULT 0,  -- mili giây Unix; 0 là dùng được ngay
+  expires_at INTEGER NOT NULL DEFAULT 0,
+  active INTEGER NOT NULL DEFAULT 1,     -- 0 là tạm khoá
+  note TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL DEFAULT 0
+);
+-- Mỗi tài khoản dùng một mã một lần.
+CREATE TABLE IF NOT EXISTS redemptions (
+  user_id INTEGER NOT NULL,
+  code TEXT NOT NULL,
+  at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, code)
+);
+INSERT OR IGNORE INTO promo_codes (code, days) VALUES ('swipelate2026', 3);
+
+-- Trang quản trị (website/stats.html): đăng nhập bằng PIN (secret ADMIN_PIN), phiên lưu dạng băm.
+CREATE TABLE IF NOT EXISTS admin_sessions (
+  token_hash TEXT PRIMARY KEY,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+-- Số lần nhập PIN sai theo địa chỉ mạng (và dòng '*' cho tổng cộng), để chặn dò PIN.
+CREATE TABLE IF NOT EXISTS admin_failures (
+  network TEXT PRIMARY KEY,
+  count INTEGER NOT NULL,
+  first_at INTEGER NOT NULL
+);
+
+-- Nhật ký các lần Trau chuốt qua gói Pro: câu gửi lên, câu gốc tiếng Việt, câu AI trả về.
+-- Chỉ có các lần đi qua máy chủ Swipelate (người tự gắn key không đi qua đây).
+-- Tự xoá sau LOG_DAYS ngày (mặc định 30). Đã ghi trong privacy.html.
+CREATE TABLE IF NOT EXISTS polish_logs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  at INTEGER NOT NULL,
+  tone TEXT NOT NULL,
+  lang TEXT NOT NULL,
+  input TEXT NOT NULL,
+  source TEXT NOT NULL DEFAULT '',
+  output TEXT NOT NULL,
+  input_tokens INTEGER NOT NULL DEFAULT 0,
+  output_tokens INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS polish_logs_at ON polish_logs (at);

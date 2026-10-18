@@ -42,3 +42,40 @@ Chạy ngay trong worker, nên dùng được cả ở địa chỉ `workers.dev
 - `POST /ping` `{ "kind": "app" | "web", "id": "...", "version": "0.1.6", "os": "windows" }`
   Trả 429 khi vượt giới hạn.
 - `GET /stats?days=30` → `daily`, `totals` (theo `kind`: `total` từ trước tới nay, `period` trong khoảng), `versions`, `systems`.
+
+## Tài khoản và Swipelate Pro (Trau chuốt)
+
+Cùng worker, thêm các route (chi tiết: `docs/plan-writing-assist.md` mục 11):
+
+- `POST /auth/start {email}`: gửi mã 6 số (hết hạn 10 phút; mỗi email một lần mỗi phút; mỗi mạng 5 lần mỗi phút).
+- `POST /auth/verify {email, code, device}` → `{token}`. Sai 5 lần thì khoá mã. D1 chỉ lưu SHA-256 của mã và token.
+- `GET /me`, `POST /auth/logout` (header `Authorization: Bearer <token>`).
+- `POST /polish {text, source, tone, lang, ui, previous}` → `{text, changes, warning, remaining}`. Kiểm token → độ dài (≤ 1.000 ký tự) → 10 lần/phút → còn Pro (3.000 lượt/tháng) hoặc còn lượt thử (30) → gọi `claude-haiku-5-5` bằng secret `ANTHROPIC_KEY`. Hết lượt trả 402. Không ghi nội dung, chỉ đếm lượt và token (bảng `usage`). Prompt giống `src-tauri/src/engine/writing.rs`.
+- `POST /billing/checkout {plan: "month"|"year"}` → `{url}` link PayOS (39.000 đ / 390.000 đ).
+- `POST /billing/webhook`: PayOS báo đã thanh toán. Kiểm chữ ký HMAC-SHA256 bằng `PAYOS_CHECKSUM_KEY`; mỗi đơn chỉ cộng hạn một lần; đơn lạ (cuộc gọi thử của PayOS) trả 200 và bỏ qua.
+
+Gửi email nằm trong `src/mail.js` (`MAIL_PROVIDER`: `resend` mặc định, `log` để thử cục bộ). Đổi dịch vụ chỉ cần thêm một hàm ở đó.
+
+### Thử cục bộ (không đụng D1 thật, Anthropic hay PayOS)
+
+```sh
+cd server
+bash test/run.sh
+```
+
+Script tạo D1 local tạm, chạy `test/mock.mjs` (giả Anthropic và PayOS) và `wrangler dev` cổng 8791 (8787 thường bị ứng dụng khác chiếm), rồi chạy `test/e2e.mjs`: OTP sai 5 lần bị khoá, mã chỉ dùng một lần, token giả bị từ chối, câu quá dài bị chặn trước khi gọi Anthropic, hết lượt trả 402, webhook sai chữ ký bị từ chối, webhook gửi hai lần chỉ cộng hạn một lần.
+
+### Bật lên máy thật (chủ dự án tự chạy)
+
+```sh
+cd server
+npx wrangler d1 execute quick-translate-stats --remote --file schema.sql   # thêm bảng mới, bảng cũ giữ nguyên
+npx wrangler secret put ANTHROPIC_KEY
+npx wrangler secret put RESEND_KEY          # và xác minh tên miền gửi thư swipelate.com trong Resend
+npx wrangler secret put PAYOS_CLIENT_ID
+npx wrangler secret put PAYOS_API_KEY
+npx wrangler secret put PAYOS_CHECKSUM_KEY
+npx wrangler deploy
+```
+
+Sau đó trong my.payos.vn đặt webhook là `https://<địa chỉ worker>/billing/webhook`. Đặt giới hạn chi tiêu hằng tháng trong Anthropic Console.

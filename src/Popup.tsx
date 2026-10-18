@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ENGINE_NAMES, PopupState } from "./types";
+import Polish from "./Polish";
 import { AppLanguage, useT } from "./i18n";
 
 const MAX_HEIGHT = 460;
@@ -19,7 +20,7 @@ function tokens(text: string): string[] {
   return text.split(/(\s+)/).filter((t) => t.length > 0);
 }
 
-import { IconBack, IconBookmark, IconBrand, IconCheck, IconClose, IconCopy, IconPin, IconSpeak } from "./icons";
+import { IconBack, IconBookmark, IconBrand, IconCheck, IconClose, IconCopy, IconPin, IconPolish, IconSpeak, IconTranslate } from "./icons";
 
 /** The sentence with every occurrence of the word marked. */
 function Highlight({ text, word }: { text: string; word: string }) {
@@ -41,6 +42,8 @@ export default function Popup() {
   const [saved, setSaved] = useState(false);
   const [saveError, setSaveError] = useState("");
   const [trail, setTrail] = useState<{ text: string; context: string | null }[]>([]);
+  // The translation is being polished ("Trau chuốt" pressed).
+  const [polishing, setPolishing] = useState(false);
   const card = useRef<HTMLDivElement>(null);
   // The card the popup shows now; an older vocab_has answer must not change `saved`.
   const shownKey = useRef("");
@@ -52,6 +55,7 @@ export default function Popup() {
       setCopied(false);
       setSaved(false);
       setSaveError("");
+      setPolishing(false);
       const next = event.payload;
       const key = next.mode === "result" ? `${next.result.to}|${next.source}` : "";
       shownKey.current = key;
@@ -73,9 +77,13 @@ export default function Popup() {
   // Text size and opacity come from the settings.
   const [look, setLook] = useState("");
   const [appLang, setAppLang] = useState<AppLanguage>("vi");
+  const [pair, setPair] = useState({ primary: "vi", secondary: "en" });
   useEffect(() => {
     const apply = () =>
-      invoke<{ popup_font_size: number; popup_opacity: number; app_language?: string }>("get_settings").then((settings) => {
+      invoke<{ popup_font_size: number; popup_opacity: number; app_language?: string; primary_lang: string; secondary_lang: string }>(
+        "get_settings",
+      ).then((settings) => {
+        setPair({ primary: settings.primary_lang, secondary: settings.secondary_lang });
         const root = document.documentElement.style;
         root.fontSize = `${settings.popup_font_size}px`;
         root.setProperty("--popup-opacity", `${settings.popup_opacity}%`);
@@ -94,11 +102,12 @@ export default function Popup() {
   const t = useT(appLang);
 
   // Tell the window how tall the rendered card is.
-  useLayoutEffect(() => {
+  const fit = () => {
     if (!card.current) return;
     const height = Math.min(card.current.scrollHeight + 2, MAX_HEIGHT);
     invoke("popup_resize", { height });
-  }, [state, look]);
+  };
+  useLayoutEffect(fit, [state, look, polishing]);
 
   if (state.mode === "hidden") return null;
 
@@ -114,7 +123,7 @@ export default function Popup() {
   const result = state.mode === "result" ? state.result : null;
   const shownContext = result?.context?.sentence ?? null;
   const words = tokens(source);
-  const clickable = words.filter((w) => w.trim()).length > 1;
+  const clickable = state.mode !== "polish" && words.filter((w) => w.trim()).length > 1;
 
   // Cambridge has an English–Vietnamese dictionary; other pairs get the English one.
   const cambridge =
@@ -172,6 +181,22 @@ export default function Popup() {
     await invoke("vocab_add", { card: { at: 0, front: source, back: result.text, detail, from: result.from, to: result.to } });
   };
 
+  // The user is writing (primary → secondary): offer to polish the translation.
+  const canPolish = !!result && !(state.mode === "result" && state.partial) && result.from === pair.primary && result.to === pair.secondary;
+  const replaceable = (state.mode === "result" || state.mode === "polish") && !!state.replaceable;
+
+  const isPolishActive = state.mode === "polish" || polishing;
+
+  const togglePolish = () => {
+    if (state.mode === "polish") {
+      invoke("popup_lookup", { text: source, context: null });
+    } else if (canPolish) {
+      setPolishing((p) => !p);
+    } else if (source) {
+      invoke("popup_polish_view", { text: source });
+    }
+  };
+
   const togglePin = () => {
     invoke("popup_pin", { pinned: !pinned });
     setPinned(!pinned);
@@ -193,6 +218,8 @@ export default function Popup() {
             </>
           ) : state.mode === "loading" ? (
             t.popup_loading
+          ) : state.mode === "polish" ? (
+            t.polish_button
           ) : (
             t.popup_failed
           )}
@@ -210,6 +237,16 @@ export default function Popup() {
                 {copied ? <IconCheck size={16} /> : <IconCopy size={16} />}
               </button>
             </>
+          )}
+          {(state.mode === "result" || state.mode === "polish") && source && (
+            <button
+              className={isPolishActive ? "tool on" : "tool"}
+              onClick={togglePolish}
+              title={isPolishActive && state.mode === "polish" ? t.popup_tab_translate : t.polish_title}
+              aria-label={state.mode === "polish" ? t.popup_tab_translate : t.polish_button}
+            >
+              {state.mode === "polish" ? <IconTranslate size={16} /> : <IconPolish size={16} />}
+            </button>
           )}
           <button className={pinned ? "tool on" : "tool"} onClick={togglePin} title={t.popup_pin}>
             <IconPin size={16} />
@@ -239,6 +276,7 @@ export default function Popup() {
 
       {(state.mode === "loading" || (state.mode === "result" && state.partial)) && <div className="loading" />}
       {state.mode === "error" && <p className="error">{state.message}</p>}
+      {state.mode === "polish" && <Polish key={source} text={source} source={null} replaceable={replaceable} t={t} onResize={fit} />}
 
       {result && (
         <>
@@ -283,6 +321,14 @@ export default function Popup() {
               Oxford
             </button>
           )}
+          {canPolish &&
+            (polishing ? (
+              <Polish key={`${source}|${result.text}`} text={result.text} source={source} replaceable={replaceable} t={t} onResize={fit} />
+            ) : (
+              <button className="polish-open" onClick={() => setPolishing(true)} title={t.polish_title}>
+                {t.polish_button}
+              </button>
+            ))}
           {result.note && <p className="note">{result.note}</p>}
           {saveError && <p className="note">{appLang === "en" ? `Could not save card: ${saveError}` : `Không lưu được từ: ${saveError}`}</p>}
         </>

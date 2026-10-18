@@ -3,19 +3,24 @@ import { getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { ENGINE_NAMES, HistoryEntry, UpdateInfo, LANGUAGES, Profile, Settings as Config, Translation, langName } from "./types";
+import { ENGINE_NAMES, HistoryEntry, UpdateInfo, LANGUAGES, POLISH_TONES, Profile, Settings as Config, Translation, WRITING_ENGINE_NAMES, langName } from "./types";
+import Writing from "./Writing";
+import Account from "./Account";
 import OfflineModels from "./OfflineModels";
 import Subtitles from "./Subtitles";
 import Vocab from "./Vocab";
-import { IconAbout, IconEngine, IconGeneral, IconGlobe, IconHistory, IconMoon, IconSubtitles, IconSun, IconVocab } from "./icons";
+import { IconAbout, IconAccount, IconEngine, IconGeneral, IconGlobe, IconHistory, IconMoon, IconPen, IconSubtitles, IconSun, IconVocab } from "./icons";
 import { AppLanguage, useT } from "./i18n";
 import { formatHotkey, shortcutFrom } from "./hotkey";
 
-type Tab = "general" | "engine" | "subtitles" | "vocab" | "history" | "about";
+type Tab = "general" | "engine" | "writing" | "subtitles" | "vocab" | "history" | "account" | "about";
+const TABS: Tab[] = ["general", "engine", "writing", "subtitles", "vocab", "history", "account", "about"];
 
 const TAB_ICONS: Record<Tab, React.ReactNode> = {
   general: <IconGeneral size={15} />,
   engine: <IconEngine size={15} />,
+  writing: <IconPen size={15} />,
+  account: <IconAccount size={15} />,
   subtitles: <IconSubtitles size={15} />,
   vocab: <IconVocab size={15} />,
   history: <IconHistory size={15} />,
@@ -211,8 +216,13 @@ export default function Settings() {
 
   useEffect(() => {
     const opened = listen("show-update", () => setTab("about"));
+    // The popup asks for a tab, e.g. "writing" when no AI key is set.
+    const asked = listen<string>("settings-tab", (event) => {
+      if (TABS.includes(event.payload as Tab)) setTab(event.payload as Tab);
+    });
     return () => {
       opened.then((off) => off());
+      asked.then((off) => off());
     };
   }, []);
 
@@ -300,9 +310,11 @@ export default function Settings() {
             [
               ["general", t.tab_general],
               ["engine", t.tab_engine],
+              ["writing", t.tab_writing],
               ["subtitles", t.tab_subtitles],
               ["vocab", t.tab_vocab],
               ["history", t.tab_history],
+              ["account", t.tab_account],
               ["about", t.tab_about],
             ] as [Tab, string][]
           ).map(([id, name]) => (
@@ -338,23 +350,13 @@ export default function Settings() {
           <h2 className="pane-title">
             {tab === "general" && t.tab_general}
             {tab === "engine" && t.tab_engine}
+            {tab === "writing" && t.tab_writing}
+            {tab === "account" && t.tab_account}
             {tab === "subtitles" && t.tab_subtitles}
             {tab === "vocab" && t.tab_vocab}
             {tab === "history" && t.tab_history}
             {tab === "about" && t.tab_about}
           </h2>
-          <button
-            type="button"
-            className={enhancedMode ? "enhanced-btn active" : "enhanced-btn"}
-            onClick={toggleEnhancedMode}
-            title={t.enhanced_mode_desc}
-          >
-            <span>✨</span>
-            <span>{t.enhanced_mode}</span>
-            <span className={enhancedMode ? "badge-tag accent" : "badge-tag"}>
-              {enhancedMode ? "ON" : "OFF"}
-            </span>
-          </button>
         </div>
 
         {updatedFrom !== null && (
@@ -657,6 +659,14 @@ export default function Settings() {
                             </option>
                           ))}
                         </select>
+                        <select aria-label={t.profile_tone} value={profile.tone ?? ""} onChange={(e) => change({ tone: e.target.value })}>
+                          <option value="">{t.profile_default_tone}</option>
+                          {POLISH_TONES.map((tone) => (
+                            <option key={tone} value={tone}>
+                              {t[`polish_tone_${tone}`]}
+                            </option>
+                          ))}
+                        </select>
                         <button onClick={() => update({ profiles: config.profiles.filter((_, at) => at !== index) })}>{t.remove_profile}</button>
                       </div>
                     );
@@ -665,10 +675,17 @@ export default function Settings() {
                     onClick={async () => {
                       const app = (await invoke<string | null>("last_app")) ?? "";
                       const known = config.profiles.some((profile) => profile.app === app);
-                      update({ profiles: [...config.profiles, { app: known ? "" : app, engine: "", primary_lang: "" }] });
+                      update({ profiles: [...config.profiles, { app: known ? "" : app, engine: "", primary_lang: "", tone: "" }] });
                     }}
                   >
                     {t.add_profile}
+                  </button>
+                </div>
+
+                <div className="card-banner" style={{ marginTop: "12px" }}>
+                  <span>{t.enhanced_mode_desc}</span>
+                  <button type="button" onClick={toggleEnhancedMode}>
+                    ▲ {t.collapse_enhanced}
                   </button>
                 </div>
               </>
@@ -793,6 +810,13 @@ export default function Settings() {
                   )}
                   {sampleError && <p className="error">{sampleError}</p>}
                 </section>
+
+                <div className="card-banner" style={{ marginTop: "12px" }}>
+                  <span>{t.enhanced_mode_desc}</span>
+                  <button type="button" onClick={toggleEnhancedMode}>
+                    ▲ {t.collapse_enhanced}
+                  </button>
+                </div>
               </>
             )}
           </>
@@ -903,7 +927,8 @@ export default function Settings() {
                         <li key={`${entry.at}-${entry.source}`}>
                           <small>
                             {new Date(entry.at * 1000).toLocaleString(appLang === "en" ? "en-US" : "vi-VN")} · {entry.from.toUpperCase()} → {entry.to.toUpperCase()} ·{" "}
-                            {ENGINE_NAMES[entry.engine] ?? entry.engine}
+                            {ENGINE_NAMES[entry.engine] ?? WRITING_ENGINE_NAMES[entry.engine] ?? entry.engine}
+                            {entry.kind === "polish" && <span className="badge-tag accent">{t.history_polish}</span>}
                           </small>
                           <p className="from">{entry.source}</p>
                           <p>{entry.text}</p>
@@ -923,6 +948,10 @@ export default function Settings() {
             )}
           </section>
         )}
+
+        {tab === "writing" && <Writing config={config} update={update} t={t} />}
+
+        {tab === "account" && <Account config={config} t={t} />}
 
         {tab === "subtitles" && <Subtitles lang={appLang} />}
 

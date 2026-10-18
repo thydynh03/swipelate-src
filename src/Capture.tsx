@@ -7,7 +7,17 @@ import { formatHotkey } from "./hotkey";
 type Box = { x0: number; y0: number; x1: number; y1: number };
 
 /** A translated paragraph, in physical pixels relative to the overlay. */
-type Block = { x: number; y: number; width: number; height: number; line_height: number; text: string; subtitle?: boolean };
+type Block = {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  line_height: number;
+  text: string;
+  subtitle?: boolean;
+  centred?: boolean;
+  backdrop?: string | null;
+};
 
 /**
  * Full-screen overlay with two jobs: drag a rectangle to translate the text
@@ -132,6 +142,22 @@ export default function Capture() {
             // Speech: a film subtitle, centred in the span it was given.
             <div key={index} className="capture-subtitle" style={{ left: block.x / scale - origin.x, top: block.y / scale - origin.y, width: block.width / scale }}>
               <p key={block.text}>{block.text}</p>
+            </div>
+          ) : block.centred ? (
+            // A region read live: centred over a blurred copy of what it covers.
+            <div
+              key={index}
+              className="capture-text centred"
+              style={{
+                left: block.x / scale - origin.x,
+                top: block.y / scale - origin.y,
+                width: block.width / scale,
+                minHeight: block.height / scale,
+                fontSize: Math.min(Math.max((block.line_height / scale) * 0.9, 15), 36),
+                ["--backdrop" as string]: block.backdrop ? `url(${block.backdrop})` : "none",
+              }}
+            >
+              <span>{block.text}</span>
             </div>
           ) : (
           <p

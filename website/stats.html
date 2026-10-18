@@ -30,7 +30,7 @@
       }
     })();
   </script>
-  <script src="assets/theme-i18n.js?v=0.1.31" defer></script>
+  <script src="assets/theme-i18n.js?v=0.1.32" defer></script>
 </head>
 <body data-page="stats">
   <header class="top">
@@ -54,7 +54,18 @@
     </div>
   </header>
 
-  <main class="dash viz-root">
+  <!-- Behind the admin PIN: the server refuses every admin API without the session it gives. -->
+  <section class="gate" id="gate" hidden>
+    <form class="gate-card" id="gate-form">
+      <h1>Trang quản trị</h1>
+      <p>Nhập PIN để xem thống kê.</p>
+      <input id="gate-pin" type="password" inputmode="numeric" autocomplete="off" maxlength="12" aria-label="PIN" required>
+      <button class="ghost-btn" type="submit">Vào</button>
+      <p class="gate-error" id="gate-error" role="alert"></p>
+    </form>
+  </section>
+
+  <main class="dash viz-root" id="dash" hidden>
     <div class="dash-head">
       <div>
         <h1 data-i18n="stats-title">Thống kê</h1>
@@ -123,12 +134,69 @@
       </div>
     </section>
 
+    <!-- Admin: Pro, coupons, AI calls (server/src/admin.js) -->
+    <section class="block" aria-labelledby="h-pro">
+      <div class="block-head">
+        <h2 id="h-pro">Tài khoản và Trau chuốt (Pro)</h2>
+        <button class="link-btn" id="admin-signout" type="button">Đăng xuất quản trị</button>
+      </div>
+      <div class="tiles" id="pro-tiles">
+        <div class="tile"><span class="label">Tài khoản</span><b class="value" data-k="users"></b><span class="meta" data-k="users-meta"></span></div>
+        <div class="tile"><span class="label">Đang Pro</span><b class="value" data-k="pro"></b><span class="meta" data-k="pro-meta"></span></div>
+        <div class="tile"><span class="label">Gọi AI tháng này</span><b class="value" data-k="calls"></b><span class="meta" data-k="calls-meta"></span></div>
+        <div class="tile"><span class="label">Chi phí AI tháng này</span><b class="value" data-k="cost"></b><span class="meta" data-k="cost-meta"></span></div>
+      </div>
+      <figure class="card">
+        <figcaption><span class="card-title">Lượt Trau chuốt mỗi ngày, 30 ngày gần nhất</span></figcaption>
+        <div class="table-wrap" id="pro-daily"></div>
+      </figure>
+    </section>
+
+    <section class="block" aria-labelledby="h-promo">
+      <div class="block-head">
+        <h2 id="h-promo">Mã khuyến mãi</h2>
+        <span class="source" id="promo-summary"></span>
+      </div>
+      <form class="card promo-form" id="promo-form">
+        <label>Mã <input name="code" required pattern="[A-Za-z0-9_\-]{3,40}" placeholder="swipelate2026"></label>
+        <label>Số ngày Pro <input name="days" type="number" min="1" max="3650" value="3" required></label>
+        <label>Tối đa lượt (0 = không giới hạn) <input name="max_uses" type="number" min="0" value="0"></label>
+        <label>Bắt đầu <input name="starts_at" type="datetime-local"></label>
+        <label>Hết hạn <input name="expires_at" type="datetime-local"></label>
+        <label class="check"><input name="active" type="checkbox" checked> Đang bật</label>
+        <label class="wide">Ghi chú <input name="note" maxlength="200"></label>
+        <div class="wide row-actions"><button class="ghost-btn" type="submit">Lưu mã</button><button class="link-btn" type="reset">Nhập mới</button><span class="state" id="promo-state"></span></div>
+      </form>
+      <figure class="card">
+        <figcaption><span class="card-title">Các mã (bấm một dòng để sửa, bấm số người dùng để xem danh sách)</span></figcaption>
+        <div class="table-wrap" id="promo-table"></div>
+      </figure>
+      <figure class="card" id="redeem-card" hidden>
+        <figcaption><span class="card-title" id="redeem-title">Người đã dùng mã</span></figcaption>
+        <div class="table-wrap" id="redeem-table"></div>
+      </figure>
+    </section>
+
+    <section class="block" aria-labelledby="h-logs">
+      <div class="block-head">
+        <h2 id="h-logs">Nhật ký AI</h2>
+        <span class="source" id="logs-note">Các lần Trau chuốt qua gói Pro: câu gửi lên và câu AI viết</span>
+      </div>
+      <form class="logs-search" id="logs-search">
+        <input name="q" type="search" placeholder="Tìm theo nội dung hoặc email" maxlength="100">
+        <button class="ghost-btn" type="submit">Tìm</button>
+      </form>
+      <div class="logs" id="logs"></div>
+      <button class="ghost-btn" id="logs-more" type="button" hidden>Xem thêm</button>
+    </section>
+
     <p class="fine" data-i18n="stats-footnote">Lượt tải đếm số lần tải bộ cài Windows và macOS (không tính tệp mã kiểm tra). Người dùng đếm theo mã ngẫu nhiên của máy hoặc trình duyệt, mỗi ngày một lần; máy chủ không lưu IP. <a href="docs.html#thong-ke">Chi tiết</a>.</p>
   </main>
 
   <div class="tip" id="tip" role="status" hidden></div>
 
-  <script src="assets/stats-config.js?v=0.1.31"></script>
-  <script src="assets/stats.js?v=0.1.31" defer></script>
+  <script src="assets/stats-config.js?v=0.1.32"></script>
+  <script src="assets/stats.js?v=0.1.32" defer></script>
+  <script src="assets/admin.js?v=0.1.32" defer></script>
 </body>
 </html>

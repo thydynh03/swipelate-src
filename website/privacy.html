@@ -64,7 +64,7 @@
       }
     })();
   </script>
-  <script src="assets/theme-i18n.js?v=0.1.31" defer></script>
+  <script src="assets/theme-i18n.js?v=0.1.32" defer></script>
 </head>
 <body data-page="privacy">
   <a class="skip" href="#main" data-i18n="nav-skip">Bỏ qua điều hướng</a>
@@ -94,8 +94,8 @@
   <div class="doc single">
     <main id="main" class="prose">
       <h1 data-i18n="privp-title">Chính sách quyền riêng tư</h1>
-      <p data-i18n="privp-updated">Cập nhật ngày 14/10/2026. Áp dụng cho ứng dụng Swipelate trên Windows (bản tải từ GitHub và bản trên Microsoft Store), macOS, tiện ích YouTube và trang web này.</p>
-      <p data-i18n="privp-summary">Tóm tắt: Swipelate không có tài khoản, không bán hay chia sẻ dữ liệu, không quảng cáo. Văn bản bạn cần dịch chỉ được gửi tới dịch vụ dịch mà bạn chọn. Thống kê ẩn danh có thể tắt.</p>
+      <p data-i18n="privp-updated">Cập nhật ngày 18/10/2026. Áp dụng cho ứng dụng Swipelate trên Windows (bản tải từ GitHub và bản trên Microsoft Store), macOS, tiện ích YouTube và trang web này.</p>
+      <p data-i18n="privp-summary">Tóm tắt: dịch không cần tài khoản; tài khoản Swipelate chỉ dùng cho gói Pro, tự nguyện. Swipelate không bán hay chia sẻ dữ liệu, không quảng cáo. Văn bản bạn cần dịch hay trau chuốt chỉ được gửi tới dịch vụ mà bạn chọn và không được Swipelate lưu lại. Thống kê ẩn danh có thể tắt.</p>
 
       <h2 id="van-ban" data-i18n="privp-text-title">Văn bản bạn dịch</h2>
       <ul>
@@ -105,6 +105,22 @@
         <li data-i18n="privp-text-4">Nhận dạng chữ trên màn hình (OCR) chạy trên máy bằng Windows OCR hoặc Apple Vision. Ảnh chụp vùng màn hình không được lưu hay gửi đi.</li>
         <li data-i18n="privp-text-5">Khi bật tra nghĩa tiếng Anh, từ đang tra được gửi tới Free Dictionary API, và tới Oxford Dictionaries API nếu bạn nhập khoá của họ.</li>
         <li data-i18n="privp-text-6">API key bạn nhập (DeepL, Anthropic, OpenAI, Oxford) chỉ lưu trên máy và chỉ gửi tới đúng dịch vụ đó.</li>
+      </ul>
+
+      <h2 id="trau-chuot" data-i18n="privp-polish-title">Trau chuốt (sửa và viết lại)</h2>
+      <ul>
+        <li data-i18n="privp-polish-1">Khi bạn bấm Trau chuốt, câu cần sửa (và câu tiếng Việt gốc nếu đó là bản dịch) được gửi tới nguồn AI đang dùng: Anthropic Claude hoặc API tương thích OpenAI bằng key của bạn, hoặc máy chủ Swipelate nếu bạn dùng gói Pro. Giọng Sửa lỗi khi không có AI dùng LanguageTool (languagetool.org).</li>
+        <li data-i18n="privp-polish-2">Bản đã sửa được gửi tới Google Translate để hiện nghĩa tiếng Việt.</li>
+        <li data-i18n="privp-polish-3">Với gói Pro, máy chủ Swipelate (Cloudflare Workers) chuyển câu tới Anthropic rồi trả kết quả về; nội dung không được ghi vào nhật ký hay cơ sở dữ liệu, chỉ số token để tính lượt dùng. Anthropic xử lý dữ liệu qua API theo chính sách của họ.</li>
+        <li data-i18n="privp-polish-4">Nút Thay thế dán bản mới bằng clipboard rồi trả lại nội dung clipboard cũ; lần dán này không được ghi vào lịch sử clipboard.</li>
+      </ul>
+
+      <h2 id="tai-khoan" data-i18n="privp-account-title">Tài khoản và thanh toán (gói Pro)</h2>
+      <ul>
+        <li data-i18n="privp-account-1">Tài khoản đăng nhập bằng mã gửi qua email, không có mật khẩu. Máy chủ lưu email, gói, ngày hết hạn, số lượt dùng theo tháng và số token, và bản băm của phiên đăng nhập. Mã đăng nhập chỉ lưu dạng băm và hết hạn sau 10 phút.</li>
+        <li data-i18n="privp-account-2">Email đăng nhập được gửi qua dịch vụ gửi thư Resend.</li>
+        <li data-i18n="privp-account-3">Thanh toán qua PayOS (chuyển khoản VietQR). Swipelate chỉ nhận mã đơn, số tiền và trạng thái; thông tin tài khoản ngân hàng của bạn do ngân hàng và PayOS xử lý.</li>
+        <li data-i18n="privp-account-4">Muốn xoá tài khoản và dữ liệu liên quan, mở issue hoặc gửi yêu cầu theo mục Liên hệ bên dưới; dữ liệu thanh toán được giữ theo thời hạn kế toán bắt buộc.</li>
       </ul>
 
       <h2 id="tren-may" data-i18n="privp-local-title">Dữ liệu lưu trên máy</h2>
@@ -121,14 +137,14 @@
       </ul>
 
       <h2 id="tre-em" data-i18n="privp-kids-title">Trẻ em</h2>
-      <p data-i18n="privp-kids-p">Swipelate không thu thập thông tin cá nhân của bất kỳ ai, kể cả trẻ em.</p>
+      <p data-i18n="privp-kids-p">Swipelate không cố ý thu thập thông tin cá nhân của trẻ em. Thông tin cá nhân duy nhất Swipelate giữ là email của người tự tạo tài khoản Pro.</p>
 
       <h2 id="lien-he" data-i18n="privp-contact-title">Thay đổi và liên hệ</h2>
       <p data-i18n="privp-contact-p">Khi chính sách này thay đổi, ngày cập nhật ở đầu trang sẽ đổi theo. Câu hỏi về quyền riêng tư: mở issue tại <a href="https://github.com/thydynh03/swipelate/issues" rel="noopener">github.com/thydynh03/swipelate/issues</a>.</p>
 
       <h2 id="english" lang="en" data-i18n="privp-tldr-title">Summary in English</h2>
       <div lang="en">
-        <p data-i18n="privp-tldr-p">Swipelate has no accounts, ads or data sales. Text you translate is sent to the translation service you pick (Google Translate by default, DeepL, Anthropic Claude or an OpenAI-compatible API you enter); with fallback on (the default), a failed translation is retried offline, then with another engine you entered a key for. The Offline engine and OCR run on your device. Settings, history, vocabulary and API keys stay on your device. A daily anonymous ping (random install id, version, OS) counts users and can be turned off in Settings; for abuse protection the stats server keeps a truncated SHA-256 hash of the sender's network per day, never the IP address. The website loads fonts from Google Fonts. The GitHub build checks GitHub for updates; the Microsoft Store build is updated by the Store. Contact: GitHub issues.</p>
+        <p data-i18n="privp-tldr-p">Translation needs no account; a Swipelate account (email sign-in code, no password) is only for the optional Pro plan. No ads or data sales. Text you translate is sent to the translation service you pick (Google Translate by default, DeepL, Anthropic Claude or an OpenAI-compatible API you enter); with fallback on (the default), a failed translation is retried offline, then with another engine you entered a key for. Text you polish goes to your own AI key, to the Swipelate server and on to Anthropic with Pro (never stored, only token counts), or to LanguageTool for grammar fixes; the result goes to Google Translate for its meaning. Pro accounts keep email, plan, usage counts and payment status (PayOS); sign-in emails go through Resend. The Offline engine and OCR run on your device. Settings, history, vocabulary and API keys stay on your device. A daily anonymous ping (random install id, version, OS) counts users and can be turned off in Settings; for abuse protection the stats server keeps a truncated SHA-256 hash of the sender's network per day, never the IP address. The website loads fonts from Google Fonts. The GitHub build checks GitHub for updates; the Microsoft Store build is updated by the Store. Contact: GitHub issues.</p>
       </div>
     </main>
   </div>
@@ -140,6 +156,8 @@
         <a href="./" data-i18n="nav-home">Trang chủ</a>
         <a href="docs.html" data-i18n="footer-doc">Tài liệu</a>
         <a href="privacy.html" data-i18n="footer-privacy">Quyền riêng tư</a>
+        <a href="pricing.html" data-i18n="footer-pricing">Giá</a>
+        <a href="terms.html" data-i18n="footer-terms">Điều khoản</a>
         <a href="https://github.com/thydynh03/swipelate" rel="noopener" data-i18n="footer-source">Mã nguồn</a>
       </nav>
     </div>

@@ -523,6 +523,11 @@ pub fn ocr_lines(rect: Rect, vietnamese: Option<&std::path::Path>) -> anyhow::Re
     Ok(lines)
 }
 
+/// The pixels of a screen rectangle (top-down BGRA), for a blurred backdrop.
+pub fn pixels(rect: Rect) -> Option<(Vec<u8>, i32, i32)> {
+    grab(rect).ok()
+}
+
 /// A cheap summary of what a screen rectangle shows, to tell whether it changed.
 pub fn fingerprint(rect: Rect) -> Option<u64> {
     use std::hash::{Hash, Hasher};

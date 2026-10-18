@@ -558,6 +558,12 @@ unsafe fn recognise(image: *mut CGImageOpaque, width: f64, height: f64) -> anyho
     }
 }
 
+/// The pixels of a screen rectangle (top-down BGRA), for a blurred backdrop.
+/// Not yet on macOS: live translations get a plain dark backdrop there.
+pub fn pixels(_rect: Rect) -> Option<(Vec<u8>, i32, i32)> {
+    None
+}
+
 /// A cheap summary of what a screen rectangle shows, to tell whether it changed.
 pub fn fingerprint(rect: Rect) -> Option<u64> {
     use std::hash::{Hash, Hasher};

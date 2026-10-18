@@ -8,6 +8,7 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{AppHandle, Emitter, Manager, WindowEvent};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
+mod account;
 mod capture;
 mod clipboard;
 mod engine;
@@ -94,6 +95,17 @@ fn last_app() -> Option<String> {
     LAST_APP.lock().clone()
 }
 
+/// Opens the settings window, e.g. from the popup when an API key is missing.
+/// `tab` ("writing", "account"…) is the settings tab to show.
+#[tauri::command]
+fn open_settings(app: AppHandle, tab: Option<String>) {
+    popup::hide(&app);
+    show_settings(&app);
+    if let Some(tab) = tab {
+        let _ = app.emit_to("main", "settings-tab", tab);
+    }
+}
+
 fn show_settings(app: &AppHandle) {
     remember_app();
     if let Some(window) = app.get_webview_window("main") {
@@ -161,6 +173,18 @@ fn register_hotkeys(app: &AppHandle) -> Vec<String> {
             failed.push(live_hotkey);
         }
     }
+    let polish_hotkey = app.state::<AppState>().settings.read().polish_hotkey.clone();
+    if !polish_hotkey.trim().is_empty() {
+        let result = shortcuts.on_shortcut(polish_hotkey.as_str(), |app, _shortcut, event| {
+            if event.state() == ShortcutState::Pressed {
+                popup::polish_selection(app);
+            }
+        });
+        if let Err(error) = result {
+            log(format!("hotkey {polish_hotkey}: {error}"));
+            failed.push(polish_hotkey);
+        }
+    }
     let clipboard_hotkey = app.state::<AppState>().settings.read().clipboard_hotkey.clone();
     if !clipboard_hotkey.trim().is_empty() {
         let result = shortcuts.on_shortcut(clipboard_hotkey.as_str(), |app, _shortcut, event| {
@@ -178,12 +202,22 @@ fn register_hotkeys(app: &AppHandle) -> Vec<String> {
 
 #[tauri::command]
 fn get_settings(app: AppHandle) -> Settings {
-    app.state::<AppState>().settings.read().clone()
+    let mut settings = app.state::<AppState>().settings.read().clone();
+    // The account session stays on this side; see `account.rs`.
+    settings.account_token.clear();
+    settings
 }
 
 /// Saves the settings and applies them. Returns shortcuts that are taken.
 #[tauri::command]
-fn save_settings(app: AppHandle, settings: Settings) -> Result<Vec<String>, String> {
+fn save_settings(app: AppHandle, mut settings: Settings) -> Result<Vec<String>, String> {
+    // The settings window never holds the session: keep the one signed in.
+    {
+        let state = app.state::<AppState>();
+        let current = state.settings.read();
+        settings.account_token = current.account_token.clone();
+        settings.account_email = current.account_email.clone();
+    }
     settings::save(&app, &settings).map_err(|e| e.to_string())?;
     *app.state::<AppState>().settings.write() = settings;
     app.state::<AppState>().cache.lock().clear();
@@ -332,6 +366,17 @@ pub fn run() {
             popup::popup_close,
             popup::popup_pin,
             popup::popup_lookup,
+            popup::popup_polish,
+            popup::popup_replace,
+            popup::popup_polish_view,
+            popup::popup_default_tone,
+            open_settings,
+            account::account_start,
+            account::account_verify,
+            account::account_me,
+            account::account_logout,
+            account::account_checkout,
+            account::account_redeem,
             popup::copy_text,
             capture::capture_region,
             capture::capture_cancel,
@@ -367,6 +412,8 @@ pub fn run() {
             engine::offline::offline_remove,
         ])
         .setup(|app| {
+            // First of all: the settings window checks for updates as soon as it loads.
+            app.manage(updater::UpdateState(Mutex::new(None)));
             let handle = app.handle().clone();
             let first_run = !settings::data_dir(&handle).join("settings.json").exists();
             // A version other than the one that ran last: the app was just updated.
@@ -415,7 +462,6 @@ pub fn run() {
             build_tray(&handle)?;
             register_hotkeys(&handle);
             telemetry::start(handle.clone());
-            app.manage(updater::UpdateState(Mutex::new(None)));
             updater::start(handle.clone());
             engine::warm(&handle.state::<AppState>().settings.read());
             history::prune_on_start(&handle);
