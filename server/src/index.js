@@ -6,6 +6,7 @@ import { logout, me, redeem, start, verify } from "./account.js";
 import { polish } from "./polish.js";
 import { checkout, webhook } from "./billing.js";
 import * as admin from "./admin.js";
+import * as features from "./features.js";
 
 const KINDS = new Set(["app", "web"]);
 const ID = /^[A-Za-z0-9-]{8,64}$/;
@@ -58,6 +59,7 @@ const ROUTES = {
   "POST /auth/logout": logout,
   "GET /me": me,
   "POST /redeem": redeem,
+  "GET /features": features.list,
   "POST /polish": polish,
   "POST /billing/checkout": checkout,
   "POST /billing/webhook": webhook,
@@ -68,6 +70,8 @@ const ROUTES = {
   "POST /admin/promos": admin.adminOnly(admin.savePromo),
   "GET /admin/redemptions": admin.adminOnly(admin.listRedemptions),
   "GET /admin/polish-logs": admin.adminOnly(admin.listPolishLogs),
+  "GET /admin/features": admin.adminOnly(features.adminList),
+  "POST /admin/features": admin.adminOnly(features.adminSave),
 };
 
 export default {

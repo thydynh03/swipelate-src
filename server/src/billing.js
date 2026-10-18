@@ -5,10 +5,15 @@
 
 import { json, readJson, sameText, hmacSha256 } from "./util.js";
 import { sessionUser } from "./account.js";
+import { isPro } from "./quota.js";
+import { say } from "./messages.js";
 
+// `topup` adds TOPUP_CALLS calls for the month it is paid in (counted from
+// `payments` in quota.js), for accounts whose Pro is still running.
 export const PLANS = {
   month: { amount: 39000, months: 1 },
   year: { amount: 390000, months: 12 },
+  topup: { amount: 15000, months: 0 },
 };
 const API = "https://api-merchant.payos.vn/v2/payment-requests";
 
@@ -45,12 +50,13 @@ export function extend(until, months, now = Date.now()) {
 /** POST /billing/checkout {plan}: a PayOS payment link for the signed-in user. */
 export async function checkout(request, env) {
   const user = await sessionUser(env, request);
-  if (!user) return json({ error: "Chưa đăng nhập" }, 401);
+  if (!user) return json({ error: say(request, "not_signed_in") }, 401);
   const body = await readJson(request, 1024);
   const plan = PLANS[body?.plan] ? body.plan : null;
-  if (!plan) return json({ error: "Gói không hợp lệ" }, 400);
+  if (!plan) return json({ error: say(request, "plan_invalid") }, 400);
+  if (plan === "topup" && !isPro(user)) return json({ error: say(request, "topup_needs_pro") }, 400);
   if (!env.PAYOS_CLIENT_ID || !env.PAYOS_API_KEY || !env.PAYOS_CHECKSUM_KEY) {
-    return json({ error: "Thanh toán chưa được bật" }, 503);
+    return json({ error: say(request, "payments_off") }, 503);
   }
 
   const now = Date.now();
@@ -80,7 +86,7 @@ export async function checkout(request, env) {
   const url = answer?.data?.checkoutUrl;
   if (!response.ok || answer?.code !== "00" || typeof url !== "string") {
     console.log(`payos checkout failed: ${response.status} ${answer?.code} ${answer?.desc}`);
-    return json({ error: "Không tạo được link thanh toán, thử lại sau" }, 502);
+    return json({ error: say(request, "checkout_failed") }, 502);
   }
   return json({ url, orderCode });
 }
@@ -115,6 +121,8 @@ export async function webhook(request, env) {
     .bind(now, payment.id)
     .run();
   if (!flipped.meta.changes) return json({ ok: true });
+  // A paid top-up is the credit itself; Pro's end date stays.
+  if (payment.plan === "topup") return json({ ok: true });
   const user = await env.DB.prepare("SELECT pro_until FROM users WHERE id = ?").bind(payment.user_id).first();
   const until = extend(user?.pro_until ?? 0, PLANS[payment.plan]?.months ?? 1, now);
   await env.DB.prepare("UPDATE users SET plan = 'pro', pro_until = ? WHERE id = ?").bind(until, payment.user_id).run();

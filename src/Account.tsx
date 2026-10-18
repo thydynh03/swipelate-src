@@ -55,12 +55,14 @@ export default function Account({ config, t }: Props) {
 
   const verify = () =>
     run(async () => {
-      setAccount(await invoke<AccountInfo>("account_verify", { email, code }));
+      const signed = await invoke<AccountInfo>("account_verify", { email, code });
+      setAccount(signed);
       setSent(false);
       setCode("");
+      if (signed.signed_out) setNote(t.account_signed_out(signed.signed_out));
     });
 
-  const checkout = (plan: "month" | "year") =>
+  const checkout = (plan: "month" | "year" | "topup") =>
     run(async () => {
       await invoke("account_checkout", { plan });
       setNote(t.account_checkout_opened);
@@ -124,6 +126,10 @@ export default function Account({ config, t }: Props) {
   }
 
   const pro = account?.plan === "pro";
+  const grace = !pro && !!account?.grace_until;
+  const locale = config.app_language === "en" ? "en-GB" : "vi-VN";
+  const day = (iso: string) => new Date(iso).toLocaleDateString(locale);
+  const count = (n: number) => n.toLocaleString(config.app_language === "en" ? "en-US" : "vi-VN");
   return (
     <div className="card-box">
       <h3>
@@ -135,16 +141,38 @@ export default function Account({ config, t }: Props) {
           {pro && (
             <div>
               <dt>{t.account_until}</dt>
-              <dd>{new Date(account.pro_until).toLocaleDateString(config.app_language === "en" ? "en-GB" : "vi-VN")}</dd>
+              <dd>{day(account.pro_until)}</dd>
+            </div>
+          )}
+          {grace && (
+            <div>
+              <dt>{t.account_grace_until}</dt>
+              <dd>{day(account.grace_until!)}</dd>
             </div>
           )}
           <div>
-            <dt>{pro ? t.account_left_month : t.account_trial_left}</dt>
-            <dd>{pro ? `${account.remaining} / ${account.monthly_limit}` : account.trial_left}</dd>
+            <dt>{pro || grace ? t.account_left_month : t.account_trial_left}</dt>
+            <dd>{pro || grace ? `${count(account.remaining)} / ${count(account.monthly_limit)}` : account.trial_left}</dd>
           </div>
+          {(pro || grace) && account.daily_limit != null && account.daily_left != null && (
+            <div>
+              <dt>{t.account_left_today}</dt>
+              <dd>{`${count(account.daily_left)} / ${count(account.daily_limit)}`}</dd>
+            </div>
+          )}
+          {pro && account.resets_at && (
+            <div>
+              <dt>{t.account_resets}</dt>
+              <dd>{day(account.resets_at)}</dd>
+            </div>
+          )}
         </dl>
       )}
-      <p className="hint">{pro ? t.account_renew_hint : t.account_upgrade_hint}</p>
+      {pro && !!account?.topup && <p className="hint">{t.account_topup_count(count(account.topup))}</p>}
+      <p className="hint">{grace ? t.account_grace_hint : pro ? t.account_renew_hint : t.account_upgrade_hint}</p>
+      <p className="hint">{t.account_rules}</p>
+      {account?.pro_only && !account.pro_only.polish && <p className="hint">{t.account_polish_free}</p>}
+      {account?.pro_only?.live && !pro && !grace && <p className="hint">{t.account_live_pro}</p>}
       <div className="account-actions">
         <button className="primary" disabled={busy} onClick={() => checkout("month")}>
           {t.account_buy_month}
@@ -152,6 +180,11 @@ export default function Account({ config, t }: Props) {
         <button className="primary" disabled={busy} onClick={() => checkout("year")}>
           {t.account_buy_year}
         </button>
+        {pro && (
+          <button disabled={busy} title={t.account_topup_hint} onClick={() => checkout("topup")}>
+            {t.account_buy_topup}
+          </button>
+        )}
         <button disabled={busy} onClick={refresh}>
           {t.account_refresh}
         </button>

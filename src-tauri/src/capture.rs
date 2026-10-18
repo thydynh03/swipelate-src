@@ -358,6 +358,10 @@ pub fn toggle_live(app: &AppHandle) {
         capture_cancel(app.clone());
         return;
     }
+    // The owner may have made live translation need Pro (admin page).
+    if !crate::features::live_allowed(app, toggle_live) {
+        return;
+    }
     crate::remember_app();
     let Some(window) = app.get_webview_window(LABEL) else { return };
     popup::hide(app);
