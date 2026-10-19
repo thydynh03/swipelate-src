@@ -12,6 +12,7 @@ import Vocab from "./Vocab";
 import { IconAbout, IconAccount, IconEngine, IconGeneral, IconGlobe, IconHistory, IconMoon, IconPen, IconSubtitles, IconSun, IconVocab } from "./icons";
 import { AppLanguage, useT } from "./i18n";
 import { formatHotkey, shortcutFrom } from "./hotkey";
+import { cleanNotes } from "./notes";
 
 type Tab = "general" | "engine" | "writing" | "subtitles" | "vocab" | "history" | "account" | "about";
 const TABS: Tab[] = ["general", "engine", "writing", "subtitles", "vocab", "history", "account", "about"];
@@ -64,17 +65,13 @@ function About({
   const install = async () => {
     setBusy(true);
     setProgress(0);
-    setStatus(lang === "en" ? "Downloading installer…" : "Đang tải bộ cài…");
+    setStatus(t.update_downloading);
     try {
       await invoke("update_install");
       // Windows quits here to run the installer; macOS opens the disk image.
-      setStatus(
-        lang === "en"
-          ? "Installer opened. Drag Swipelate to Applications to replace older version, then restart app."
-          : "Đã mở bộ cài. Kéo Swipelate vào Applications để thay bản cũ, rồi mở lại app. Còn Quick Translate (tên cũ) trong Applications thì xoá đi."
-      );
+      setStatus(t.update_mac_opened);
     } catch (error) {
-      setStatus(lang === "en" ? `Update failed: ${error}` : `Không cập nhật được: ${error}`);
+      setStatus(t.update_failed(String(error)));
     } finally {
       setBusy(false);
       setProgress(null);
@@ -113,7 +110,7 @@ function About({
                   <small> · {new Date(update.published).toLocaleDateString(lang === "en" ? "en-US" : "vi-VN")}</small>
                 )}
               </p>
-              {update.notes && <pre className="notes">{update.notes}</pre>}
+              {cleanNotes(update.notes) && <pre className="notes">{cleanNotes(update.notes, 20)}</pre>}
               <div className="actions">
                 <button className="primary" onClick={install} disabled={busy}>
                   {t.downloading_installer(progress)}

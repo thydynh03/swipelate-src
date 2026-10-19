@@ -7,10 +7,12 @@ import Capture from "./Capture";
 import Clipboard from "./Clipboard";
 import Popup from "./Popup";
 import Settings from "./Settings";
+import UpdatePrompt from "./UpdatePrompt";
 import "./styles.css";
 import type { Settings as Config } from "./types";
 
-// One bundle, four windows: the popup, the OCR capture overlay, the clipboard board and settings.
+// One bundle, five windows: the popup, the OCR capture overlay, the clipboard board, settings
+// and the offer of a new version.
 const label = getCurrentWebviewWindow().label;
 document.documentElement.dataset.window = label;
 
@@ -20,12 +22,12 @@ const applyTheme = () =>
     const chosen = theme === "light" || theme === "dark" ? theme : null;
     if (chosen) document.documentElement.dataset.theme = chosen;
     else delete document.documentElement.dataset.theme;
-    // The title bar of the settings window as well.
-    if (label === "main") getCurrentWebviewWindow().setTheme(chosen).catch(() => {});
+    // The title bar of the settings and update windows as well.
+    if (label === "main" || label === "update") getCurrentWebviewWindow().setTheme(chosen).catch(() => {});
   });
 applyTheme();
 listen("settings-changed", applyTheme);
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
-  <React.StrictMode>{label === "popup" ? <Popup /> : label === "capture" ? <Capture /> : label === "clipboard" ? <Clipboard /> : <Settings />}</React.StrictMode>,
+  <React.StrictMode>{label === "popup" ? <Popup /> : label === "capture" ? <Capture /> : label === "clipboard" ? <Clipboard /> : label === "update" ? <UpdatePrompt /> : <Settings />}</React.StrictMode>,
 );

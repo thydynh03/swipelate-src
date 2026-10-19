@@ -243,6 +243,17 @@ export const DICTIONARY = {
     update_now: "Cập nhật ngay",
     downloading_installer: (pct: number | null) => (pct !== null ? `Đang tải ${pct}%` : "Cập nhật ngay"),
     view_release_notes: "Xem ghi chú phát hành",
+    update_downloading: "Đang tải bộ cài…",
+    update_failed: (error: string) => `Không cập nhật được: ${error}`,
+    update_mac_opened:
+      "Đã mở bộ cài. Kéo Swipelate vào Applications để thay bản cũ, rồi mở lại app. Còn Quick Translate (tên cũ) trong Applications thì xoá đi.",
+
+    // Window that offers a new version when the app starts
+    update_prompt_title: (ver: string) => `Đã có Swipelate ${ver}`,
+    update_prompt_current: (ver: string) => `Bạn đang dùng bản ${ver}.`,
+    update_prompt_install: "Cập nhật",
+    update_prompt_later: "Để sau",
+    update_prompt_close: "Đóng",
     auto_check_update: "Tự kiểm tra bản mới khi mở app và mỗi ngày",
     about_notice:
       "Bộ cài được kiểm tra mã SHA-256 trước khi chạy. Trên Windows app tự đóng, cài bản mới rồi mở lại.",
@@ -572,6 +583,16 @@ export const DICTIONARY = {
     update_now: "Update now",
     downloading_installer: (pct: number | null) => (pct !== null ? `Downloading ${pct}%` : "Update now"),
     view_release_notes: "View release notes",
+    update_downloading: "Downloading installer…",
+    update_failed: (error: string) => `Update failed: ${error}`,
+    update_mac_opened: "Installer opened. Drag Swipelate to Applications to replace older version, then restart app.",
+
+    // Window that offers a new version when the app starts
+    update_prompt_title: (ver: string) => `Swipelate ${ver} is available`,
+    update_prompt_current: (ver: string) => `You are using version ${ver}.`,
+    update_prompt_install: "Update",
+    update_prompt_later: "Later",
+    update_prompt_close: "Close",
     auto_check_update: "Check for updates on app start and daily",
     about_notice:
       "Installer is SHA-256 verified before running. On Windows, app closes automatically, installs, and restarts.",

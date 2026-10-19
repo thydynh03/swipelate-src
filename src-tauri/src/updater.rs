@@ -142,24 +142,78 @@ pub async fn check(app: &AppHandle) -> anyhow::Result<UpdateInfo> {
     Ok(info)
 }
 
-/// Checks shortly after start and then once a day, unless turned off.
+/// Label of the small window that offers a newer version when the app starts.
+pub const PROMPT: &str = "update";
+
+/// Whether the check made at start offers the new version in its own window.
+/// Nothing is remembered: "Later" only closes it, so the next start asks again.
+/// The Store build never asks, as the Store updates it, and a version reaches
+/// the Store only after its review, later than GitHub.
+pub fn offer_on_start(info: &UpdateInfo, packaged: bool) -> bool {
+    info.available && !packaged
+}
+
+fn show_prompt(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(PROMPT) {
+        let _ = window.show();
+        let _ = window.set_focus();
+        return;
+    }
+    let built = tauri::WebviewWindowBuilder::new(app, PROMPT, tauri::WebviewUrl::App("index.html".into()))
+        .title("Swipelate")
+        .inner_size(440.0, 320.0)
+        .resizable(false)
+        .minimizable(false)
+        .maximizable(false)
+        .center()
+        // At sign-in other apps open too; it must not end up behind them.
+        .always_on_top(true)
+        .focused(true)
+        .build();
+    if let Err(error) = built {
+        log(format!("update: prompt window failed: {error}"));
+    }
+}
+
+/// Checks shortly after start and then once a day, unless turned off. A newer
+/// version found at start is offered in a small window, later ones only in the
+/// tray and the settings window.
 pub fn start(app: AppHandle) {
     // The Store keeps its own copy up to date.
     if crate::store::packaged() {
         return;
     }
     tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(Duration::from_secs(30)).await;
+        tokio::time::sleep(Duration::from_secs(10)).await;
+        // At sign-in the network may not be up yet: one more try for the offer.
+        let mut tries_at_start = 2;
         loop {
+            let mut retry = false;
             if app.state::<AppState>().settings.read().check_updates {
                 match check(&app).await {
-                    Ok(info) => log(format!("update: latest {} (current {})", info.latest, info.current)),
-                    Err(error) => log(format!("update: check failed: {error:#}")),
+                    Ok(info) => {
+                        log(format!("update: latest {} (current {})", info.latest, info.current));
+                        if tries_at_start > 0 && offer_on_start(&info, crate::store::packaged()) {
+                            show_prompt(&app);
+                        }
+                    }
+                    Err(error) => {
+                        log(format!("update: check failed: {error:#}"));
+                        retry = tries_at_start > 1;
+                    }
                 }
             }
-            tokio::time::sleep(Duration::from_secs(24 * 3600)).await;
+            tries_at_start = if retry { tries_at_start - 1 } else { 0 };
+            let wait = if retry { 120 } else { 24 * 3600 };
+            tokio::time::sleep(Duration::from_secs(wait)).await;
         }
     });
+}
+
+/// The last check, for the window that offers it.
+#[tauri::command]
+pub fn update_latest(state: tauri::State<UpdateState>) -> Option<UpdateInfo> {
+    state.0.lock().clone()
 }
 
 /// The digest listed for `name` in a SHA256SUMS file ("<hex>  <name>" lines).
@@ -318,6 +372,30 @@ mod tests {
         assert!(info.available && info.installer.unwrap().ends_with("/v0.2.0/Swipelate-Setup-x64.exe"));
         assert!(!info_from_page("https://github.com/thydynh03/swipelate/releases/tag/v0.1.16", "0.1.16").unwrap().available);
         assert!(info_from_page("https://github.com/thydynh03/swipelate/releases", "0.1.16").is_none());
+    }
+
+    #[test]
+    fn offers_a_newer_version_at_every_start() {
+        let release = |tag: &str| {
+            serde_json::json!({
+                "tag_name": tag,
+                "body": "notes",
+                "assets": [{ "name": ASSET, "browser_download_url": "https://d/setup" }]
+            })
+        };
+        let newer = info_from_release(&release("v0.1.33"), "0.1.32");
+        // Nothing is kept between starts, so the same answer comes every time.
+        assert_eq!(offer_on_start(&newer, false), !ASSET.is_empty());
+        assert_eq!(offer_on_start(&newer, false), !ASSET.is_empty());
+        // The Store updates its own build.
+        assert!(!offer_on_start(&newer, true));
+        assert!(!offer_on_start(&info_from_release(&release("v0.1.32"), "0.1.32"), false));
+        assert!(!offer_on_start(&info_from_release(&release("v0.1.31"), "0.1.32"), false));
+        // A release without an installer for this system is not offered.
+        let bare = serde_json::json!({ "tag_name": "v0.1.33", "assets": [] });
+        assert!(!offer_on_start(&info_from_release(&bare, "0.1.32"), false));
+        // Nor is anything after a failed or empty answer.
+        assert!(!offer_on_start(&UpdateInfo::default(), false));
     }
 
     /// The release page answers without the API.
