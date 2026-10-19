@@ -72,10 +72,29 @@ pub fn engines(settings: &Settings, tone: &str) -> Vec<&'static str> {
 
 fn instruction(tone: &str, ui: &str) -> String {
     match tone {
-        "professional" => "Rewrite it as clear, natural business writing for an email to a manager, client or partner. Not stiff, no filler.".into(),
-        "polite" => "Rewrite it to be polite and tactful: soften requests, refusals, reminders and bad news without making it wordy.".into(),
-        "concise" => "Rewrite it shorter: cut filler and repetition, keep every piece of information.".into(),
-        "friendly" => "Rewrite it as a friendly, casual message to a colleague on Slack or Teams. Natural, not slangy.".into(),
+        "professional" => concat!(
+            "Tone: professional. Rewrite it as business writing for an email to a manager, client or partner: formal ",
+            "greeting (\"Hello team,\" / \"Dear all,\"), no slang or contractions, complete sentences, purposeful wording ",
+            "(\"I would like to discuss…\"). Not stiff, no filler. The result must read clearly more formal than a chat message."
+        )
+        .into(),
+        "polite" => concat!(
+            "Tone: polite. Rewrite it to be courteous and tactful: add a courteous opener or softener ",
+            "(\"Would it be possible…\", \"if you have a moment\", \"thank you\"), phrase requests as questions, soften refusals, ",
+            "reminders and bad news. Warm and respectful, not wordy. The result must read clearly more courteous than the original."
+        )
+        .into(),
+        "concise" => concat!(
+            "Tone: concise. Rewrite it as short as possible while keeping every piece of information: drop greetings, ",
+            "filler and hedges (\"I wanna talk about\" → \"Re:\" or a direct statement). Aim for about half the words. ",
+            "The result must be clearly shorter than the original."
+        )
+        .into(),
+        "friendly" => concat!(
+            "Tone: friendly. Rewrite it as a warm, casual message to a colleague on Slack or Teams: relaxed greeting ",
+            "(\"Hey team!\"), contractions, light and upbeat; natural, not slangy. The result must read clearly more casual."
+        )
+        .into(),
         _ => format!(
             "Fix only grammar, spelling, punctuation and wrong word choices. Change as little as possible and keep the \
              writer's words and structure. If the text is already correct, return it unchanged with no changes. \

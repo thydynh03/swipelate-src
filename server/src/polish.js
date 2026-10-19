@@ -33,13 +33,28 @@ const perUser = minuteCounter(10);
 function instruction(tone, ui) {
   switch (tone) {
     case "professional":
-      return "Rewrite it as clear, natural business writing for an email to a manager, client or partner. Not stiff, no filler.";
+      return (
+        "Tone: professional. Rewrite it as business writing for an email to a manager, client or partner: formal " +
+        'greeting ("Hello team," / "Dear all,"), no slang or contractions, complete sentences, purposeful wording ' +
+        '("I would like to discuss…"). Not stiff, no filler. The result must read clearly more formal than a chat message.'
+      );
     case "polite":
-      return "Rewrite it to be polite and tactful: soften requests, refusals, reminders and bad news without making it wordy.";
+      return (
+        "Tone: polite. Rewrite it to be courteous and tactful: add a courteous opener or softener " +
+        '("Would it be possible…", "if you have a moment", "thank you"), phrase requests as questions, soften refusals, ' +
+        "reminders and bad news. Warm and respectful, not wordy. The result must read clearly more courteous than the original."
+      );
     case "concise":
-      return "Rewrite it shorter: cut filler and repetition, keep every piece of information.";
+      return (
+        "Tone: concise. Rewrite it as short as possible while keeping every piece of information: drop greetings, " +
+        'filler and hedges ("I wanna talk about" → "Re:" or a direct statement). Aim for about half the words. ' +
+        "The result must be clearly shorter than the original."
+      );
     case "friendly":
-      return "Rewrite it as a friendly, casual message to a colleague on Slack or Teams. Natural, not slangy.";
+      return (
+        "Tone: friendly. Rewrite it as a warm, casual message to a colleague on Slack or Teams: relaxed greeting " +
+        '("Hey team!"), contractions, light and upbeat; natural, not slangy. The result must read clearly more casual.'
+      );
     default:
       return (
         "Fix only grammar, spelling, punctuation and wrong word choices. Change as little as possible and keep the " +
@@ -142,7 +157,7 @@ async function callClaude(env, input) {
     }),
   });
   const data = await response.json().catch(() => null);
-  if (!response.ok || !data) throw new Error(`Anthropic answered ${response.status}`);
+  if (!response.ok || !data) throw new Error(`Anthropic answered ${response.status}: ${data?.error?.type ?? ""} ${data?.error?.message ?? ""}`);
   if (data.stop_reason === "refusal") throw new Error("refusal");
   const answer = (data.content ?? []).filter((b) => b.type === "text").map((b) => b.text).join("");
   const polished = parseAnswer(answer);

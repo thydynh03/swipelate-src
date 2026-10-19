@@ -1,6 +1,10 @@
 name = "quick-translate-stats"
 main = "src/index.js"
 compatibility_date = "2026-09-01"
+# Anthropic refuses requests from unsupported regions ("forbidden: Request not
+# allowed"); users in Vietnam often land on the Hong Kong data center. Run the
+# Worker next to a US cloud region instead.
+placement = { region = "aws:us-east-1" }
 
 [[d1_databases]]
 binding = "DB"
