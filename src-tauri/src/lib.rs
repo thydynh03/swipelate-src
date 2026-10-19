@@ -397,6 +397,7 @@ pub fn run() {
             history::history_clear_matches,
             updater::update_check,
             updater::update_install,
+            updater::update_latest,
             updated_from,
             store::autostart_get,
             store::autostart_set,

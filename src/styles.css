@@ -1317,6 +1317,57 @@ html[data-window="capture"] body {
   white-space: pre-wrap;
 }
 
+/* The window that offers a new version when the app starts. */
+.update-prompt {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  height: 100%;
+  padding: 18px 20px 16px;
+}
+
+.update-prompt h1 {
+  margin: 0 0 4px;
+  font-size: 17px;
+}
+
+.update-prompt .notes {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--surface);
+  font: inherit;
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+
+.update-prompt .actions {
+  justify-content: flex-end;
+  margin-top: auto;
+}
+
+.update-prompt button {
+  padding: 6px 16px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  cursor: pointer;
+}
+
+.update-prompt button.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.update-prompt button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
 /* -------------------------------------------------------------- subtitles */
 
 .dropzone {
