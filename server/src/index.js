@@ -54,6 +54,7 @@ const ROUTES = {
   "GET /admin/redemptions": admin.adminOnly(admin.listRedemptions),
   "GET /admin/polish-logs": admin.adminOnly(admin.listPolishLogs),
   "GET /admin/contact": admin.adminOnly(admin.listContact),
+  "GET /admin/visitors": admin.adminOnly(admin.listVisitors),
   "POST /admin/contact": admin.adminOnly(admin.markContact),
   "GET /admin/features": admin.adminOnly(features.adminList),
   "POST /admin/features": admin.adminOnly(features.adminSave),
@@ -113,7 +114,23 @@ export default {
           clip(body.version),
           clip(body.os),
         ),
+        env.DB.prepare(
+          "INSERT OR IGNORE INTO visitors (day, kind, id, at, ip, country, city, isp, ua, version, os) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        ).bind(
+          day,
+          body.kind,
+          body.id,
+          Date.now(),
+          (request.headers.get("cf-connecting-ip") || "").slice(0, 64),
+          String(request.cf?.country ?? "").slice(0, 8),
+          String(request.cf?.city ?? "").slice(0, 64),
+          String(request.cf?.asOrganization ?? "").slice(0, 80),
+          (request.headers.get("user-agent") || "").slice(0, 300),
+          clip(body.version),
+          clip(body.os),
+        ),
       ]);
+      if (Math.random() < 0.02) await env.DB.prepare("DELETE FROM visitors WHERE at < ?").bind(Date.now() - 30 * 86400000).run();
       return json({ ok: true });
     }
 

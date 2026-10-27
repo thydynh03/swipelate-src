@@ -19,7 +19,7 @@
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap">
   </noscript>
   <link rel="stylesheet" href="assets/site.css?v=0.1.27">
-  <link rel="stylesheet" href="assets/stats.css?v=0.1.32.1">
+  <link rel="stylesheet" href="assets/stats.css?v=0.1.35">
   <script>
     (function(){
       const t = localStorage.getItem("swipelate-theme");
@@ -30,7 +30,7 @@
       }
     })();
   </script>
-  <script src="assets/theme-i18n.js?v=0.1.32" defer></script>
+  <script src="assets/theme-i18n.js?v=0.1.35" defer></script>
 </head>
 <body data-page="stats">
   <header class="top">
@@ -191,6 +191,25 @@
       </figure>
     </section>
 
+    <section class="block" aria-labelledby="h-visitors">
+      <div class="block-head">
+        <h2 id="h-visitors">Máy truy cập gần đây</h2>
+        <span class="source" id="visitors-note">Mỗi máy mỗi ngày một dòng, giữ 30 ngày</span>
+      </div>
+      <div class="logs-search" role="group" aria-label="Lọc máy">
+        <select id="visitors-filter">
+          <option value="">App và web</option>
+          <option value="app">Chỉ app</option>
+          <option value="web">Chỉ web</option>
+        </select>
+        <label class="check"><input id="visitors-others" type="checkbox"> Chỉ máy khác máy này</label>
+      </div>
+      <figure class="card">
+        <figcaption><span class="card-title" id="visitors-title">Dòng tô màu: IP khác máy bạn đang mở trang này</span></figcaption>
+        <div class="table-wrap" id="visitors-table"></div>
+      </figure>
+    </section>
+
     <section class="block" aria-labelledby="h-inbox">
       <div class="block-head">
         <h2 id="h-inbox">Hộp thư liên hệ</h2>
@@ -220,13 +239,13 @@
       <button class="ghost-btn" id="logs-more" type="button" hidden>Xem thêm</button>
     </section>
 
-    <p class="fine" data-i18n="stats-footnote">Lượt tải đếm số lần tải bộ cài Windows và macOS (không tính tệp mã kiểm tra). Người dùng đếm theo mã ngẫu nhiên của máy hoặc trình duyệt, mỗi ngày một lần; máy chủ không lưu IP. <a href="docs.html#thong-ke">Chi tiết</a>.</p>
+    <p class="fine" data-i18n="stats-footnote">Lượt tải đếm số lần tải bộ cài Windows và macOS (không tính tệp mã kiểm tra). Người dùng đếm theo mã ngẫu nhiên của máy hoặc trình duyệt, mỗi ngày một lần; trang quản trị xem được IP của từng máy trong 30 ngày. <a href="docs.html#thong-ke">Chi tiết</a>.</p>
   </main>
 
   <div class="tip" id="tip" role="status" hidden></div>
 
   <script src="assets/stats-config.js?v=0.1.32"></script>
   <script src="assets/stats.js?v=0.1.32" defer></script>
-  <script src="assets/admin.js?v=0.1.33" defer></script>
+  <script src="assets/admin.js?v=0.1.35" defer></script>
 </body>
 </html>

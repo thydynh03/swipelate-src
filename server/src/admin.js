@@ -172,6 +172,19 @@ export async function listPolishLogs(request, env) {
   return json({ logs: results, log_days: Number(env.LOG_DAYS) || 7 });
 }
 
+/** GET /admin/visitors?kind=app|web|&limit=: who pinged lately, with the admin's own IP to tell them apart. */
+export async function listVisitors(request, env) {
+  const params = new URL(request.url).searchParams;
+  const limit = Math.min(Math.max(Number(params.get("limit")) || 200, 1), 1000);
+  const kind = ["app", "web"].includes(params.get("kind")) ? params.get("kind") : "";
+  const { results } = await env.DB.prepare(
+    "SELECT day, kind, id, at, ip, country, city, isp, ua, version, os FROM visitors WHERE ?1 = '' OR kind = ?1 ORDER BY at DESC LIMIT ?2",
+  )
+    .bind(kind, limit)
+    .all();
+  return json({ visitors: results, me: request.headers.get("cf-connecting-ip") || "" });
+}
+
 /** GET /admin/contact?status=new|done|all&before=&limit=: messages from the contact form, newest first. */
 export async function listContact(request, env) {
   const params = new URL(request.url).searchParams;
