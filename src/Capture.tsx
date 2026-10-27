@@ -7,6 +7,7 @@ import { formatHotkey } from "./hotkey";
 const SPEAKER_LANGUAGES: [string, string][] = [
   ["en-US", "English (US)"],
   ["en-GB", "English (UK)"],
+  ["en-IN", "English (India)"],
   ["ja-JP", "日本語"],
   ["zh-CN", "中文 (简体)"],
   ["zh-TW", "中文 (繁體)"],
