@@ -692,6 +692,14 @@ pub fn hide_live_captions(_hide: bool) -> bool {
 
 pub fn close_live_captions() {}
 
+pub fn caption_languages() -> (String, Vec<String>) {
+    (String::new(), Vec::new())
+}
+
+pub fn set_caption_language(_language: &str) -> bool {
+    false
+}
+
 pub fn start_live_captions() -> anyhow::Result<bool> {
     anyhow::bail!("Dịch theo tiếng hiện chỉ chạy trên Windows 11")
 }

@@ -4,6 +4,20 @@ import { listen } from "@tauri-apps/api/event";
 import { AppLanguage, useT } from "./i18n";
 import { formatHotkey } from "./hotkey";
 
+const SPEAKER_LANGUAGES: [string, string][] = [
+  ["en-US", "English (US)"],
+  ["en-GB", "English (UK)"],
+  ["ja-JP", "日本語"],
+  ["zh-CN", "中文 (简体)"],
+  ["zh-TW", "中文 (繁體)"],
+  ["ko-KR", "한국어"],
+  ["fr-FR", "Français"],
+  ["de-DE", "Deutsch"],
+  ["es-ES", "Español"],
+  ["it-IT", "Italiano"],
+  ["pt-BR", "Português (Brasil)"],
+];
+
 type Box = { x0: number; y0: number; x1: number; y1: number };
 
 /** A translated paragraph, in physical pixels relative to the overlay. */
@@ -29,6 +43,11 @@ export default function Capture() {
   const [expected, setExpected] = useState(0);
   const [done, setDone] = useState(false);
   const [appLang, setAppLang] = useState<AppLanguage>("vi");
+  // Live Captions: the language the speaker uses, and which speech packs are already here.
+  const [speaker, setSpeaker] = useState("");
+  const [speechPacks, setSpeechPacks] = useState<string[]>([]);
+  const speakerNow = useRef("");
+  speakerNow.current = speaker;
   // Live mode: the shortcut that switches it off, while it is on.
   const [live, setLive] = useState<string | null>(null);
   // The part of the screen live mode follows, when it is not all of it.
@@ -59,7 +78,7 @@ export default function Capture() {
       if (!choosingNow.current) return;
       if (event.key === "1") invoke("live_begin", { region: null });
       if (event.key === "2") pickRegion();
-      if (event.key === "3") invoke("live_listen");
+      if (event.key === "3") invoke("live_listen", { language: speakerNow.current || null });
     };
     window.addEventListener("keydown", onKey);
     const updateLang = () => {
@@ -85,6 +104,12 @@ export default function Capture() {
         setBox(null);
         setForLive(false);
         setChoosing(true);
+        invoke<[string, string[]]>("caption_languages")
+          .then(([current, installed]) => {
+            setSpeechPacks(installed);
+            setSpeaker((chosen) => chosen || current || "en-US");
+          })
+          .catch(() => {});
       }),
       listen<{ hotkey: string; region: number[] | null }>("live-start", (event) => {
         isLive.current = true;
@@ -195,9 +220,20 @@ export default function Capture() {
           <button onClick={pickRegion}>
             <kbd>2</kbd> {t.capture_pick_region}
           </button>
-          <button onClick={() => invoke("live_listen")}>
+          <button onClick={() => invoke("live_listen", { language: speaker || null })}>
             <kbd>3</kbd> {t.capture_live_captions}
           </button>
+          <label className="capture-speaker">
+            {t.capture_speaker}
+            <select value={speaker} onChange={(e) => setSpeaker(e.target.value)}>
+              {SPEAKER_LANGUAGES.map(([code, name]) => (
+                <option key={code} value={code}>
+                  {name}
+                  {speechPacks.some((p) => p.toLowerCase() === code.toLowerCase()) ? "" : ` (${t.capture_speaker_download})`}
+                </option>
+              ))}
+            </select>
+          </label>
           <small>{t.capture_esc_cancel}</small>
         </div>
       </div>

@@ -552,11 +552,17 @@ impl Listening {
 /// The user chose to follow the sound: Windows' live captions turn speech
 /// into text, and the translation of the latest sentences is shown next to them.
 #[tauri::command]
-pub fn live_listen(app: AppHandle) {
+pub fn live_listen(app: AppHandle, language: Option<String>) {
     if !CHOOSING.swap(false, Ordering::SeqCst) {
         return;
     }
     let Some(window) = app.get_webview_window(LABEL) else { return };
+    // A missing speech pack: Live Captions shows its own download offer, which must stay visible.
+    let download = language.as_deref().filter(|l| !l.is_empty()).is_some_and(platform::set_caption_language);
+    DOWNLOADING.store(download, Ordering::SeqCst);
+    if download {
+        log(format!("live: speech pack for {language:?} missing, Live Captions offers the download"));
+    }
     let opened = match platform::start_live_captions() {
         Ok(opened) => opened,
         Err(error) => {
@@ -582,6 +588,15 @@ pub fn live_listen(app: AppHandle) {
     std::thread::spawn(move || listen(app, session, screen));
 }
 
+/// Set while Live Captions downloads a speech pack: its window is not moved away then.
+static DOWNLOADING: AtomicBool = AtomicBool::new(false);
+
+/// The language Live Captions listens for and the ones installed, for the chooser.
+#[tauri::command]
+pub fn caption_languages() -> (String, Vec<String>) {
+    platform::caption_languages()
+}
+
 /// How often the captions are read.
 const LISTEN_TICK: Duration = Duration::from_millis(150);
 /// A sentence without its ending is translated to its last word only after
@@ -594,7 +609,7 @@ const LISTEN_SILENCE: Duration = Duration::from_secs(6);
 
 fn listen(app: AppHandle, session: u64, screen: Rect) {
     // Only the translation is wanted: the captions listen from outside the screen.
-    let hide = app.state::<crate::AppState>().settings.read().listen_hide_captions;
+    let hide = app.state::<crate::AppState>().settings.read().listen_hide_captions && !DOWNLOADING.load(Ordering::SeqCst);
     let models = crate::engine::offline::models_dir(&app);
     let alive = || SESSION.load(Ordering::SeqCst) == session;
     let mut listening = Listening::new(Instant::now());

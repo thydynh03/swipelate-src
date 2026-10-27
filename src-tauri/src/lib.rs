@@ -383,6 +383,7 @@ pub fn run() {
             capture::capture_cancel,
             capture::live_begin,
             capture::live_listen,
+            capture::caption_languages,
             clipboard::clipboard_list,
             clipboard::clipboard_paste,
             clipboard::clipboard_pin,
