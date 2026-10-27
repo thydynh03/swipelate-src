@@ -143,3 +143,5 @@
 .log p { margin: 4px 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 .log .src { color: var(--text-muted); }
 .log .out { font-weight: 600; }
+.admin-table tbody tr.other-ip { background: color-mix(in srgb, #f59e0b 16%, transparent); }
+.admin-table tbody tr.other-ip td:first-child { box-shadow: inset 3px 0 0 #f59e0b; }

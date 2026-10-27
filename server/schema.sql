@@ -165,3 +165,21 @@ CREATE TABLE IF NOT EXISTS contact_messages (
   status TEXT NOT NULL DEFAULT 'new'     -- new | done
 );
 CREATE INDEX IF NOT EXISTS contact_messages_at ON contact_messages (at);
+
+-- Ai đang dùng (chỉ trang quản trị đọc): địa chỉ IP, vị trí ước đoán và trình duyệt của
+-- mỗi máy mỗi ngày. Tự xoá sau 30 ngày (index.js); công bố trong privacy.html.
+CREATE TABLE IF NOT EXISTS visitors (
+  day TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  id TEXT NOT NULL,
+  at INTEGER NOT NULL,
+  ip TEXT NOT NULL DEFAULT '',
+  country TEXT NOT NULL DEFAULT '',
+  city TEXT NOT NULL DEFAULT '',
+  isp TEXT NOT NULL DEFAULT '',
+  ua TEXT NOT NULL DEFAULT '',
+  version TEXT NOT NULL DEFAULT '',
+  os TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (day, kind, id)
+);
+CREATE INDEX IF NOT EXISTS visitors_at ON visitors (at);

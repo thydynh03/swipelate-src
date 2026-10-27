@@ -312,16 +312,54 @@
     );
   }
 
+  // Short device name from the browser's user agent, or the app's OS.
+  function device(v) {
+    if (v.kind === "app") return `App ${v.version || "?"} · ${{ windows: "Windows", macos: "macOS", linux: "Linux" }[v.os] || v.os || "?"}`;
+    const ua = v.ua || "";
+    const os = /Windows NT 10/.test(ua) ? "Windows 10/11" : /Windows/.test(ua) ? "Windows" : /iPhone/.test(ua) ? "iPhone"
+      : /iPad/.test(ua) ? "iPad" : /Android/.test(ua) ? "Android" : /Mac OS X/.test(ua) ? "macOS" : /CrOS/.test(ua) ? "ChromeOS" : /Linux/.test(ua) ? "Linux" : "?";
+    const browser = /Edg\//.test(ua) ? "Edge" : /OPR\//.test(ua) ? "Opera" : /CocCoc/.test(ua) ? "Cốc Cốc" : /Firefox\//.test(ua) ? "Firefox"
+      : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : ua.slice(0, 30) || "?";
+    return `Web · ${browser} · ${os}${/Mobi/.test(ua) ? " (điện thoại)" : ""}`;
+  }
+
+  async function loadVisitors() {
+    const kind = $("visitors-filter").value;
+    const { visitors, me } = await api(`/admin/visitors?kind=${kind}&limit=500`);
+    const others = $("visitors-others").checked;
+    const list = others ? visitors.filter((v) => v.ip !== me) : visitors;
+    const strangers = new Set(visitors.filter((v) => v.ip !== me).map((v) => v.id)).size;
+    $("visitors-note").textContent = `${fmt(visitors.length)} lượt · ${fmt(strangers)} máy khác máy này · IP của bạn: ${me || "?"}`;
+    const rows = list.map((v) =>
+      el(
+        "tr",
+        v.ip === me ? { title: "Cùng IP với máy bạn" } : { class: "other-ip", title: "IP khác máy bạn" },
+        el("td", {}, when(v.at)),
+        el("td", {}, device(v)),
+        el("td", {}, v.ip || "?"),
+        el("td", {}, [v.city, v.country].filter(Boolean).join(", ") || "?"),
+        el("td", {}, v.isp || ""),
+        el("td", { title: v.ua || "" }, v.id.slice(0, 8)),
+      ),
+    );
+    $("visitors-table").replaceChildren(
+      rows.length ? tableOf([["Lúc"], ["Thiết bị"], ["IP"], ["Vị trí"], ["Nhà mạng"], ["Mã máy"]], rows) : el("p", { class: "state" }, "Chưa có lượt nào."),
+    );
+  }
+
+  $("visitors-filter")?.addEventListener("change", () => loadVisitors().catch(() => {}));
+  $("visitors-others")?.addEventListener("change", () => loadVisitors().catch(() => {}));
+
   async function openDashboard() {
     $("gate").hidden = true;
     $("dash").hidden = false;
     window.statsLoad?.();
-    const results = await Promise.allSettled([loadOverview(), loadFeatures(), loadPromos(), loadInbox(), loadLogs()]);
+    const results = await Promise.allSettled([loadOverview(), loadFeatures(), loadPromos(), loadInbox(), loadLogs(), loadVisitors()]);
     const failed = results.find((r) => r.status === "rejected");
     if (failed && token) $("promo-state").textContent = failed.reason.message;
   }
 
-  $("refresh")?.addEventListener("click", () => token && Promise.allSettled([loadOverview(), loadFeatures(), loadPromos(), loadInbox(), loadLogs()]));
+  $("refresh")?.addEventListener("click", () => token && Promise.allSettled([loadOverview(), loadFeatures(), loadPromos(), loadInbox(), loadLogs(), loadVisitors()]));
 
   if (!API) {
     $("gate").hidden = false;
