@@ -707,6 +707,58 @@ pub fn close_live_captions() {
     }
 }
 
+const CAPTIONS_KEY: &str = r"HKCU\Software\Microsoft\LiveCaptions\UI";
+
+/// The language Live Captions listens for ("en-US"), and the speech packs this user has.
+pub fn caption_languages() -> (String, Vec<String>) {
+    use std::os::windows::process::CommandExt;
+    let current = std::process::Command::new("reg")
+        .args(["query", CAPTIONS_KEY, "/v", "CaptionLanguage"])
+        .creation_flags(0x0800_0000)
+        .output()
+        .ok()
+        .and_then(|out| String::from_utf8_lossy(&out.stdout).split_whitespace().last().map(str::to_string))
+        .filter(|lang| lang.contains('-'))
+        .unwrap_or_default();
+    let packages = std::env::var("LOCALAPPDATA").map(|dir| std::path::PathBuf::from(dir).join("Packages")).unwrap_or_default();
+    let installed = std::fs::read_dir(packages)
+        .map(|entries| {
+            entries
+                .flatten()
+                .filter_map(|entry| {
+                    let name = entry.file_name().to_string_lossy().into_owned();
+                    name.strip_prefix("MicrosoftWindows.Speech.")?.split('.').next().map(str::to_string)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    (current, installed)
+}
+
+/// Makes Live Captions listen for `language`, closing it first when it runs with another one
+/// (it reads the setting only when it starts). Returns whether the speech pack still has to be
+/// downloaded: Live Captions then offers the download itself.
+pub fn set_caption_language(language: &str) -> bool {
+    use std::os::windows::process::CommandExt;
+    let (current, installed) = caption_languages();
+    if !current.eq_ignore_ascii_case(language) {
+        if captions_window().is_some() {
+            close_live_captions();
+            for _ in 0..30 {
+                if captions_window().is_none() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+        }
+        let _ = std::process::Command::new("reg")
+            .args(["add", CAPTIONS_KEY, "/v", "CaptionLanguage", "/t", "REG_SZ", "/d", language, "/f"])
+            .creation_flags(0x0800_0000)
+            .status();
+    }
+    !installed.iter().any(|lang| lang.eq_ignore_ascii_case(language))
+}
+
 /// Opens Windows' live captions unless they are already on screen. Returns
 /// whether they had to be opened.
 pub fn start_live_captions() -> anyhow::Result<bool> {

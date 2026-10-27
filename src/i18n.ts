@@ -338,6 +338,8 @@ export const DICTIONARY = {
     capture_fullscreen: "Toàn màn hình",
     capture_pick_region: "Chọn một vùng",
     capture_live_captions: "Nghe tiếng (Live Captions)",
+    capture_speaker: "Người nói dùng",
+    capture_speaker_download: "sẽ tải",
     capture_esc_cancel: "Esc để huỷ",
   },
 
@@ -677,6 +679,8 @@ export const DICTIONARY = {
     capture_fullscreen: "Full screen",
     capture_pick_region: "Select a region",
     capture_live_captions: "Live Captions",
+    capture_speaker: "Speaker's language",
+    capture_speaker_download: "will download",
     capture_esc_cancel: "Esc to cancel",
   },
 } as const;
