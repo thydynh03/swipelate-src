@@ -198,6 +198,19 @@ fn register_hotkeys(app: &AppHandle) -> Vec<String> {
             failed.push(clipboard_hotkey);
         }
     }
+    let quit_hotkey = app.state::<AppState>().settings.read().quit_hotkey.clone();
+    if !quit_hotkey.trim().is_empty() {
+        let result = shortcuts.on_shortcut(quit_hotkey.as_str(), |app, _shortcut, event| {
+            if event.state() == ShortcutState::Pressed {
+                capture::leave_captions();
+                app.exit(0);
+            }
+        });
+        if let Err(error) = result {
+            log(format!("hotkey {quit_hotkey}: {error}"));
+            failed.push(quit_hotkey);
+        }
+    }
     failed
 }
 

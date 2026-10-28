@@ -83,6 +83,8 @@ pub struct Settings {
     pub app_language: String,
     /// Global shortcut that polishes the selection without translating it.
     pub polish_hotkey: String,
+    /// Global shortcut that quits the app.
+    pub quit_hotkey: String,
     /// Polish tone used until the user picks one: "fix", "professional", "polite", "concise", "friendly".
     pub polish_tone: String,
     /// Polish engine: "auto" (the order in `engine::writing`), "claude", "openai", "pro" or "languagetool".
@@ -157,6 +159,8 @@ impl Default for Settings {
             theme: "system".into(),
             app_language: "vi".into(),
             polish_hotkey: if cfg!(target_os = "macos") { "Option+T".into() } else { "Alt+T".into() },
+            // Three modifiers: hard to press by accident, and free in common apps.
+            quit_hotkey: if cfg!(target_os = "macos") { "Ctrl+Option+Shift+Q".into() } else { "Ctrl+Alt+Shift+Q".into() },
             polish_tone: "fix".into(),
             polish_engine: "auto".into(),
             writing_model: "claude-haiku-5-5".into(),
@@ -197,6 +201,7 @@ pub fn load(app: &AppHandle) -> Settings {
         settings.live_hotkey = migrate(&settings.live_hotkey);
         settings.clipboard_hotkey = migrate(&settings.clipboard_hotkey);
         settings.polish_hotkey = migrate(&settings.polish_hotkey);
+        settings.quit_hotkey = migrate(&settings.quit_hotkey);
         settings
     };
 
