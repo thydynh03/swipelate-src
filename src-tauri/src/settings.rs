@@ -159,8 +159,8 @@ impl Default for Settings {
             theme: "system".into(),
             app_language: "vi".into(),
             polish_hotkey: if cfg!(target_os = "macos") { "Option+T".into() } else { "Alt+T".into() },
-            // Three modifiers: hard to press by accident, and free in common apps.
-            quit_hotkey: if cfg!(target_os = "macos") { "Ctrl+Option+Shift+Q".into() } else { "Ctrl+Alt+Shift+Q".into() },
+            // X for "exit", next to the other Alt shortcuts.
+            quit_hotkey: if cfg!(target_os = "macos") { "Option+X".into() } else { "Alt+X".into() },
             polish_tone: "fix".into(),
             polish_engine: "auto".into(),
             writing_model: "claude-haiku-5-5".into(),
@@ -202,6 +202,10 @@ pub fn load(app: &AppHandle) -> Settings {
         settings.clipboard_hotkey = migrate(&settings.clipboard_hotkey);
         settings.polish_hotkey = migrate(&settings.polish_hotkey);
         settings.quit_hotkey = migrate(&settings.quit_hotkey);
+        // 0.1.39 shipped a three-modifier default; move it to the shorter one.
+        if matches!(settings.quit_hotkey.as_str(), "Ctrl+Alt+Shift+Q" | "Ctrl+Option+Shift+Q") {
+            settings.quit_hotkey = Settings::default().quit_hotkey;
+        }
         settings
     };
 
