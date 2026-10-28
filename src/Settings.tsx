@@ -509,6 +509,21 @@ export default function Settings() {
                     />
                   </label>
                   <label className="row">
+                    <span>{t.quit_hotkey}</span>
+                    <input
+                      className="hotkey"
+                      title={t.hotkey_hint}
+                      readOnly
+                      value={formatHotkey(config.quit_hotkey)}
+                      onKeyDown={(e) => {
+                        e.preventDefault();
+                        if (e.key === "Backspace" || e.key === "Delete") return update({ quit_hotkey: "" });
+                        const shortcut = shortcutFrom(e);
+                        if (shortcut) update({ quit_hotkey: shortcut });
+                      }}
+                    />
+                  </label>
+                  <label className="row">
                     <span>{t.clipboard_hotkey}</span>
                     <input
                       className="hotkey"

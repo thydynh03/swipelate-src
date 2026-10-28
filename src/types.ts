@@ -82,6 +82,7 @@ export type Settings = {
   openai_model: string;
   profiles: Profile[];
   polish_hotkey: string;
+  quit_hotkey: string;
   polish_tone: PolishTone;
   polish_engine: "auto" | "claude" | "openai" | "pro" | "languagetool";
   writing_model: string;
