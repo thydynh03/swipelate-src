@@ -5,6 +5,7 @@ CREATE TABLE IF NOT EXISTS hits (
   id TEXT NOT NULL,        -- mã ngẫu nhiên, không gắn với người dùng
   version TEXT NOT NULL DEFAULT '',
   os TEXT NOT NULL DEFAULT '',
+  name TEXT NOT NULL DEFAULT '',
   PRIMARY KEY (day, kind, id)
 );
 CREATE INDEX IF NOT EXISTS hits_kind_id ON hits (kind, id);

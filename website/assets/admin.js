@@ -323,27 +323,63 @@
     return `Web · ${browser} · ${os}${/Mobi/.test(ua) ? " (điện thoại)" : ""}`;
   }
 
+  // Machines the owner marked as theirs, by id: an id stays the same when the network changes.
+  const MINE = "swipelate-my-machines";
+  const myMachines = () => {
+    try {
+      return new Set(JSON.parse(localStorage.getItem(MINE) || "[]"));
+    } catch {
+      return new Set();
+    }
+  };
+  function toggleMine(id) {
+    const mine = myMachines();
+    mine.has(id) ? mine.delete(id) : mine.add(id);
+    try {
+      localStorage.setItem(MINE, JSON.stringify([...mine]));
+    } catch {}
+    loadVisitors().catch(() => {});
+  }
+
+  // The app sends the computer's name; a browser has none, so a phone's model comes from its user agent.
+  function deviceName(v) {
+    if (v.name) return v.name;
+    const model = /Android [\d.]+; (?:[a-z]{2}-[a-z]{2}; )?([^;)]+?)(?: Build|\))/i.exec(v.ua || "");
+    return model && model[1] !== "K" ? model[1] : "";
+  }
+
   async function loadVisitors() {
     const kind = $("visitors-filter").value;
     const { visitors, me } = await api(`/admin/visitors?kind=${kind}&limit=500`);
+    const mine = myMachines();
+    // Until a machine is marked, the one on this page's IP counts as the owner's.
+    const isMine = (v) => mine.has(v.id) || (!mine.size && v.ip === me);
     const others = $("visitors-others").checked;
-    const list = others ? visitors.filter((v) => v.ip !== me) : visitors;
-    const strangers = new Set(visitors.filter((v) => v.ip !== me).map((v) => v.id)).size;
-    $("visitors-note").textContent = `${fmt(visitors.length)} lượt · ${fmt(strangers)} máy khác máy này · IP của bạn: ${me || "?"}`;
+    const list = others ? visitors.filter((v) => !isMine(v)) : visitors;
+    const strangers = new Set(visitors.filter((v) => !isMine(v)).map((v) => v.id)).size;
+    $("visitors-note").textContent = `${fmt(visitors.length)} lượt · ${fmt(strangers)} máy lạ · ${fmt(mine.size)} máy của bạn · IP hiện tại: ${me || "?"}`;
     const rows = list.map((v) =>
       el(
         "tr",
-        v.ip === me ? { title: "Cùng IP với máy bạn" } : { class: "other-ip", title: "IP khác máy bạn" },
+        isMine(v) ? { title: "Máy của bạn" } : { class: "other-ip", title: "Máy lạ" },
         el("td", {}, when(v.at)),
+        el("td", {}, deviceName(v) || "?"),
         el("td", {}, device(v)),
         el("td", {}, v.ip || "?"),
         el("td", {}, [v.city, v.country].filter(Boolean).join(", ") || "?"),
         el("td", {}, v.isp || ""),
         el("td", { title: v.ua || "" }, v.id.slice(0, 8)),
+        el(
+          "td",
+          {},
+          el("button", { class: "btn-mini", type: "button", onclick: () => toggleMine(v.id) }, mine.has(v.id) ? "Bỏ đánh dấu" : "Máy tôi"),
+        ),
       ),
     );
     $("visitors-table").replaceChildren(
-      rows.length ? tableOf([["Lúc"], ["Thiết bị"], ["IP"], ["Vị trí"], ["Nhà mạng"], ["Mã máy"]], rows) : el("p", { class: "state" }, "Chưa có lượt nào."),
+      rows.length
+        ? tableOf([["Lúc"], ["Tên máy"], ["Thiết bị"], ["IP"], ["Vị trí"], ["Nhà mạng"], ["Mã máy"], [""]], rows)
+        : el("p", { class: "state" }, "Chưa có lượt nào."),
     );
   }
 

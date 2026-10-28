@@ -178,7 +178,7 @@ export async function listVisitors(request, env) {
   const limit = Math.min(Math.max(Number(params.get("limit")) || 200, 1), 1000);
   const kind = ["app", "web"].includes(params.get("kind")) ? params.get("kind") : "";
   const { results } = await env.DB.prepare(
-    "SELECT day, kind, id, at, ip, country, city, isp, ua, version, os FROM visitors WHERE ?1 = '' OR kind = ?1 ORDER BY at DESC LIMIT ?2",
+    "SELECT day, kind, id, at, ip, country, city, isp, ua, version, os, name FROM visitors WHERE ?1 = '' OR kind = ?1 ORDER BY at DESC LIMIT ?2",
   )
     .bind(kind, limit)
     .all();

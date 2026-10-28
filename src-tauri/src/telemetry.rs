@@ -51,7 +51,17 @@ fn body(id: &str) -> serde_json::Value {
         "id": id,
         "version": env!("CARGO_PKG_VERSION"),
         "os": std::env::consts::OS,
+        "name": device_name(),
     })
+}
+
+/// The computer's name ("DESKTOP-1A2B3C"), so the owner can tell their own machines apart.
+fn device_name() -> String {
+    let name = std::env::var("COMPUTERNAME").ok().filter(|n| !n.is_empty()).or_else(|| {
+        let out = std::process::Command::new("scutil").args(["--get", "ComputerName"]).output().ok()?;
+        Some(String::from_utf8_lossy(&out.stdout).trim().to_string())
+    });
+    name.unwrap_or_default().chars().take(64).collect()
 }
 
 /// Pings 10 minutes after start, so a first run can turn it off before anything is sent,
