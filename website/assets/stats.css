@@ -145,3 +145,15 @@
 .log .out { font-weight: 600; }
 .admin-table tbody tr.other-ip { background: color-mix(in srgb, #f59e0b 16%, transparent); }
 .admin-table tbody tr.other-ip td:first-child { box-shadow: inset 3px 0 0 #f59e0b; }
+
+.admin-table .btn-mini {
+  font: inherit;
+  font-size: 12px;
+  padding: 3px 8px;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}

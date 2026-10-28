@@ -115,7 +115,7 @@ export default {
           clip(body.os),
         ),
         env.DB.prepare(
-          "INSERT OR IGNORE INTO visitors (day, kind, id, at, ip, country, city, isp, ua, version, os) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          "INSERT OR IGNORE INTO visitors (day, kind, id, at, ip, country, city, isp, ua, version, os, name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         ).bind(
           day,
           body.kind,
@@ -128,6 +128,7 @@ export default {
           (request.headers.get("user-agent") || "").slice(0, 300),
           clip(body.version),
           clip(body.os),
+          String(body.name ?? "").replace(/[\u0000-\u001f]/g, "").slice(0, 64),
         ),
       ]);
       if (Math.random() < 0.02) await env.DB.prepare("DELETE FROM visitors WHERE at < ?").bind(Date.now() - 30 * 86400000).run();
