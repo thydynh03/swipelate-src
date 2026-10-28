@@ -438,7 +438,7 @@ pub fn caption_units(text: &str) -> (Vec<String>, Option<String>) {
 
 /// The words at the end of a sentence still being spoken that are kept back:
 /// they are the ones whose meaning the next word changes ("the green" → "the green door").
-const LISTEN_HOLD: usize = 3;
+const LISTEN_HOLD: usize = 2;
 /// Words a part of a sentence cannot end on: what they belong to has not been said yet.
 const HANGING: [&str; 40] = [
     "a", "an", "the", "this", "that", "these", "those", "my", "your", "his", "her", "its", "our", "their", "of", "to", "in", "on", "at",
@@ -454,11 +454,15 @@ const UNFINISHED: [&str; 24] = [
 /// A piece of speech shown at once, in words: about a line and a half, as a film subtitle holds.
 const PIECE_MOST: usize = 12;
 /// A piece this long is shown as soon as it ends where the speaker would breathe.
-const PIECE_ENOUGH: usize = 6;
+const PIECE_ENOUGH: usize = 5;
 /// Fewer words make no piece of their own while the sentence goes on.
-const PIECE_LEAST: usize = 4;
+const PIECE_LEAST: usize = 3;
 /// A piece stays on screen at least this long, to be read.
-const PIECE_READ: Duration = Duration::from_millis(1500);
+const PIECE_READ: Duration = Duration::from_millis(1000);
+/// The rest of a sentence joins the piece on screen sooner: what was read stays in place.
+const PIECE_GROW: Duration = Duration::from_millis(500);
+/// How many of the last words shown are looked for in the captions.
+const PIECE_TAIL: usize = 8;
 /// Words a new part of a sentence begins with: a piece may end before them.
 const JOINS: [&str; 20] = [
     "and", "but", "so", "because", "which", "who", "that", "when", "where", "while", "if", "then", "or", "as", "although", "though",
@@ -484,6 +488,11 @@ fn plain(word: &str) -> String {
     word.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase()
 }
 
+/// Whether a piece ends its sentence, so what comes next does not belong with it.
+fn ends_sentence(text: &str) -> bool {
+    text.ends_with(['.', '?', '!', '。', '？', '！'])
+}
+
 /// How many of the words still to be shown make the next piece, given how long
 /// they have stayed unchanged; `None` while the speaker is still in the middle of it.
 ///
@@ -493,16 +502,17 @@ fn plain(word: &str) -> String {
 /// ("the green" → "the green door") and the captions often still correct them.
 ///
 /// The captions' punctuation does not tell whether the sentence is over: they
-/// often put the full stop only once the next sentence has begun, and put one
-/// of their own after a word the speaker has not finished ("That is not an.").
+/// often put the full stop only once the next sentence has begun, put one of
+/// their own after a word the speaker has not finished ("That is not an."), and
+/// one in the middle of a sentence they take back a moment later ("So what? I").
 /// Settling does, unless the sentence stops on a word like "the".
 pub fn piece(pending: &[&str], quiet: Duration) -> Option<usize> {
     let size = |words: &[&str]| words.iter().map(|word| weight(word)).sum::<usize>();
     let phrases = pending.iter().any(|word| word.chars().any(unspaced));
     let hold = if phrases { 1 } else { LISTEN_HOLD };
-    let ends = |word: &&str| word.ends_with(['.', '?', '!', '。', '？', '！']) && !UNFINISHED.contains(&plain(word).as_str());
-    // A sentence the captions ended before the next one began is over.
-    let end = pending.iter().position(ends).filter(|end| end + 1 < pending.len());
+    let ends = |word: &&str| ends_sentence(word) && !UNFINISHED.contains(&plain(word).as_str());
+    // A sentence the captions ended before the next one began is over, once more of the next one is heard.
+    let end = pending.iter().position(ends).filter(|end| end + 2 < pending.len() || (end + 1 < pending.len() && quiet >= LISTEN_SETTLE));
     let (words, settled) = match end {
         Some(end) => (&pending[..=end], true),
         None => {
@@ -542,79 +552,119 @@ pub fn piece(pending: &[&str], quiet: Duration) -> Option<usize> {
     }
 }
 
+/// Where in `words` the words of `tail` end, allowing the captions to have
+/// corrected a few of them since ("memory as something" → "memory is something"):
+/// the end of the stretch of `words` closest to `tail`, the latest of equals.
+fn align(tail: &[String], words: &[String]) -> Option<usize> {
+    if tail.is_empty() {
+        return None;
+    }
+    // distance[j]: the fewest changes that make the words so far of `tail` a stretch of `words` ending at j.
+    let mut distance = vec![0; words.len() + 1];
+    for (i, said) in tail.iter().enumerate() {
+        let mut next = vec![i + 1; words.len() + 1];
+        for j in 1..=words.len() {
+            next[j] = (distance[j - 1] + usize::from(*said != words[j - 1])).min(distance[j] + 1).min(next[j - 1] + 1);
+        }
+        distance = next;
+    }
+    let best = *distance.iter().min()?;
+    (best * 3 <= tail.len()).then(|| distance.iter().rposition(|d| *d == best)).flatten()
+}
+
 /// What has been made of the captions so far: the speech is shown a piece at a
 /// time, each replacing the one before once it is said, as film subtitles change.
+/// The rest of a sentence joins the piece on screen while it fits, translated
+/// together so the translation keeps the sentence's sense.
 struct Listening {
     cache: HashMap<String, String>,
     /// The last words shown, as `plain` makes them: where the new speech begins in the captions.
-    anchor: Vec<String>,
+    tail: Vec<String>,
     /// The words still to be shown as last heard, and since when they have not changed.
     waiting: String,
     since: Instant,
-    /// The translation on screen, and since when.
+    /// What is on screen, its translation, and since when.
+    source: String,
     text: String,
     shown: Instant,
 }
 
 impl Listening {
     fn new(now: Instant) -> Self {
-        Self { cache: HashMap::new(), anchor: Vec::new(), waiting: String::new(), since: now, text: String::new(), shown: now }
-    }
-
-    /// Where in `words` the speech not shown yet begins, if what was shown last is still there.
-    fn after_shown(&self, words: &[&str]) -> Option<usize> {
-        if self.anchor.is_empty() {
-            return None;
+        Self {
+            cache: HashMap::new(),
+            tail: Vec::new(),
+            waiting: String::new(),
+            since: now,
+            source: String::new(),
+            text: String::new(),
+            shown: now,
         }
-        let plain: Vec<String> = words.iter().map(|word| plain(word)).collect();
-        (self.anchor.len().min(2)..=self.anchor.len()).rev().find_map(|n| {
-            let anchor = &self.anchor[self.anchor.len() - n..];
-            (0..=plain.len().checked_sub(n)?).rev().find(|&i| plain[i..i + n] == *anchor).map(|i| i + n)
-        })
     }
 
     /// Takes in what the captions show at `now`, translating with `translate`
     /// what needs it, and returns the translation to put on screen.
     fn hear(&mut self, caption: &str, now: Instant, mut translate: impl FnMut(&str) -> String) -> String {
         let words: Vec<&str> = caption.split_whitespace().collect();
+        let plain_words: Vec<String> = words.iter().map(|word| plain(word)).collect();
         // Nothing shown yet, or the captions changed what was: the latest sentences.
         let latest = || {
             let (finished, open) = caption_units(caption);
             let said = finished.last().into_iter().chain(open.as_ref()).map(|sentence| sentence.split_whitespace().count()).sum::<usize>();
             words.len() - said
         };
-        let mut start = self.after_shown(&words).unwrap_or_else(latest);
+        let found = align(&self.tail, &plain_words);
+        let mut start = found.unwrap_or_else(latest);
         if words.len() - start > 3 * PIECE_MOST {
             // Far behind: what is being said now matters more.
             start = start.max(latest());
         }
-        let pending = &words[start..];
+        let mut pending = &words[start..];
+        if found.is_none() {
+            // The captions changed what was shown: not its words again.
+            while pending.first().is_some_and(|word| self.tail.contains(&plain(word))) {
+                pending = &pending[1..];
+                start += 1;
+            }
+        }
         let heard = pending.iter().map(|word| plain(word)).collect::<Vec<_>>().join(" ");
         if heard != self.waiting {
             self.waiting = heard;
             self.since = now;
         }
-        if !self.text.is_empty() && now - self.shown < PIECE_READ {
+        let Some(count) = piece(pending, now - self.since) else { return self.text.clone() };
+        let said = pending[..count].join(" ");
+        // The rest of the sentence on screen joins it while both fit, read where they were.
+        // A few words more may go over: a sentence's last words are not left alone.
+        let shown = self.source.split_whitespace().count();
+        let grows = found.is_some()
+            && shown > 0
+            // Unless the captions took back the end they had put after a few words ("So what? I want").
+            && (!ends_sentence(&self.source) || shown <= 3)
+            && !words[..start].last().is_some_and(|word| ends_sentence(word))
+            && shown + count <= PIECE_MOST + if count <= 3 && !JOINS.contains(&plain(pending[0]).as_str()) { 3 } else { 0 };
+        let wait = if grows { PIECE_GROW } else { PIECE_READ };
+        if !self.text.is_empty() && now - self.shown < wait {
             return self.text.clone();
         }
-        if let Some(count) = piece(pending, now - self.since) {
-            let said = pending[..count].join(" ");
-            // The full stop the captions add or take back changes nothing.
-            let key = said.strip_suffix('.').unwrap_or(&said).to_string();
-            if !self.cache.contains_key(&key) {
-                if self.cache.len() > LIVE_CACHE {
-                    self.cache.clear();
-                }
-                let translated = translate(&said);
-                self.cache.insert(key.clone(), translated);
+        // As the captions read now: they may have corrected what was shown.
+        let said = if grows { words[start.saturating_sub(shown)..start + count].join(" ") } else { said };
+        // The full stop the captions add or take back changes nothing.
+        let key = said.strip_suffix('.').unwrap_or(&said).to_string();
+        if !self.cache.contains_key(&key) {
+            if self.cache.len() > LIVE_CACHE {
+                self.cache.clear();
             }
-            self.text = self.cache[&key].clone();
-            self.shown = now;
-            let done = start + count;
-            self.anchor = words[done.saturating_sub(4)..done].iter().map(|word| plain(word)).collect();
-            // What is left was heard as it is since `since`.
-            self.waiting = pending[count..].iter().map(|word| plain(word)).collect::<Vec<_>>().join(" ");
+            let translated = translate(&said);
+            self.cache.insert(key.clone(), translated);
         }
+        self.text = self.cache[&key].clone();
+        self.source = said;
+        self.shown = now;
+        let done = start + count;
+        self.tail = plain_words[done.saturating_sub(PIECE_TAIL)..done].to_vec();
+        // What is left was heard as it is since `since`.
+        self.waiting = pending[count..].iter().map(|word| plain(word)).collect::<Vec<_>>().join(" ");
         self.text.clone()
     }
 }
@@ -668,12 +718,12 @@ pub fn caption_languages() -> (String, Vec<String>) {
 }
 
 /// How often the captions are read.
-const LISTEN_TICK: Duration = Duration::from_millis(150);
+const LISTEN_TICK: Duration = Duration::from_millis(100);
 /// A sentence without its ending is translated to its last word only after
 /// this much silence, when nothing more is coming.
 const LISTEN_PAUSE: Duration = Duration::from_millis(2500);
 /// The last sentence the captions show must stay unchanged this long before it counts as said.
-const LISTEN_SETTLE: Duration = Duration::from_millis(800);
+const LISTEN_SETTLE: Duration = Duration::from_millis(600);
 /// Captions that have not changed for this long are taken off the screen.
 const LISTEN_SILENCE: Duration = Duration::from_secs(6);
 
@@ -1218,6 +1268,35 @@ mod tests {
             assert!(pair[1].0 - pair[0].0 >= PIECE_READ.as_millis() as u64, "{shown:?}");
         }
         assert!(shown.last().unwrap().0 <= last + PIECE_READ.as_millis() as u64 + 2 * LISTEN_TICK.as_millis() as u64, "{shown:?}");
+    }
+
+    #[test]
+    fn words_the_captions_correct_after_they_were_shown_are_not_shown_again() {
+        // Heard while a talk was spoken: "as" became "is", "behaves" became "behave".
+        const LINES: [(u64, &str); 3] = [
+            (0, "But memory as something that changes how the model behaves"),
+            (2000, "But memory is something that changes how the model behave over time"),
+            (2300, "But memory is something that changes how the model behave over time when you sleep."),
+        ];
+        let shown = replay(&LINES, 6000);
+        let texts: Vec<&str> = shown.iter().map(|(_, text)| text.as_str()).collect();
+        assert_eq!(texts, ["<But memory as something that changes how the model behaves>", "<over time when you sleep.>"]);
+        assert_eq!(align(&words("memory as something").iter().map(|word| plain(word)).collect::<Vec<_>>(), &[]), None);
+    }
+
+    #[test]
+    fn the_rest_of_a_sentence_joins_the_piece_on_screen() {
+        const LINES: [(u64, &str); 4] = [
+            (0, "So what? I want to talk about"),
+            (900, "So what I want to talk about is memory and not memory"),
+            (1400, "So what I want to talk about is memory and not memory the way we usually think about it"),
+            (1500, "So what I want to talk about is memory and not memory the way we usually think about it."),
+        ];
+        let shown = replay(&LINES, 5000);
+        let texts: Vec<&str> = shown.iter().map(|(_, text)| text.as_str()).collect();
+        // Translated whole as the captions now read it, not "So what?" on its own any longer.
+        assert!(texts.contains(&"<So what I want to talk about is memory>"), "{texts:?}");
+        assert_eq!(texts.last(), Some(&"<and not memory the way we usually think about it.>"), "{texts:?}");
     }
 
     /// Plays `events` (ms, caption text) back through `Listening`, read every
