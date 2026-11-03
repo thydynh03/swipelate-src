@@ -169,6 +169,12 @@ CREATE INDEX IF NOT EXISTS contact_messages_at ON contact_messages (at);
 
 -- Ai đang dùng (chỉ trang quản trị đọc): địa chỉ IP, vị trí ước đoán và trình duyệt của
 -- mỗi máy mỗi ngày. Tự xoá sau 30 ngày (index.js); công bố trong privacy.html.
+-- Máy gỡ app (bộ cài Windows báo khi gỡ), lần gỡ gần nhất của mỗi mã máy.
+CREATE TABLE IF NOT EXISTS uninstalls (
+  id TEXT PRIMARY KEY,
+  at INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS visitors (
   day TEXT NOT NULL,
   kind TEXT NOT NULL,

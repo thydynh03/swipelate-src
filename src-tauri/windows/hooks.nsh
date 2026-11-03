@@ -42,3 +42,12 @@
     ${EndIf}
   ${EndIf}
 !macroend
+
+; Uninstall: one anonymous ping with the install id, so the stats can show how many
+; machines removed the app and how many came back. Skipped when "Send anonymous usage
+; statistics" is off. A reinstall over an old version may run this too; the server
+; then sees the same id ping again and counts it as a machine that came back.
+!macro NSIS_HOOK_PREUNINSTALL
+  nsExec::Exec `powershell -NoProfile -NonInteractive -WindowStyle Hidden -Command "$$d = Join-Path $$env:APPDATA 'com.quicktranslate.app'; $$f = Join-Path $$d 'install-id'; $$s = Join-Path $$d 'settings.json'; if ((Test-Path $$f) -and -not ((Test-Path $$s) -and ((Get-Content $$s -Raw) -match '\"usage_stats\"\s*:\s*false'))) { try { Invoke-RestMethod -Method Post -Uri 'https://quick-translate-stats.request-desk.workers.dev/ping' -ContentType 'application/json' -TimeoutSec 5 -Body (@{ kind = 'uninstall'; id = (Get-Content $$f -Raw).Trim() } | ConvertTo-Json) | Out-Null } catch {} }"`
+  Pop $R0
+!macroend

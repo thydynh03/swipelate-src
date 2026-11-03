@@ -1,6 +1,6 @@
 [package]
 name = "quick-translate"
-version = "0.1.40"
+version = "0.1.41"
 description = "Select-to-translate desktop app"
 authors = ["thydynh03"]
 edition = "2024"
