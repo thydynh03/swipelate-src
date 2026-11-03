@@ -154,6 +154,14 @@ export async function listRedemptions(request, env) {
   return json({ redemptions: (await query.all()).results });
 }
 
+/** GET /admin/users: every account that signed in with an email, newest first. */
+export async function listUsers(request, env) {
+  const { results } = await env.DB.prepare(
+    "SELECT email, plan, pro_until, trial_left, created_at FROM users ORDER BY created_at DESC LIMIT 1000",
+  ).all();
+  return json({ users: results });
+}
+
 /** GET /admin/polish-logs?q=&before=&limit=: what was sent to the AI and what it wrote. */
 export async function listPolishLogs(request, env) {
   const params = new URL(request.url).searchParams;

@@ -55,6 +55,7 @@ const ROUTES = {
   "GET /admin/polish-logs": admin.adminOnly(admin.listPolishLogs),
   "GET /admin/contact": admin.adminOnly(admin.listContact),
   "GET /admin/visitors": admin.adminOnly(admin.listVisitors),
+  "GET /admin/users": admin.adminOnly(admin.listUsers),
   "POST /admin/contact": admin.adminOnly(admin.markContact),
   "GET /admin/features": admin.adminOnly(features.adminList),
   "POST /admin/features": admin.adminOnly(features.adminSave),

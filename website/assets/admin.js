@@ -348,6 +348,27 @@
     return model && model[1] !== "K" ? model[1] : "";
   }
 
+  async function loadUsers() {
+    const { users } = await api("/admin/users");
+    const now = Date.now();
+    $("users-title").textContent = `Tài khoản đã đăng ký (${fmt(users.length)})`;
+    const rows = users.map((u) =>
+      el(
+        "tr",
+        {},
+        el("td", {}, u.email),
+        el("td", {}, when(u.created_at)),
+        el("td", {}, u.pro_until > now ? `Pro đến ${when(u.pro_until)}` : u.pro_until ? "Hết hạn Pro" : "Miễn phí"),
+        el("td", { class: "num" }, fmt(u.trial_left)),
+      ),
+    );
+    $("users-table").replaceChildren(
+      rows.length
+        ? tableOf([["Email"], ["Đăng ký lúc"], ["Gói"], ["Lượt dùng thử còn", true]], rows)
+        : el("p", { class: "state" }, "Chưa có tài khoản nào."),
+    );
+  }
+
   async function loadVisitors() {
     const kind = $("visitors-filter").value;
     const { visitors, me } = await api(`/admin/visitors?kind=${kind}&limit=500`);
@@ -390,7 +411,7 @@
     $("gate").hidden = true;
     $("dash").hidden = false;
     window.statsLoad?.();
-    const results = await Promise.allSettled([loadOverview(), loadFeatures(), loadPromos(), loadInbox(), loadLogs(), loadVisitors()]);
+    const results = await Promise.allSettled([loadOverview(), loadFeatures(), loadPromos(), loadInbox(), loadLogs(), loadVisitors(), loadUsers()]);
     const failed = results.find((r) => r.status === "rejected");
     if (failed && token) $("promo-state").textContent = failed.reason.message;
   }
