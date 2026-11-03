@@ -73,26 +73,36 @@ pub fn engines(settings: &Settings, tone: &str) -> Vec<&'static str> {
 fn instruction(tone: &str, ui: &str) -> String {
     match tone {
         "professional" => concat!(
-            "Tone: professional. Rewrite it as business writing for an email to a manager, client or partner: formal ",
-            "greeting (\"Hello team,\" / \"Dear all,\"), no slang or contractions, complete sentences, purposeful wording ",
-            "(\"I would like to discuss…\"). Not stiff, no filler. The result must read clearly more formal than a chat message."
+            "Tone: professional. Make it read like careful business writing to a manager, client or partner: no ",
+            "slang or contractions, complete sentences, precise and purposeful wording. Not stiff, no filler. The ",
+            "result must read clearly more formal than a chat message. Fit the result to what the writer wrote: a ",
+            "one-line chat reply stays a short line, a question stays a question, a full email stays an email. ",
+            "Add a greeting or sign-off only if the original has one; never open with a stock phrase. Word it in ",
+            "your own way for this text instead of a fixed template."
         )
         .into(),
         "polite" => concat!(
-            "Tone: polite. Rewrite it to be courteous and tactful: add a courteous opener or softener ",
-            "(\"Would it be possible…\", \"if you have a moment\", \"thank you\"), phrase requests as questions, soften refusals, ",
-            "reminders and bad news. Warm and respectful, not wordy. The result must read clearly more courteous than the original."
+            "Tone: polite. Make it courteous and tactful: soften requests, refusals, reminders and bad news, and ",
+            "phrase requests as questions where natural. Warm and respectful, not wordy. The result must read ",
+            "clearly more courteous than the original. Fit the result to what the writer wrote: a one-line chat ",
+            "reply stays a short line, a question stays a question, a full email stays an email. Add a greeting ",
+            "or sign-off only if the original has one; never open with a stock phrase. Word it in your own way ",
+            "for this text instead of a fixed template."
         )
         .into(),
         "concise" => concat!(
-            "Tone: concise. Rewrite it as short as possible while keeping every piece of information: drop greetings, ",
-            "filler and hedges (\"I wanna talk about\" → \"Re:\" or a direct statement). Aim for about half the words. ",
-            "The result must be clearly shorter than the original."
+            "Tone: concise. Make it as short as possible while keeping every piece of information: drop ",
+            "greetings, filler and hedges, and state things directly. Aim for about half the words. The result ",
+            "must be clearly shorter than the original."
         )
         .into(),
         "friendly" => concat!(
-            "Tone: friendly. Rewrite it as a warm, casual message to a colleague on Slack or Teams: relaxed greeting ",
-            "(\"Hey team!\"), contractions, light and upbeat; natural, not slangy. The result must read clearly more casual."
+            "Tone: friendly. Make it sound warm and casual, like a message to a colleague on Slack or Teams: ",
+            "contractions, light and upbeat, natural rather than slangy. The result must read clearly more ",
+            "casual. Fit the result to what the writer wrote: a one-line chat reply stays a short line, a ",
+            "question stays a question, a full email stays an email. Add a greeting or sign-off only if the ",
+            "original has one; never open with a stock phrase. Word it in your own way for this text instead of a ",
+            "fixed template."
         )
         .into(),
         _ => format!(
