@@ -318,6 +318,15 @@
     setText(live, "app-30", fmt(totals.app?.period));
     setText(live, "app-all", fmt(totals.app?.total));
     setText(live, "web-30", fmt(totals.web?.period));
+    const churn = data.churn || {};
+    const share = (n, of) => (of ? `${Math.round((100 * n) / of)}%` : "–");
+    const machines = totals.app?.total || 0;
+    setText(live, "uninstalled", fmt(churn.uninstalled || 0));
+    setText(live, "uninstalled-meta", `tỉ lệ gỡ ${share(churn.uninstalled || 0, machines)} số máy`);
+    setText(live, "returned", fmt(churn.returned || 0));
+    setText(live, "returned-meta", `${share(churn.returned || 0, churn.uninstalled)} số máy đã gỡ`);
+    setText(live, "inactive", fmt(churn.inactive || 0));
+    setText(live, "inactive-meta", `${share(churn.inactive || 0, machines)} số máy, quá 14 ngày không mở`);
 
     $("users-empty").hidden = true;
     live.hidden = false;

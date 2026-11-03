@@ -90,6 +90,15 @@ export default {
       try {
         body = new TextEncoder().encode(text).length <= MAX_BODY ? JSON.parse(text) : null;
       } catch {}
+      if (body?.kind === "uninstall" && ID.test(body.id ?? "")) {
+        // Only machines the app has counted: an unknown id is not written.
+        await env.DB.prepare(
+          "INSERT INTO uninstalls (id, at) SELECT ?1, ?2 WHERE EXISTS (SELECT 1 FROM hits WHERE kind = 'app' AND id = ?1) ON CONFLICT (id) DO UPDATE SET at = excluded.at",
+        )
+          .bind(body.id, Date.now())
+          .run();
+        return json({ ok: true });
+      }
       if (!body || !KINDS.has(body.kind) || !ID.test(body.id ?? "")) return json({ error: "bad request" }, 400);
       const day = new Date().toISOString().slice(0, 10);
 
@@ -141,7 +150,7 @@ export default {
       if (!(await admin.isAdmin(env, request))) return json({ error: "Cần đăng nhập quản trị" }, 401);
       const days = Math.min(Math.max(Math.trunc(Number(url.searchParams.get("days"))) || 30, 1), 365);
       const since = new Date(Date.now() - (days - 1) * 86400000).toISOString().slice(0, 10);
-      const [daily, totals, versions, systems] = await env.DB.batch([
+      const [daily, totals, versions, systems, churn] = await env.DB.batch([
         env.DB.prepare("SELECT day, kind, COUNT(*) AS n FROM hits WHERE day >= ? GROUP BY day, kind ORDER BY day").bind(since),
         env.DB.prepare(
           "SELECT kind, COUNT(DISTINCT id) AS total, COUNT(DISTINCT CASE WHEN day >= ? THEN id END) AS period FROM hits GROUP BY kind",
@@ -153,6 +162,14 @@ export default {
         env.DB.prepare("SELECT os, COUNT(DISTINCT id) AS n FROM hits WHERE kind = 'app' AND day >= ? GROUP BY os ORDER BY n DESC").bind(
           since,
         ),
+        env.DB.prepare(
+          // Came back: the same id pinged on a later day than its uninstall.
+          // Inactive: last ping more than 14 days ago, uninstalled or not.
+          `SELECT
+             (SELECT COUNT(*) FROM uninstalls) AS uninstalled,
+             (SELECT COUNT(*) FROM uninstalls u WHERE EXISTS (SELECT 1 FROM hits h WHERE h.kind = 'app' AND h.id = u.id AND h.day > date(u.at / 1000, 'unixepoch'))) AS returned,
+             (SELECT COUNT(*) FROM (SELECT MAX(day) AS last FROM hits WHERE kind = 'app' GROUP BY id) WHERE last < date('now', '-14 day')) AS inactive`,
+        ),
       ]);
       return json({
         days,
@@ -161,6 +178,7 @@ export default {
         totals: totals.results,
         versions: versions.results,
         systems: systems.results,
+        churn: churn.results[0],
       });
     }
 

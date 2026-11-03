@@ -11,19 +11,54 @@ use crate::{settings, AppState};
 
 const ENDPOINT: Option<&str> = option_env!("QT_STATS_URL");
 
-/// A random id stored next to the settings; created on first use.
+/// A random id stored next to the settings; created on first use. A copy kept in the
+/// registry on Windows survives an uninstall that deletes the app data, so a reinstall
+/// keeps the id and counts as the same machine coming back.
 fn install_id(app: &AppHandle) -> String {
     let path = settings::data_dir(app).join("install-id");
-    if let Ok(id) = std::fs::read_to_string(&path) {
-        let id = id.trim().to_string();
-        if valid_id(&id) {
-            return id;
-        }
+    let saved = std::fs::read_to_string(&path).ok().map(|id| id.trim().to_string()).filter(|id| valid_id(id));
+    let backup = backup_id();
+    let id = saved.clone().or_else(|| backup.clone()).unwrap_or_else(new_id);
+    if saved.as_deref() != Some(id.as_str()) {
+        let _ = std::fs::write(&path, &id);
     }
-    let id = new_id();
-    let _ = std::fs::write(&path, &id);
+    if backup.as_deref() != Some(id.as_str()) {
+        store_backup_id(&id);
+    }
     id
 }
+
+#[cfg(windows)]
+const BACKUP_KEY: &str = r"HKCU\Software\SwipelateStats";
+
+#[cfg(windows)]
+fn backup_id() -> Option<String> {
+    use std::os::windows::process::CommandExt;
+    let out = std::process::Command::new("reg")
+        .args(["query", BACKUP_KEY, "/v", "InstallId"])
+        .creation_flags(0x0800_0000)
+        .output()
+        .ok()?;
+    String::from_utf8_lossy(&out.stdout).split_whitespace().last().map(str::to_string).filter(|id| valid_id(id))
+}
+
+#[cfg(windows)]
+fn store_backup_id(id: &str) {
+    use std::os::windows::process::CommandExt;
+    let _ = std::process::Command::new("reg")
+        .args(["add", BACKUP_KEY, "/v", "InstallId", "/t", "REG_SZ", "/d", id, "/f"])
+        .creation_flags(0x0800_0000)
+        .status();
+}
+
+// On macOS the app is removed by dragging it to the Trash, which keeps the data folder.
+#[cfg(not(windows))]
+fn backup_id() -> Option<String> {
+    None
+}
+
+#[cfg(not(windows))]
+fn store_backup_id(_id: &str) {}
 
 fn new_id() -> String {
     // RandomState is seeded from the OS; two hashers give 128 random bits.
