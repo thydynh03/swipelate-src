@@ -146,10 +146,10 @@ mod tests {
     }
 
     #[test]
-    fn body_has_no_personal_data() {
+    fn body_has_only_the_expected_fields() {
         let value = body("abcdef0123456789");
         let keys: Vec<_> = value.as_object().unwrap().keys().cloned().collect();
-        assert_eq!(keys.len(), 4);
+        assert_eq!(keys, ["id", "kind", "name", "os", "version"]);
         assert_eq!(value["kind"], "app");
     }
 }
