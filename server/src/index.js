@@ -56,6 +56,7 @@ const ROUTES = {
   "GET /admin/contact": admin.adminOnly(admin.listContact),
   "GET /admin/visitors": admin.adminOnly(admin.listVisitors),
   "GET /admin/users": admin.adminOnly(admin.listUsers),
+  "POST /admin/mine": admin.adminOnly(admin.markMine),
   "POST /admin/contact": admin.adminOnly(admin.markContact),
   "GET /admin/features": admin.adminOnly(features.adminList),
   "POST /admin/features": admin.adminOnly(features.adminSave),
@@ -107,6 +108,7 @@ export default {
         .bind(day, body.kind, body.id)
         .first();
       if (known) return json({ ok: true });
+      const owner = await env.DB.prepare("SELECT 1 FROM owner_ids WHERE id = ?").bind(body.id).first();
 
       const from = await dailySender(env, day, address);
       // Đọc trước khi ghi: địa chỉ đã hết lượt thì không tốn lượt ghi nào của cơ sở dữ liệu.
@@ -117,12 +119,15 @@ export default {
         env.DB.prepare(
           "INSERT INTO senders (day, sender, n) VALUES (?, ?, 1) ON CONFLICT (day, sender) DO UPDATE SET n = n + 1",
         ).bind(day, from),
-        env.DB.prepare("INSERT OR IGNORE INTO hits (day, kind, id, version, os) VALUES (?, ?, ?, ?, ?)").bind(
+        env.DB.prepare(
+          "INSERT OR IGNORE INTO hits (day, kind, id, version, os) SELECT ?1, ?2, ?3, ?4, ?5 WHERE ?6 = 0",
+        ).bind(
           day,
           body.kind,
           body.id,
           clip(body.version),
           clip(body.os),
+          owner ? 1 : 0,
         ),
         env.DB.prepare(
           "INSERT OR IGNORE INTO visitors (day, kind, id, at, ip, country, city, isp, ua, version, os, name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",

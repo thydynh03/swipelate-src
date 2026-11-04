@@ -9,8 +9,10 @@
   const pct = (part, whole) => (whole ? `${Math.round((part / whole) * 100)}%` : "0%");
   const dateVi = (iso) => new Date(iso).toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit", year: "numeric" });
 
-  const isWindows = (name) => /\.(exe|msi)$/i.test(name);
-  const isMac = (name) => /\.dmg$/i.test(name);
+  // The old "QuickTranslate-*" copies get one hit per release from bots, not people.
+  const legacy = (name) => /^QuickTranslate-/i.test(name);
+  const isWindows = (name) => !legacy(name) && /\.(exe|msi)$/i.test(name);
+  const isMac = (name) => !legacy(name) && /\.dmg$/i.test(name);
 
   const redraws = {};
 

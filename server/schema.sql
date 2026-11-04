@@ -175,6 +175,11 @@ CREATE TABLE IF NOT EXISTS uninstalls (
   at INTEGER NOT NULL
 );
 
+-- Máy của chủ app (đánh dấu trong trang quản trị): không tính vào thống kê.
+CREATE TABLE IF NOT EXISTS owner_ids (
+  id TEXT PRIMARY KEY
+);
+
 CREATE TABLE IF NOT EXISTS visitors (
   day TEXT NOT NULL,
   kind TEXT NOT NULL,
