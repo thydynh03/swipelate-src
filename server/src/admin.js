@@ -186,11 +186,28 @@ export async function listVisitors(request, env) {
   const limit = Math.min(Math.max(Number(params.get("limit")) || 200, 1), 1000);
   const kind = ["app", "web"].includes(params.get("kind")) ? params.get("kind") : "";
   const { results } = await env.DB.prepare(
-    "SELECT day, kind, id, at, ip, country, city, isp, ua, version, os, name FROM visitors WHERE ?1 = '' OR kind = ?1 ORDER BY at DESC LIMIT ?2",
+    "SELECT day, kind, v.id, at, ip, country, city, isp, ua, version, os, name, o.id IS NOT NULL AS mine FROM visitors v LEFT JOIN owner_ids o ON o.id = v.id WHERE ?1 = '' OR kind = ?1 ORDER BY at DESC LIMIT ?2",
   )
     .bind(kind, limit)
     .all();
   return json({ visitors: results, me: request.headers.get("cf-connecting-ip") || "" });
+}
+
+/** POST /admin/mine {id, mine}: mark a machine as the owner's. Its past counts are removed and new ones are not kept. */
+export async function markMine(request, env) {
+  const body = await request.json().catch(() => null);
+  const id = typeof body?.id === "string" ? body.id : "";
+  if (!/^[A-Za-z0-9-]{8,64}$/.test(id)) return json({ error: "bad request" }, 400);
+  if (body.mine) {
+    await env.DB.batch([
+      env.DB.prepare("INSERT OR IGNORE INTO owner_ids (id) VALUES (?)").bind(id),
+      env.DB.prepare("DELETE FROM hits WHERE id = ?").bind(id),
+      env.DB.prepare("DELETE FROM uninstalls WHERE id = ?").bind(id),
+    ]);
+  } else {
+    await env.DB.prepare("DELETE FROM owner_ids WHERE id = ?").bind(id).run();
+  }
+  return json({ ok: true });
 }
 
 /** GET /admin/contact?status=new|done|all&before=&limit=: messages from the contact form, newest first. */

@@ -332,13 +332,17 @@
       return new Set();
     }
   };
-  function toggleMine(id) {
-    const mine = myMachines();
-    mine.has(id) ? mine.delete(id) : mine.add(id);
-    try {
-      localStorage.setItem(MINE, JSON.stringify([...mine]));
-    } catch {}
+  async function toggleMine(id, mine) {
+    await api("/admin/mine", { method: "POST", body: JSON.stringify({ id, mine }) }).catch(() => {});
     loadVisitors().catch(() => {});
+  }
+  async function uploadLocalMarks() {
+    const local = myMachines();
+    if (!local.size) return;
+    await Promise.all([...local].map((id) => api("/admin/mine", { method: "POST", body: JSON.stringify({ id, mine: true }) })));
+    try {
+      localStorage.removeItem(MINE);
+    } catch {}
   }
 
   // The app sends the computer's name; a browser has none, so a phone's model comes from its user agent.
@@ -371,8 +375,9 @@
 
   async function loadVisitors() {
     const kind = $("visitors-filter").value;
+    await uploadLocalMarks().catch(() => {});
     const { visitors, me } = await api(`/admin/visitors?kind=${kind}&limit=500`);
-    const mine = myMachines();
+    const mine = new Set(visitors.filter((v) => v.mine).map((v) => v.id));
     // Until a machine is marked, the one on this page's IP counts as the owner's.
     const isMine = (v) => mine.has(v.id) || (!mine.size && v.ip === me);
     const others = $("visitors-others").checked;
@@ -393,7 +398,7 @@
         el(
           "td",
           {},
-          el("button", { class: "btn-mini", type: "button", onclick: () => toggleMine(v.id) }, mine.has(v.id) ? "Bỏ đánh dấu" : "Máy tôi"),
+          el("button", { class: "btn-mini", type: "button", onclick: () => toggleMine(v.id, !mine.has(v.id)) }, mine.has(v.id) ? "Bỏ đánh dấu" : "Máy tôi"),
         ),
       ),
     );
