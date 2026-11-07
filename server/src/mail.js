@@ -14,6 +14,7 @@ async function resend(env, message) {
       subject: message.subject,
       text: message.text,
       html: message.html,
+      reply_to: message.replyTo,
     }),
   });
   if (!response.ok) throw new Error(`Resend answered ${response.status}`);

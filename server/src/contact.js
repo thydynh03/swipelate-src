@@ -7,10 +7,18 @@
 import { clientNetwork, dailySender, json, limited, minuteCounter, readJson } from "./util.js";
 import { sendMail } from "./mail.js";
 
-export const TOPICS = new Set(["bug", "question", "billing", "license", "other"]);
+export const TOPICS = new Set(["feedback", "bug", "question", "billing", "license", "other"]);
 export const LIMITS = { name: 80, email: 254, message: 4000, minMessage: 10, version: 24 };
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
 const MAX_LINKS = 3;
+const TOPIC_NAMES = {
+  feedback: "Góp ý trang web",
+  bug: "Báo lỗi",
+  question: "Câu hỏi",
+  billing: "Tài khoản, thanh toán",
+  license: "Bản quyền",
+  other: "Khác",
+};
 const MIN_FILL_MS = 3000;
 const PER_NETWORK_DAY = 5;
 const TOTAL_DAY = 200;
@@ -85,8 +93,20 @@ export async function contact(request, env) {
     try {
       await sendMail(env, {
         to: env.CONTACT_NOTIFY,
-        subject: `[Swipelate] Liên hệ mới: ${m.topic}`,
-        text: `Có tin nhắn mới (${m.topic}${m.email ? `, từ ${m.email}` : ""}). Đọc trong trang quản trị: ${env.PUBLIC_SITE || "https://swipelate.com"}/stats.html`,
+        subject: `[Swipelate] ${TOPIC_NAMES[m.topic] || m.topic}${m.name ? ` từ ${m.name}` : ""}`,
+        text: [
+          `Chủ đề: ${TOPIC_NAMES[m.topic] || m.topic}`,
+          `Tên: ${m.name || "(không ghi)"}`,
+          `Email: ${m.email || "(không ghi)"}`,
+          m.version ? `Phiên bản app: ${m.version}` : "",
+          "",
+          m.message,
+          "",
+          `Trang quản trị: ${env.PUBLIC_SITE || "https://swipelate.com"}/stats.html`,
+        ]
+          .filter((line, i) => line !== "" || i > 3)
+          .join("\n"),
+        replyTo: m.email || undefined,
       });
     } catch (error) {
       console.log(`contact notify failed: ${error.message}`);

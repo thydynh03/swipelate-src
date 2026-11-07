@@ -58,7 +58,7 @@ PUBLIC_SITE = "https://swipelate.com"
 # Số ngày giữ nhật ký Trau chuốt (polish_logs) cho trang quản trị.
 LOG_DAYS = "7"
 # Email nhận thông báo khi có tin liên hệ mới (không phải bí mật). Để trống thì không gửi.
-# CONTACT_NOTIFY = "ban@vi-du.com"
+CONTACT_NOTIFY = "thihtktk03@gmail.com"
 # "1" tắt /polish (Trau chuốt qua gói Pro) mà không cần sửa code, ví dụ khi chi phí AI tăng bất thường.
 POLISH_PAUSED = "0"
 # Trần chi phí AI mỗi tài khoản mỗi tháng (USD) cho 3.000 lượt; gói thêm lượt nâng theo tỉ lệ.
