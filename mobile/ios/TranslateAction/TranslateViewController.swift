@@ -129,11 +129,11 @@ final class TranslateViewController: UIViewController {
                     guard let self = self else { return }
                     if let cgImage = cgImage {
                         let image = UIImage(cgImage: cgImage)
-                        preview.image = image
-                        preview.isHidden = false
-                        recognize(cgImage)
+                        self.preview.image = image
+                        self.preview.isHidden = false
+                        self.recognize(cgImage)
                     } else {
-                        status.text = "Không mở được ảnh đã chia sẻ."
+                        self.status.text = "Không mở được ảnh đã chia sẻ."
                     }
                 }
             }
@@ -142,11 +142,11 @@ final class TranslateViewController: UIViewController {
                 DispatchQueue.main.async {
                     guard let self = self else { return }
                     guard let item = item as? String, !item.isEmpty else {
-                        status.text = "Chưa nhận được văn bản."
+                        self.status.text = "Chưa nhận được văn bản."
                         return
                     }
-                    editor.text = item
-                    translate()
+                    self.editor.text = item
+                    self.translate()
                 }
             }
         } else {
@@ -177,18 +177,18 @@ final class TranslateViewController: UIViewController {
             let lines = (recognition.results ?? []).compactMap { $0.topCandidates(1).first?.string }
             DispatchQueue.main.async {
                 guard let self = self else { return }
-                markers.arrangedSubviews.forEach { $0.removeFromSuperview() }
+                self.markers.arrangedSubviews.forEach { $0.removeFromSuperview() }
                 for line in lines.prefix(40) {
-                    let select = button(line) { [weak self] in
+                    let select = self.button(line) { [weak self] in
                         self?.editor.text = line
                         self?.invalidateResult()
                     }
                     select.titleLabel?.numberOfLines = 2
-                    markers.addArrangedSubview(select)
+                    self.markers.addArrangedSubview(select)
                 }
-                markers.isHidden = lines.isEmpty
-                editor.text = lines.joined(separator: "\n")
-                status.text = lines.isEmpty ? "Chưa nhận ra chữ. Bạn có thể nhập lại văn bản." : ""
+                self.markers.isHidden = lines.isEmpty
+                self.editor.text = lines.joined(separator: "\n")
+                self.status.text = lines.isEmpty ? "Chưa nhận ra chữ. Bạn có thể nhập lại văn bản." : ""
             }
         }
     }
@@ -223,9 +223,9 @@ final class TranslateViewController: UIViewController {
         activeTask = URLSession.shared.dataTask(with: http) { [weak self] data, _, _ in
             let response = data.flatMap { try? JSONDecoder().decode(ApiReply.self, from: $0) }
             DispatchQueue.main.async {
-                guard let self = self, request == current else { return }
-                result.text = response?.translations?.first?.text
-                status.text = result.text == nil ? response?.error ?? "Không kết nối được. Hãy thử lại." : "Bản dịch · Google"
+                guard let self = self, self.request == current else { return }
+                self.result.text = response?.translations?.first?.text
+                self.status.text = self.result.text == nil ? response?.error ?? "Không kết nối được. Hãy thử lại." : "Bản dịch · Google"
             }
         }
         activeTask?.resume()
