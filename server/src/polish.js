@@ -1,7 +1,7 @@
 // POST /polish: "Trau chuốt" for Swipelate Pro, with the owner's Claude key
 // (secret ANTHROPIC_KEY). The prompt and schema repeat the app's
 // `src-tauri/src/engine/writing.rs`: change both together.
-// Each call (text sent, original sentence, AI answer) is kept in `polish_logs`
+// Desktop calls keep the text sent, original sentence, and AI answer in `polish_logs`
 // for LOG_DAYS days (default 7) for the admin page; never in the worker log.
 // Limits (calls by length, daily and monthly caps, grace days) are in quota.js.
 // POLISH_PAUSED = "1" in wrangler.toml switches this route off without new code.
@@ -175,7 +175,11 @@ async function callClaude(env, input) {
   return { polished, input_tokens: data.usage?.input_tokens ?? 0, output_tokens: data.usage?.output_tokens ?? 0 };
 }
 
-export async function polish(request, env) {
+export const polish = (request, env) => runPolish(request, env, true);
+export const mobilePolish = (request, env) => runPolish(request, env, false);
+
+async function runPolish(request, env, keepContent) {
+  const started = Date.now();
   const user = await sessionUser(env, request);
   if (!user) return json({ error: say(request, "not_signed_in") }, 401);
   const input = validate(await readJson(request, 16384));
@@ -207,13 +211,14 @@ export async function polish(request, env) {
   try {
     result = await callClaude(env, input);
   } catch (error) {
-    console.log(`polish failed: ${error.message}`);
+    if (keepContent) console.log("polish failed:", error.message);
+    else console.log("Mobile polish provider failed");
     if (trial) await env.DB.prepare("UPDATE users SET trial_left = trial_left + ? WHERE id = ?").bind(w, user.id).run();
     return json({ error: say(request, "polish_failed") }, 502);
   }
   await record(env, user, w, { input: result.input_tokens, output: result.output_tokens }, now);
   // The owner reads these in the admin page; disclosed in privacy.html and deleted after LOG_DAYS days.
-  await env.DB.prepare(
+  if (keepContent) await env.DB.prepare(
     "INSERT INTO polish_logs (user_id, at, tone, lang, input, source, output, input_tokens, output_tokens) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
   )
     .bind(user.id, now, input.tone, input.lang, input.text, input.source, result.polished.text, result.input_tokens, result.output_tokens)
@@ -223,6 +228,7 @@ export async function polish(request, env) {
     await env.DB.prepare("DELETE FROM polish_logs WHERE at < ?").bind(now - keep).run();
     await env.DB.prepare("DELETE FROM usage_daily WHERE day < ?").bind(day(now - 7 * 86400000)).run();
   }
+  if (!keepContent) console.log("Mobile polish duration (ms):", Date.now() - started);
   const fresh = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(user.id).first();
   const { remaining, daily_left } = await describe(env, fresh, now, open);
   return json({ ...result.polished, remaining, daily_left, weight: w });

@@ -80,3 +80,20 @@ npx wrangler deploy
 ```
 
 Sau đó trong my.payos.vn đặt webhook là `https://<địa chỉ worker>/billing/webhook`. Đặt giới hạn chi tiêu hằng tháng trong Anthropic Console.
+
+## API cho Swipelate Mobile
+
+- GET /v1/mobile/languages trả danh sách mã và tên ngôn ngữ tiếng Việt từ Google.
+- POST /v1/mobile/translate nhận {items, source, target}, tối đa 20 mục và 5.000 ký tự mỗi lần. Dùng auto làm đích để chọn Việt → Anh hoặc ngoại ngữ → Việt. Ngân sách UTC hằng ngày chỉ lưu số ký tự.
+- POST /v1/mobile/polish dùng mã phiên, quyền Pro và hạn mức của endpoint desktop. Nhật ký mobile chỉ giữ dữ liệu vận hành và hạn mức.
+
+Chủ dự án cập nhật D1 bằng schema.sql, cấu hình secret GOOGLE_TRANSLATION_KEY và đặt MOBILE_TRANSLATION_DAILY_CHARS trong Worker beta. Giá trị 0 tắt dịch trực tuyến. Google Cloud Translation Basic là dịch vụ cung cấp bản dịch. Dùng Worker staging và dữ liệu thử cho đợt QA trước khi cập nhật production.
+
+Kiểm tra API bằng Node 24 từ thư mục repo với node --test server/test/mobile.test.mjs.
+
+
+### Worker mobile beta
+
+Beta dùng Version URL của quick-translate-stats. Upload với cấu hình wrangler.mobile-beta.toml và alias mobile-beta. Production tiếp tục chạy phiên bản đã triển khai. MOBILE_DB có schema mobile-beta.sql cho hạn mức dịch. DB dùng chung tài khoản và hạn mức Pro với desktop.
+
+Beta dùng Google Translate không cần khóa như desktop. Sau khi upload, thử cả GET /v1/mobile/languages và POST /v1/mobile/translate. Trần beta hiện tại là 10.000 ký tự tính hạn mức mỗi ngày UTC. Cấu hình Google Cloud Translation áp dụng khi chuyển sang API chính thức.

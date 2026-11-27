@@ -1,0 +1,37 @@
+name: Swipelate iOS beta
+
+on:
+  push:
+    branches: [beta/swipelate-ios]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: swipelate-ios-beta
+  cancel-in-progress: true
+
+jobs:
+  ipa:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Flutter
+        run: |
+          git clone --depth 1 --branch 3.38.5 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - name: Configure iOS SDK
+        run: |
+          xcodebuild -version
+          pod --version
+          flutter precache --ios
+      - name: Build device IPA with Action Extension
+        run: bash mobile/ios/build-beta-ipa.sh
+      - name: Upload IPA for MobAI signing
+        uses: actions/upload-artifact@v4
+        with:
+          name: swipelate-ios-beta
+          path: mobile/build/ios/beta/Swipelate-beta-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 3

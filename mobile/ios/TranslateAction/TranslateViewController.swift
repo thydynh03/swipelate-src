@@ -1,0 +1,248 @@
+import ImageIO
+import UIKit
+import UniformTypeIdentifiers
+import Vision
+
+final class TranslateViewController: UIViewController {
+    private let accent = UIColor(red: 0.66, green: 0.22, blue: 0.26, alpha: 1)
+    private let stack = UIStackView()
+    private let result = UILabel()
+    private let status = UILabel()
+    private let editor = UITextView()
+    private let preview = UIImageView()
+    private let markers = UIStackView()
+    private let languages = UIButton(type: .system)
+    private var activeTask: URLSessionDataTask?
+    private var target = "auto"
+    private var request = UUID()
+    private var scripts: [String] { ["vi-VN", "en-US", "zh-Hans", "zh-Hant", "ja-JP", "ko-KR"] }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .systemGroupedBackground
+        let scroll = UIScrollView()
+        scroll.keyboardDismissMode = .interactive
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        stack.axis = .vertical
+        stack.spacing = 12
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(scroll)
+        scroll.addSubview(stack)
+        NSLayoutConstraint.activate([
+            scroll.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            scroll.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
+            scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 20),
+            stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -20),
+            stack.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor, constant: 20),
+            stack.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -20),
+            stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -40)
+        ])
+
+        let heading = UILabel()
+        heading.text = "Dịch với Swipelate"
+        heading.font = .preferredFont(forTextStyle: .title2)
+        heading.adjustsFontForContentSizeCategory = true
+        let header = UIStackView(arrangedSubviews: [heading, button("Đóng") { [weak self] in self?.close() }])
+        header.distribution = .equalSpacing
+        stack.addArrangedSubview(header)
+        result.font = .preferredFont(forTextStyle: .title3)
+        result.adjustsFontForContentSizeCategory = true
+        result.numberOfLines = 0
+        result.accessibilityLabel = "Bản dịch"
+        stack.addArrangedSubview(result)
+        let attribution = UIImageView(image: UIImage(named: "google-translate.png"))
+        attribution.contentMode = .scaleAspectFit
+        attribution.heightAnchor.constraint(equalToConstant: 18).isActive = true
+        attribution.accessibilityLabel = "Powered by Google Translate"
+        attribution.isAccessibilityElement = true
+        stack.addArrangedSubview(attribution)
+        let copy = button("Sao chép") { [weak self] in
+            guard let self = self, let text = result.text, !text.isEmpty else { return }
+            UIPasteboard.general.string = text
+            status.text = "Đã sao chép"
+        }
+        stack.addArrangedSubview(copy)
+
+        languages.tintColor = accent
+        languages.setTitle("Đích · Việt / Anh", for: .normal)
+        languages.showsMenuAsPrimaryAction = true
+        setLanguages([("vi", "Tiếng Việt"), ("en", "Tiếng Anh"), ("ja", "Tiếng Nhật"),
+                      ("zh-CN", "Tiếng Trung"), ("ko", "Tiếng Hàn")])
+        stack.addArrangedSubview(languages)
+        preview.contentMode = .scaleAspectFit
+        preview.heightAnchor.constraint(equalToConstant: 180).isActive = true
+        preview.isHidden = true
+        stack.addArrangedSubview(preview)
+        markers.axis = .vertical
+        markers.spacing = 4
+        markers.isHidden = true
+        stack.addArrangedSubview(markers)
+        let source = UILabel()
+        source.text = "Văn bản gốc"
+        source.font = .preferredFont(forTextStyle: .headline)
+        stack.addArrangedSubview(source)
+        editor.font = .preferredFont(forTextStyle: .body)
+        editor.adjustsFontForContentSizeCategory = true
+        editor.heightAnchor.constraint(equalToConstant: 105).isActive = true
+        editor.layer.cornerRadius = 10
+        editor.accessibilityLabel = "Văn bản gốc có thể chỉnh sửa"
+        editor.delegate = self
+        stack.addArrangedSubview(editor)
+        stack.addArrangedSubview(button("Dịch với Google") { [weak self] in self?.translate() })
+        status.numberOfLines = 0
+        status.textColor = .secondaryLabel
+        status.accessibilityTraits = .updatesFrequently
+        stack.addArrangedSubview(status)
+        loadItem()
+    }
+
+    private func button(_ title: String, action: @escaping () -> Void) -> UIButton {
+        var config = UIButton.Configuration.tinted()
+        config.title = title
+        config.baseForegroundColor = accent
+        let button = UIButton(configuration: config, primaryAction: UIAction { _ in action() })
+        button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+        return button
+    }
+
+    private func setLanguages(_ entries: [(String, String)]) {
+        let options = [("auto", "Việt / Anh")] + entries
+        languages.menu = UIMenu(title: "Ngôn ngữ đích", children: options.map { code, name in
+            UIAction(title: name) { [weak self] _ in
+                guard let self = self else { return }
+                target = code
+                languages.setTitle("Đích · " + name, for: .normal)
+                if !editor.text.isEmpty { translate() }
+            }
+        })
+    }
+
+    private func loadItem() {
+        let providers = (extensionContext?.inputItems as? [NSExtensionItem] ?? []).flatMap { $0.attachments ?? [] }
+        if let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) }) {
+            status.text = "Đang mở ảnh…"
+            provider.loadFileRepresentation(forTypeIdentifier: UTType.image.identifier) { [weak self] url, _ in
+                let cgImage = url.flatMap(Self.downsample)
+                DispatchQueue.main.async {
+                    guard let self = self else { return }
+                    if let cgImage = cgImage {
+                        let image = UIImage(cgImage: cgImage)
+                        preview.image = image
+                        preview.isHidden = false
+                        recognize(cgImage)
+                    } else {
+                        status.text = "Không mở được ảnh đã chia sẻ."
+                    }
+                }
+            }
+        } else if let provider = providers.first(where: { $0.canLoadObject(ofClass: NSString.self) }) {
+            _ = provider.loadObject(ofClass: NSString.self) { [weak self] item, _ in
+                DispatchQueue.main.async {
+                    guard let self = self else { return }
+                    guard let item = item as? String, !item.isEmpty else {
+                        status.text = "Chưa nhận được văn bản."
+                        return
+                    }
+                    editor.text = item
+                    translate()
+                }
+            }
+        } else {
+            status.text = "Hãy chia sẻ một đoạn văn bản hoặc một ảnh."
+        }
+    }
+
+    private static func downsample(_ url: URL) -> CGImage? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        let options = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: 2100
+        ] as CFDictionary
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options)
+    }
+
+    private func recognize(_ image: CGImage) {
+        status.text = "Đang nhận diện chữ…"
+        let preferred = scripts
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let recognition = VNRecognizeTextRequest()
+            recognition.recognitionLevel = .accurate
+            let supported = (try? recognition.supportedRecognitionLanguages()) ?? []
+            let available = preferred.filter(supported.contains)
+            if !available.isEmpty { recognition.recognitionLanguages = available }
+            try? VNImageRequestHandler(cgImage: image).perform([recognition])
+            let lines = (recognition.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                markers.arrangedSubviews.forEach { $0.removeFromSuperview() }
+                for line in lines.prefix(40) {
+                    let select = button(line) { [weak self] in
+                        self?.editor.text = line
+                        self?.invalidateResult()
+                    }
+                    select.titleLabel?.numberOfLines = 2
+                    markers.addArrangedSubview(select)
+                }
+                markers.isHidden = lines.isEmpty
+                editor.text = lines.joined(separator: "\n")
+                status.text = lines.isEmpty ? "Chưa nhận ra chữ. Bạn có thể nhập lại văn bản." : ""
+            }
+        }
+    }
+
+    private func invalidateResult() {
+        request = UUID()
+        activeTask?.cancel()
+        result.text = nil
+        status.text = nil
+    }
+
+    private func translate() {
+        let text = editor.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        guard text.unicodeScalars.count <= 5000 else {
+            status.text = "Mỗi lần dịch tối đa 5.000 ký tự."
+            return
+        }
+        guard let endpoint = Bundle.main.object(forInfoDictionaryKey: "SwipelateAPI") as? String,
+              let url = URL(string: endpoint + "/v1/mobile/translate"), url.scheme == "https" else {
+            status.text = "Bản cài chưa có cấu hình máy chủ."
+            return
+        }
+        editor.resignFirstResponder()
+        invalidateResult()
+        let current = request
+        var http = URLRequest(url: url, timeoutInterval: 24)
+        http.httpMethod = "POST"
+        http.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        http.httpBody = try? JSONSerialization.data(withJSONObject: ["items": [text], "source": "auto", "target": target])
+        status.text = "Đang dịch…"
+        activeTask = URLSession.shared.dataTask(with: http) { [weak self] data, _, _ in
+            let response = data.flatMap { try? JSONDecoder().decode(ApiReply.self, from: $0) }
+            DispatchQueue.main.async {
+                guard let self = self, request == current else { return }
+                result.text = response?.translations?.first?.text
+                status.text = result.text == nil ? response?.error ?? "Không kết nối được. Hãy thử lại." : "Bản dịch · Google"
+            }
+        }
+        activeTask?.resume()
+    }
+
+    private func close() {
+        activeTask?.cancel()
+        extensionContext?.completeRequest(returningItems: nil)
+    }
+
+    private struct ApiReply: Decodable {
+        struct Entry: Decodable { let text: String }
+        let translations: [Entry]?
+        let error: String?
+    }
+}
+
+extension TranslateViewController: UITextViewDelegate {
+    func textViewDidChange(_ textView: UITextView) { invalidateResult() }
+}

@@ -1,0 +1,43 @@
+# Upload with wrangler versions upload. The beta uses a Version URL.
+name = "quick-translate-stats"
+main = "src/mobile-beta.js"
+compatibility_date = "2026-09-01"
+placement = { region = "aws:us-east-1" }
+
+[[d1_databases]]
+binding = "DB"
+database_name = "quick-translate-stats"
+database_id = "87374570-04a7-4637-89c7-80f5255c3014"
+
+[[d1_databases]]
+binding = "MOBILE_DB"
+database_name = "swipelate-mobile-beta"
+database_id = "eb845a8b-e49e-4045-afd9-849a13b76141"
+
+[[ratelimits]]
+name = "AUTH_LIMITER"
+namespace_id = "1002"
+
+  [ratelimits.simple]
+  limit = 5
+  period = 60
+
+[[ratelimits]]
+name = "POLISH_LIMITER"
+namespace_id = "1003"
+
+  [ratelimits.simple]
+  limit = 10
+  period = 60
+
+[[ratelimits]]
+name = "MOBILE_TRANSLATION_LIMITER"
+namespace_id = "1005"
+
+  [ratelimits.simple]
+  limit = 30
+  period = 60
+
+[vars]
+MOBILE_TRANSLATION_PROVIDER = "desktop-google"
+MOBILE_TRANSLATION_DAILY_CHARS = "10000"

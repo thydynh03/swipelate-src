@@ -1,0 +1,558 @@
+import 'dart:typed_data' show BytesBuilder;
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:crypto/crypto.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:webview_flutter/webview_flutter.dart';
+
+import 'services.dart';
+
+const _storyPath = 'assets/story/index.html';
+const _panelPath = 'assets/story/panel.png';
+const _verified = String.fromEnvironment('SWIPELATE_READER_HOSTS');
+const _images = String.fromEnvironment('SWIPELATE_READER_IMAGE_HOSTS');
+final _verifiedHosts = _verified
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .where((s) => s.isNotEmpty)
+    .toSet();
+final _imageHosts = _images
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .where((s) => s.isNotEmpty)
+    .toSet();
+
+bool _https(Uri uri) =>
+    uri.scheme == 'https' &&
+    uri.host.isNotEmpty &&
+    uri.userInfo.isEmpty &&
+    uri.port == 443;
+bool _fixture(Uri uri) =>
+    uri.scheme == 'file' && uri.path.endsWith('/$_storyPath');
+String _cacheKey(Uri chapter, Json item, OcrScript script) => sha256
+    .convert(
+      utf8.encode(
+        jsonEncode([
+          1,
+          chapter.removeFragment().toString(),
+          item['id'],
+          item['value'],
+          'vi',
+          if (item['image'] == true) script.name,
+        ]),
+      ),
+    )
+    .toString();
+
+class ReaderCache {
+  ReaderCache(this._preferences) {
+    final stored = _preferences.getString('reader_cache');
+    if (stored != null) {
+      try {
+        _entries.addAll((jsonDecode(stored) as Json).cast<String, Json>());
+      } on FormatException {
+        _entries.clear();
+      } on TypeError {
+        _entries.clear();
+      }
+    }
+  }
+
+  final SharedPreferences _preferences;
+  final _entries = <String, Json>{};
+
+  Json? get(String key) => _entries[key];
+
+  Future<void> putAll(Map<String, Json> values) async {
+    _entries.addAll(values);
+    while (_entries.length > 350) {
+      _entries.remove(_entries.keys.first);
+    }
+    await _preferences.setString('reader_cache', jsonEncode(_entries));
+  }
+}
+
+class ReaderView extends StatefulWidget {
+  const ReaderView({
+    super.key,
+    required this.active,
+    required this.api,
+    required this.cache,
+  });
+  final bool active;
+  final SwipelateApi api;
+  final ReaderCache cache;
+
+  @override
+  State<ReaderView> createState() => _ReaderViewState();
+}
+
+class _ReaderViewState extends State<ReaderView> {
+  final _address = TextEditingController();
+  final _http = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+  late final WebViewController _web;
+  late final Timer _timer;
+  Uri? _chapter;
+  bool _opened = false;
+  bool _pendingFixture = false;
+  bool _busy = false;
+  bool _enabled = false;
+  bool _bilingual = true;
+  bool _loaded = false;
+  String? _error;
+  int _revision = 0;
+  OcrScript _script = OcrScript.japanese;
+
+  bool get _supported =>
+      _chapter != null &&
+      (_fixture(_chapter!) || _verifiedHosts.contains(_chapter!.host));
+
+  @override
+  void initState() {
+    super.initState();
+    _web = WebViewController()
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..setNavigationDelegate(
+        NavigationDelegate(
+          onNavigationRequest: (request) {
+            if (!request.isMainFrame) return NavigationDecision.navigate;
+            final uri = Uri.tryParse(request.url);
+            return uri != null &&
+                    (_https(uri) || (_pendingFixture && _fixture(uri)))
+                ? NavigationDecision.navigate
+                : NavigationDecision.prevent;
+          },
+          onPageStarted: (_) {
+            if (!mounted) return;
+            _revision++;
+            setState(() {
+              _loaded = false;
+              _chapter = null;
+              _enabled = false;
+              _error = null;
+            });
+          },
+          onPageFinished: (url) {
+            unawaited(_finish(url));
+          },
+          onWebResourceError: (error) {
+            if (error.isForMainFrame == true && mounted) {
+              setState(() {
+                _error = 'Không mở được trang. Kiểm tra địa chỉ và kết nối.';
+                _loaded = false;
+              });
+            }
+          },
+        ),
+      );
+    _timer = Timer.periodic(
+      const Duration(milliseconds: 500),
+      (_) => unawaited(_tick()),
+    );
+  }
+
+  Future<void> _finish(String url) async {
+    if (!mounted || await _web.currentUrl() != url || !mounted) return;
+    final uri = Uri.tryParse(url);
+    if (uri == null || !(_https(uri) || (_pendingFixture && _fixture(uri)))) {
+      return;
+    }
+    setState(() {
+      _chapter = uri;
+      _loaded = true;
+      _pendingFixture = false;
+      if (_https(uri)) _address.text = url;
+    });
+  }
+
+  void _open({bool demo = false}) {
+    final uri = Uri.tryParse(_address.text.trim());
+    if (!demo && (uri == null || !_https(uri))) {
+      setState(() => _error = 'Nhập địa chỉ bắt đầu bằng https://');
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _opened = true;
+      _enabled = false;
+      _pendingFixture = demo;
+      _error = null;
+    });
+    unawaited(
+      demo ? _web.loadFlutterAsset(_storyPath) : _web.loadRequest(uri!),
+    );
+  }
+
+  Future<void> _enable() async {
+    if (!_supported || !_loaded) return;
+    if (_enabled) {
+      setState(() {
+        _enabled = false;
+        _bilingual = false;
+      });
+      await _web.runJavaScript('window.swipelateReader?.show(false)');
+      return;
+    }
+    final revision = _revision;
+    final js = await rootBundle.loadString('assets/reader.js');
+    if (!mounted || revision != _revision) return;
+    await _web.runJavaScript(js);
+    if (!mounted || revision != _revision) return;
+    await _web.runJavaScript('window.swipelateReader?.show(true)');
+    if (!mounted || revision != _revision) return;
+    setState(() {
+      _enabled = true;
+      _bilingual = true;
+      _error = null;
+    });
+    await _tick();
+  }
+
+  Future<void> _tick() async {
+    if (!_enabled || !_loaded || !widget.active || _busy || _error != null) {
+      return;
+    }
+    final chapter = _chapter!;
+    final revision = _revision;
+    final script = _script;
+    _busy = true;
+    try {
+      if (await _web.currentUrl() != chapter.toString()) return;
+      final raw = await _web.runJavaScriptReturningResult(
+        'JSON.stringify(window.swipelateReader?.collect() ?? [])',
+      );
+      final first = jsonDecode(raw.toString());
+      final items = (first is String ? jsonDecode(first) : first) as List;
+      final updates = <String, Json>{};
+      final results = <Json>[];
+      final texts = <(String, Json)>[];
+      (String, Json)? image;
+      var characters = 0;
+      for (final item in items.whereType<Json>()) {
+        final value = item['value'];
+        if (item['id'] is! String || value is! String) continue;
+        final key = _cacheKey(chapter, item, script);
+        final cached = widget.cache.get(key);
+        if (cached != null) {
+          results.add({...item, ...cached});
+        } else if (item['image'] == true) {
+          image ??= (key, item);
+        } else {
+          final count = value.runes.length;
+          if (count > maxTranslationChars) {
+            updates[key] = {
+              'text': 'Đoạn này quá dài. Hãy chọn và chia sẻ một phần văn bản.',
+            };
+            results.add({...item, ...updates[key]!});
+          } else if (characters + count <= maxTranslationChars) {
+            texts.add((key, item));
+            characters += count;
+          }
+        }
+      }
+      // Paint hits immediately, even when new content needs a network round trip.
+      await _render(results, revision, chapter);
+      results.clear();
+      if (texts.isNotEmpty) {
+        final translations = await widget.api.translate(
+          texts.map((entry) => entry.$2['value'] as String).toList(),
+          target: 'vi',
+        );
+        for (final (index, translation) in translations.indexed) {
+          final (key, item) = texts[index];
+          updates[key] = {'text': translation.text};
+          results.add({...item, ...updates[key]!});
+        }
+      }
+      if (updates.isNotEmpty) await widget.cache.putAll(updates);
+      await _render(results, revision, chapter);
+      if (image != null &&
+          mounted &&
+          revision == _revision &&
+          _enabled &&
+          widget.active) {
+        final (key, item) = image;
+        final translated = await _translateImage(
+          chapter,
+          item['value'] as String,
+          script,
+        );
+        await widget.cache.putAll({key: translated});
+        await _render(
+          [
+            {...item, ...translated},
+          ],
+          revision,
+          chapter,
+        );
+      }
+    } on Exception catch (failure) {
+      if (mounted && _enabled && revision == _revision) {
+        setState(
+          () => _error = failure is ApiError
+              ? failure.message
+              : 'Không đọc được nội dung trang. Hãy thử lại.',
+        );
+      }
+    } finally {
+      _busy = false;
+    }
+  }
+
+  Future<void> _render(List<Json> results, int revision, Uri chapter) async {
+    if (results.isNotEmpty &&
+        mounted &&
+        revision == _revision &&
+        _enabled &&
+        widget.active &&
+        await _web.currentUrl() == chapter.toString() &&
+        mounted &&
+        revision == _revision) {
+      await _web.runJavaScript(
+        'window.swipelateReader?.render(${jsonEncode(results)})',
+      );
+    }
+  }
+
+  Future<Uint8List?> _imageBytes(Uri chapter, String url) async {
+    final uri = Uri.tryParse(url);
+    if (uri == null) return null;
+    if (_fixture(chapter) &&
+        uri.scheme == 'file' &&
+        uri.path.endsWith('/$_panelPath')) {
+      return (await rootBundle.load(_panelPath)).buffer.asUint8List();
+    }
+    if (!_https(uri) ||
+        !(uri.host == chapter.host || _imageHosts.contains(uri.host))) {
+      return null;
+    }
+    final request = await _http.getUrl(uri);
+    request.followRedirects = false;
+    final response = await request.close().timeout(const Duration(seconds: 8));
+    const limit = 8 * 1024 * 1024;
+    if (response.statusCode != 200 ||
+        response.contentLength > limit ||
+        response.headers.contentType?.primaryType != 'image') {
+      await response.listen((_) {}).cancel();
+      return null;
+    }
+    final buffer = BytesBuilder(copy: false);
+    await for (final chunk in response.timeout(const Duration(seconds: 8))) {
+      buffer.add(chunk);
+      if (buffer.length > limit) return null;
+    }
+    return buffer.takeBytes();
+  }
+
+  Future<Json> _translateImage(
+    Uri chapter,
+    String url,
+    OcrScript script,
+  ) async {
+    final bytes = await _imageBytes(chapter, url);
+    if (bytes == null) return {'regions': []};
+    final codec = await ui.instantiateImageCodec(
+      bytes,
+      targetWidth: 1280,
+      allowUpscaling: false,
+    );
+    try {
+      final frame = await codec.getNextFrame();
+      try {
+        final png = await frame.image.toByteData(
+          format: ui.ImageByteFormat.png,
+        );
+        if (png == null) return {'regions': []};
+        final image = await tempImage(png.buffer.asUint8List());
+        try {
+          final regions = await recognize(
+            image.path,
+            frame.image.width,
+            frame.image.height,
+            script,
+          );
+          final selected = <TextRegion>[];
+          var chars = 0;
+          for (final region in regions.take(20)) {
+            chars += region.text.runes.length;
+            if (chars > maxTranslationChars) break;
+            selected.add(region);
+          }
+          if (selected.isEmpty) return {'regions': []};
+          final translated = await widget.api.translate(
+            selected.map((r) => r.text).toList(),
+            target: 'vi',
+          );
+          return {
+            'regions': [
+              for (final (index, region) in selected.indexed)
+                region.toJson(translated[index].text),
+            ],
+          };
+        } finally {
+          await image.parent.delete(recursive: true);
+        }
+      } finally {
+        frame.image.dispose();
+      }
+    } finally {
+      codec.dispose();
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer.cancel();
+    _http.close(force: true);
+    _address.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 6, 20, 12),
+          child: Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _address,
+                  decoration: const InputDecoration(
+                    hintText: 'Dán liên kết chương truyện',
+                    prefixIcon: Icon(Icons.link),
+                  ),
+                  keyboardType: TextInputType.url,
+                  textInputAction: TextInputAction.go,
+                  onSubmitted: (_) => _open(),
+                ),
+              ),
+              const SizedBox(width: 8),
+              IconButton.filled(
+                onPressed: _open,
+                tooltip: 'Mở liên kết',
+                icon: const Icon(Icons.arrow_forward),
+              ),
+            ],
+          ),
+        ),
+        if (_opened)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Wrap(
+              spacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                FilterChip(
+                  label: const Text(
+                    'Dịch khi cuộn',
+                    semanticsLabel: 'Dịch khi cuộn với Google',
+                  ),
+                  selected: _enabled,
+                  onSelected: _supported ? (_) => unawaited(_enable()) : null,
+                ),
+                TextButton(
+                  onPressed: _enabled
+                      ? () {
+                          setState(() => _bilingual = !_bilingual);
+                          unawaited(
+                            _web.runJavaScript(
+                              'window.swipelateReader?.show($_bilingual)',
+                            ),
+                          );
+                        }
+                      : null,
+                  child: Text(_bilingual ? 'Song ngữ' : 'Gốc'),
+                ),
+                PopupMenuButton<OcrScript>(
+                  tooltip: 'Chữ trong ảnh',
+                  initialValue: _script,
+                  onSelected: (script) {
+                    if (script == _script) return;
+                    setState(() {
+                      _script = script;
+                      _revision++;
+                      _error = null;
+                    });
+                    if (_enabled) {
+                      unawaited(
+                        _web.runJavaScript('window.swipelateReader?.reset()'),
+                      );
+                    }
+                  },
+                  itemBuilder: (_) => OcrScript.values
+                      .map((s) => PopupMenuItem(value: s, child: Text(s.label)))
+                      .toList(),
+                  child: Padding(
+                    padding: const EdgeInsets.all(10),
+                    child: Text('Ảnh: ${_script.label}'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        if (_enabled && _bilingual) const TranslationAttribution(),
+        if (_error != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    _error!,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                ),
+                TextButton(
+                  onPressed: () {
+                    setState(() => _error = null);
+                    if (!_loaded) unawaited(_web.reload());
+                  },
+                  child: const Text('Thử lại'),
+                ),
+              ],
+            ),
+          ),
+        if (_opened && _loaded && !_supported)
+          const Padding(
+            padding: EdgeInsets.all(12),
+            child: Text(
+              'Trang chưa được kiểm thử. Hãy chia sẻ chữ hoặc dùng ảnh chụp để dịch.',
+            ),
+          ),
+        if (!_opened)
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(24, 28, 24, 24),
+              children: [
+                Text(
+                  'Đọc tiếp bằng\ntiếng Việt.',
+                  style: Theme.of(context).textTheme.displaySmall,
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'Mở một chương truyện rồi bật Dịch khi cuộn. Bản dịch đi cùng đoạn văn và lời thoại.',
+                ),
+                const SizedBox(height: 28),
+                OutlinedButton.icon(
+                  onPressed: () => _open(demo: true),
+                  icon: const Icon(Icons.auto_stories_outlined),
+                  label: const Text('Mở chương mẫu'),
+                ),
+              ],
+            ),
+          )
+        else
+          Expanded(child: WebViewWidget(controller: _web)),
+      ],
+    );
+  }
+}

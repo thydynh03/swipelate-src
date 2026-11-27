@@ -1,0 +1,258 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:google_mlkit_language_id/google_mlkit_language_id.dart';
+import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
+import 'package:google_mlkit_translation/google_mlkit_translation.dart';
+import 'package:http/http.dart' as http;
+
+const bridge = MethodChannel('com.swipelate/mobile');
+const maxTranslationChars = 5000;
+const apiEndpoint = String.fromEnvironment(
+  'SWIPELATE_API',
+  defaultValue: 'https://quick-translate-stats.request-desk.workers.dev',
+);
+
+class ApiError implements Exception {
+  const ApiError(this.message, [this.status]);
+  final String message;
+  final int? status;
+
+  @override
+  String toString() => message;
+}
+
+typedef Json = Map<String, dynamic>;
+
+class Translation {
+  const Translation(
+    this.text,
+    this.source,
+    this.target, {
+    this.offline = false,
+  });
+  factory Translation.fromJson(Json data) => Translation(
+    data['text'] as String,
+    data['source'] as String? ?? '',
+    data['target'] as String,
+  );
+  final String text;
+  final String source;
+  final String target;
+  final bool offline;
+}
+
+class SwipelateApi {
+  SwipelateApi({http.Client? client}) : _client = client ?? http.Client();
+  final http.Client _client;
+
+  Future<Json> request(String path, {Json? body, String? token}) async {
+    final url = Uri.parse('$apiEndpoint$path');
+    final headers = {
+      'Content-Type': 'application/json',
+      'Accept-Language': 'vi',
+      if (token != null) 'Authorization': 'Bearer $token',
+    };
+    try {
+      final response =
+          await (body == null
+                  ? _client.get(url, headers: headers)
+                  : _client.post(url, headers: headers, body: jsonEncode(body)))
+              .timeout(const Duration(seconds: 24));
+      final decoded = jsonDecode(utf8.decode(response.bodyBytes)) as Json;
+      if (response.statusCode >= 400) {
+        throw ApiError(
+          decoded['error'] as String? ?? 'Dịch vụ đang tạm ngưng.',
+          response.statusCode,
+        );
+      }
+      return decoded;
+    } on ApiError {
+      rethrow;
+    } on Exception {
+      throw const ApiError('Không kết nối được dịch vụ. Hãy thử lại.');
+    }
+  }
+
+  Future<Map<String, String>> languages() async {
+    final api = await request('/v1/mobile/languages');
+    return {
+      for (final language in api['languages'] as List)
+        if (language['language'] is String && language['name'] is String)
+          language['language'] as String: language['name'] as String,
+    };
+  }
+
+  Future<List<Translation>> translate(
+    List<String> items, {
+    String source = 'auto',
+    String target = 'auto',
+  }) async {
+    try {
+      final data = await request(
+        '/v1/mobile/translate',
+        body: {'items': items, 'source': source, 'target': target},
+      );
+      final results = (data['translations'] as List)
+          .cast<Json>()
+          .map(Translation.fromJson)
+          .toList();
+      if (results.length != items.length) {
+        throw const ApiError('Dịch vụ trả kết quả thiếu.');
+      }
+      return results;
+    } on ApiError catch (error) {
+      if (error.status != null && error.status! < 500 && error.status != 429) {
+        rethrow;
+      }
+      try {
+        return await _offline(items, source, target);
+      } on Exception {
+        throw error;
+      }
+    }
+  }
+
+  Future<List<Translation>> _offline(
+    List<String> items,
+    String source,
+    String target,
+  ) async {
+    if (!await modelsReady()) throw const ApiError('Cần tải gói Anh ↔ Việt.');
+    final identifier = LanguageIdentifier(confidenceThreshold: 0.4);
+    final translators = <String, OnDeviceTranslator>{};
+    try {
+      final output = <Translation>[];
+      for (final value in items) {
+        final from = source == 'auto'
+            ? await identifier.identifyLanguage(value)
+            : source;
+        final to = target == 'auto' ? (from == 'vi' ? 'en' : 'vi') : target;
+        if (!{'en', 'vi'}.contains(from) || !{'en', 'vi'}.contains(to)) {
+          throw const ApiError('Gói offline hiện hỗ trợ Anh ↔ Việt.');
+        }
+        final text = from == to
+            ? value
+            : await translators
+                  .putIfAbsent(
+                    from,
+                    () => OnDeviceTranslator(
+                      sourceLanguage: from == 'vi'
+                          ? TranslateLanguage.vietnamese
+                          : TranslateLanguage.english,
+                      targetLanguage: to == 'vi'
+                          ? TranslateLanguage.vietnamese
+                          : TranslateLanguage.english,
+                    ),
+                  )
+                  .translateText(value);
+        output.add(Translation(text, from, to, offline: true));
+      }
+      return output;
+    } finally {
+      await identifier.close();
+      for (final translator in translators.values) {
+        await translator.close();
+      }
+    }
+  }
+
+  Future<bool> modelsReady() async {
+    final models = OnDeviceTranslatorModelManager();
+    return await models.isModelDownloaded('vi') &&
+        await models.isModelDownloaded('en');
+  }
+
+  Future<void> downloadModels() async {
+    final models = OnDeviceTranslatorModelManager();
+    for (final code in ['en', 'vi']) {
+      if (!await models.isModelDownloaded(code) &&
+          !await models.downloadModel(code, isWifiRequired: false)) {
+        throw const ApiError('Tải gói ngôn ngữ chưa hoàn tất. Hãy thử lại.');
+      }
+    }
+  }
+}
+
+class TextRegion {
+  const TextRegion(this.text, this.x, this.y, this.w, this.h);
+  final String text;
+  final double x, y, w, h;
+
+  Json toJson(String translated) => {
+    'text': translated,
+    'x': x,
+    'y': y,
+    'w': w,
+    'h': h,
+  };
+}
+
+enum OcrScript {
+  latin('Latin'),
+  chinese('Trung'),
+  japanese('Nhật'),
+  korean('Hàn');
+
+  const OcrScript(this.label);
+  final String label;
+}
+
+Future<List<TextRegion>> recognize(
+  String path,
+  int width,
+  int height,
+  OcrScript script,
+) async {
+  final recognizer = TextRecognizer(
+    script: TextRecognitionScript.values.byName(script.name),
+  );
+  try {
+    final output = await recognizer.processImage(InputImage.fromFilePath(path));
+    return [
+      for (final block in output.blocks)
+        if (block.text.trim().isNotEmpty)
+          TextRegion(
+            block.text,
+            block.boundingBox.left / width,
+            block.boundingBox.top / height,
+            block.boundingBox.width / width,
+            block.boundingBox.height / height,
+          ),
+    ];
+  } finally {
+    await recognizer.close();
+  }
+}
+
+Future<File> tempImage(Uint8List bytes) async {
+  final dir = await Directory.systemTemp.createTemp('swipelate_image_');
+  return File('${dir.path}/image.png').writeAsBytes(bytes);
+}
+
+const fallbackLanguages = {
+  'vi': 'Tiếng Việt',
+  'en': 'Tiếng Anh',
+  'ja': 'Tiếng Nhật',
+  'zh-CN': 'Tiếng Trung (Giản thể)',
+  'zh-TW': 'Tiếng Trung (Phồn thể)',
+  'ko': 'Tiếng Hàn',
+  'fr': 'Tiếng Pháp',
+  'de': 'Tiếng Đức',
+  'th': 'Tiếng Thái',
+  'es': 'Tiếng Tây Ban Nha',
+};
+
+class TranslationAttribution extends StatelessWidget {
+  const TranslationAttribution({super.key});
+
+  @override
+  Widget build(BuildContext context) => Image.asset(
+    'assets/google-translate.png',
+    width: 132,
+    alignment: Alignment.centerLeft,
+    semanticLabel: 'Powered by Google Translate',
+  );
+}
