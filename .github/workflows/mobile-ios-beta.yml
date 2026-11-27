@@ -15,8 +15,12 @@ jobs:
   ipa:
     runs-on: macos-15
     timeout-minutes: 25
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Install Flutter
         run: |
           git clone --depth 1 --branch 3.38.5 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
@@ -28,10 +32,18 @@ jobs:
           flutter precache --ios
       - name: Build device IPA with Action Extension
         run: bash mobile/ios/build-beta-ipa.sh
-      - name: Upload IPA for MobAI signing
-        uses: actions/upload-artifact@v4
-        with:
-          name: swipelate-ios-beta
-          path: mobile/build/ios/beta/Swipelate-beta-unsigned.ipa
-          if-no-files-found: error
-          retention-days: 3
+      - name: Attach IPA to private draft for MobAI
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRAFT_ID: "460631125"
+        run: |
+          set -euo pipefail
+          test "$(gh repo view "$GITHUB_REPOSITORY" --json isPrivate --jq .isPrivate)" = true
+          draft="$(gh api "repos/$GITHUB_REPOSITORY/releases/$DRAFT_ID" --jq .draft)"
+          test "$draft" = true
+          ipa="mobile/build/ios/beta/Swipelate-beta-unsigned.ipa"
+          name="Swipelate-beta-$GITHUB_SHA.ipa"
+          gh api --method POST \
+            "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$DRAFT_ID/assets?name=$name" \
+            -H "Content-Type: application/octet-stream" --input "$ipa" \
+            --jq '{id,name,state,size,digest}'
