@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:webview_flutter/webview_flutter.dart';
 
 import 'services.dart';
 import 'translate.dart';
@@ -40,6 +41,9 @@ class _WritingViewState extends State<WritingView> {
   final _storage = const FlutterSecureStorage();
   final _email = TextEditingController();
   final _otp = TextEditingController();
+  final _promo = TextEditingController();
+  List<Json> _changes = [];
+  bool _upgradeNeeded = false;
   final _draft = TextEditingController();
   final _result = TextEditingController();
   String? _token, _emailSent, _error, _meaning, _warning;
@@ -87,6 +91,7 @@ class _WritingViewState extends State<WritingView> {
     setState(() {
       _busy = true;
       _error = null;
+      _upgradeNeeded = false;
     });
     try {
       await action();
@@ -100,7 +105,10 @@ class _WritingViewState extends State<WritingView> {
           });
         }
       }
-      if (mounted) setState(() => _error = failure.message);
+      if (mounted) setState(() {
+        _error = failure.message;
+        _upgradeNeeded = failure.status == 402;
+      });
     } on Exception {
       if (mounted) {
         setState(() => _error = 'Thao tác chưa hoàn tất. Hãy thử lại.');
@@ -159,7 +167,28 @@ class _WritingViewState extends State<WritingView> {
     }
   }
 
+  Future<void> _redeem() async {
+    final code = _promo.text.trim();
+    if (code.isEmpty) return;
+    await widget.api.request('/redeem', token: _token, body: {'code': code});
+    _promo.clear();
+    await _loadAccount();
+  }
+
+  void _openUpgrade() {
+    final controller = WebViewController()
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..loadRequest(Uri.parse('https://swipelate.com/pricing.html'));
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => Scaffold(
+        appBar: AppBar(title: const Text('Swipelate Pro')),
+        body: SafeArea(child: WebViewWidget(controller: controller)),
+      ),
+    ));
+  }
+
   void _clearResult() {
+    _changes = [];
     _result.clear();
     _hasResult = false;
     _invalidateMeaning();
@@ -172,7 +201,8 @@ class _WritingViewState extends State<WritingView> {
     _loadingMeaning = false;
   }
 
-  Future<void> _polish() async {
+  Future<void> _polish({bool alternative = false}) async {
+    final previous = alternative ? _result.text.trim() : null;
     final draft = _draft.text.trim();
     if (draft.isEmpty) return;
     if (draft.runes.length > 1000) {
@@ -196,6 +226,7 @@ class _WritingViewState extends State<WritingView> {
       token: _token,
       body: {
         'text': input,
+        if (previous != null && previous.isNotEmpty) 'previous': previous,
         if (fromVietnamese) 'source': draft,
         'tone': _tone,
         'lang': language,
@@ -207,6 +238,8 @@ class _WritingViewState extends State<WritingView> {
       _warning = response['warning'] as String?;
       _remaining = response['remaining'] as int? ?? _remaining;
       if (_language == language && _draft.text.trim() == draft) {
+        _invalidateMeaning();
+        _changes = (response['changes'] as List? ?? []).whereType<Json>().toList();
         _result.text = response['text'] as String;
         _hasResult = true;
       }
@@ -250,6 +283,7 @@ class _WritingViewState extends State<WritingView> {
   void dispose() {
     _email.dispose();
     _otp.dispose();
+    _promo.dispose();
     _draft.dispose();
     _result.dispose();
     super.dispose();
@@ -276,6 +310,11 @@ class _WritingViewState extends State<WritingView> {
         const Padding(
           padding: EdgeInsets.only(top: 14),
           child: LinearProgressIndicator(),
+        ),
+      if (_upgradeNeeded)
+        TextButton(
+          onPressed: _openUpgrade,
+          child: const Text('Hết lượt thử. Xem hướng dẫn nâng cấp Pro'),
         ),
       if (_error != null)
         Padding(
@@ -361,6 +400,17 @@ class _WritingViewState extends State<WritingView> {
       if (DateTime.tryParse(_account![field] as String? ?? '') case final date?)
         Text('${field == 'pro_until' ? 'Pro đến' : 'Gia hạn đến'}: '
             '${date.toLocal().day}/${date.toLocal().month}/${date.toLocal().year}'),
+    TextButton(onPressed: _openUpgrade, child: const Text('Nâng cấp Swipelate Pro')),
+    TextField(
+      controller: _promo,
+      enabled: !_busy,
+      maxLength: 40,
+      decoration: const InputDecoration(labelText: 'Mã khuyến mãi'),
+    ),
+    TextButton(
+      onPressed: _busy ? null : () => _working(_redeem),
+      child: const Text('Áp dụng mã'),
+    ),
     const SizedBox(height: 6),
     LanguageButton(
       value: _language,
@@ -425,6 +475,7 @@ class _WritingViewState extends State<WritingView> {
                 ? null
                 : (_) => setState(() {
                     _tone = tone.key;
+                    _clearResult();
                   }),
           ),
       ],
@@ -442,11 +493,25 @@ class _WritingViewState extends State<WritingView> {
         controller: _result,
         minLines: 2,
         maxLines: 8,
-        onChanged: (_) => setState(_invalidateMeaning),
+        onChanged: (_) => setState(() {
+          _invalidateMeaning();
+          _changes = [];
+        }),
         decoration: const InputDecoration(
           labelText: 'Câu trả lời',
           alignLabelWithHint: true,
         ),
+      ),
+      if (_tone == 'fix')
+        for (final change in _changes)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text('${change['from']} → ${change['to']}: ${change['why']}'),
+          ),
+      TextButton(
+        onPressed: _busy || _result.text.trim().isEmpty
+            ? null : () => _working(() => _polish(alternative: true)),
+        child: const Text('Viết kiểu khác'),
       ),
       if (_warning?.isNotEmpty == true)
         Padding(

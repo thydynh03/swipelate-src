@@ -61,6 +61,9 @@ class SwipelateApi {
                   ? _client.get(url, headers: headers)
                   : _client.post(url, headers: headers, body: jsonEncode(body)))
               .timeout(const Duration(seconds: 24));
+      if (response.statusCode == 404 && path.startsWith('/v1/mobile/')) {
+        throw const ApiError('Dịch vụ mobile chưa được bật trên máy chủ. Hãy thử lại sau.', 404);
+      }
       final decoded = jsonDecode(utf8.decode(response.bodyBytes)) as Json;
       if (response.statusCode >= 400) {
         throw ApiError(
