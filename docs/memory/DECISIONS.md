@@ -43,3 +43,5 @@
 
 - 2026-12-02 (refs #83): Backend download guards own active-slot cleanup, including errors; the UI shares a listener across tab switches, waits for it before starting, and reconciles backend snapshots only where no newer local event exists. Failed starts return to a retryable state.
 - 2026-12-02 (refs #93): Claude, DeepL, OpenAI, Oxford and model downloads reuse engine::http(). Keep API deadlines on each request (Claude caller-supplied, DeepL 15s, OpenAI local 90s/remote 30s, Oxford 5s). Reqwest only exposes connect_timeout on ClientBuilder, so the shared client uses the downloader's 20s connection limit; downloads retain no total deadline.
+
+- 2026-12-02 (refs #94): Stop the per-display SCALE replacement as explicitly requested when tao compatibility cannot be established. tao 0.37.1 set_outer_position divides by the receiving window's current backingScaleFactor; display frames and scales alone cannot determine its physical input. Evidence and counterexample: docs/issue-94-coordinate-blocker.md. No code/test changes; issue remains open.
