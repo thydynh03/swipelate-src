@@ -313,15 +313,21 @@ static LIVE: AtomicBool = AtomicBool::new(false);
 /// Whether the overlay is asking what live mode should follow.
 static CHOOSING: AtomicBool = AtomicBool::new(false);
 /// The session of the newest listener, and whether the app opened the captions for it.
+static CAPTION_LIFECYCLE: Mutex<()> = Mutex::new(());
 static LISTENER: AtomicU64 = AtomicU64::new(0);
 static CAPTIONS_OPENED: AtomicBool = AtomicBool::new(false);
 
 /// Leaves Windows' captions as they were found: back in place, and closed
 /// when the app had opened them. Also called when the app quits.
 pub fn leave_captions() {
+    let _lifecycle = CAPTION_LIFECYCLE.lock();
+    leave_captions_owned(LISTENER.load(Ordering::SeqCst));
+}
+
+fn leave_captions_owned(session: u64) {
     platform::hide_live_captions(false);
     if CAPTIONS_OPENED.swap(false, Ordering::SeqCst) {
-        platform::close_live_captions();
+        platform::close_live_captions_owned(session);
     }
 }
 /// How often the screen is compared with the last reading.
@@ -697,7 +703,9 @@ pub fn live_listen(app: AppHandle, language: Option<String>) {
     if download {
         log(format!("live: speech pack for {language:?} missing, Live Captions offers the download"));
     }
-    let opened = match platform::start_live_captions() {
+    let _lifecycle = CAPTION_LIFECYCLE.lock();
+    let session = SESSION.fetch_add(1, Ordering::SeqCst) + 1;
+    let opened = match platform::start_live_captions_owned(session) {
         Ok(opened) => opened,
         Err(error) => {
             let _ = window.hide();
@@ -706,7 +714,6 @@ pub fn live_listen(app: AppHandle, language: Option<String>) {
         }
     };
     let screen = *SCREEN.lock();
-    let session = SESSION.fetch_add(1, Ordering::SeqCst) + 1;
     LIVE.store(true, Ordering::SeqCst);
     platform::hide_overlay(&window);
     let _ = window.set_ignore_cursor_events(true);
@@ -753,6 +760,16 @@ fn listen(app: AppHandle, session: u64, screen: Rect) {
 
     while alive() {
         std::thread::sleep(LISTEN_TICK);
+        if !alive() { break; }
+        if let Some(error) = platform::live_captions_error(session) {
+            let _lifecycle = CAPTION_LIFECYCLE.lock();
+            if alive() {
+                end_live(&app);
+                leave_captions_owned(session);
+                popup::show_error(&app, &error, None);
+            }
+            break;
+        }
         let Some(caption) = platform::live_captions() else {
             if hide {
                 // Still starting, with nothing heard yet: out of sight already.
@@ -815,8 +832,9 @@ fn listen(app: AppHandle, session: u64, screen: Rect) {
         }
     }
     // Unless a newer listener has taken the captions over meanwhile.
+    let _lifecycle = CAPTION_LIFECYCLE.lock();
     if LISTENER.load(Ordering::SeqCst) == session {
-        leave_captions();
+        leave_captions_owned(session);
     }
 }
 

@@ -960,3 +960,8 @@ mod ocr_tests {
         println!("magnified {}x: {:?}", magnification(rect.right - rect.left, rect.bottom - rect.top), ocr_lines(rect, None).unwrap());
     }
 }
+
+
+pub fn start_live_captions_owned(_generation: u64) -> anyhow::Result<bool> { start_live_captions() }
+pub fn close_live_captions_owned(_generation: u64) { close_live_captions(); }
+pub fn live_captions_error(_generation: u64) -> Option<String> { None }
