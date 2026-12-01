@@ -94,6 +94,13 @@ Then perform an authorized owner test and inspect the health timestamp/category.
   trial behavior and test both states before charging.
 - Check `POLISH_PAUSED`, `COST_CAP_USD`, current provider/model availability and
   a fresh successful AI health result. A configured secret alone is insufficient.
+- Confirm `MOBILE_API` and `MOBILE_POLISH` in `server/wrangler.toml` remain `"off"`
+  unless intentionally enabling mobile endpoints (both default off in router and
+  `wrangler.toml`; `MOBILE_POLISH = "on"` also requires `MOBILE_API = "on"`). When
+  off, `/v1/mobile/*` returns 404 across all methods (including `OPTIONS`/`HEAD`)
+  and path variants before any auth, D1 access, or AI call. Desktop/web/admin
+  and shared `/auth/*` or `/me` routes are unaffected. `server/wrangler.mobile-beta.toml`
+  sets `MOBILE_API = "on"` and `MOBILE_POLISH = "off"`.
 - Apply migration, test admin authentication, grant/extend/revoke and payment
   reconciliation, then approve deployment separately. Verify the companion
   server-audit branch's removal of existing polish content logging before release.

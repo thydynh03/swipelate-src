@@ -35,14 +35,15 @@ test("desktop and mobile persist only metadata, including provider error paths",
     const stmt = DB.prepare(sql);
     return { ...stmt, bind(...values) { bound.push(...values); return stmt.bind(...values); } };
   } };
+  const mobileEnv = { DB: observedDB, ANTHROPIC_KEY: "test", MOBILE_API: "on", MOBILE_POLISH: "on" };
   for (const path of ["/polish", "/v1/mobile/polish"]) {
-    const response = await worker.fetch(request(path, token), { DB: observedDB, ANTHROPIC_KEY: "test" });
+    const response = await worker.fetch(request(path, token), path.startsWith("/v1/mobile/") ? mobileEnv : { DB: observedDB, ANTHROPIC_KEY: "test" });
     assert.equal(response.status, 200);
     assert.equal((await response.json()).text, output);
   }
   fail = true;
   for (const path of ["/polish", "/v1/mobile/polish"]) {
-    assert.equal((await worker.fetch(request(path, token), { DB: observedDB, ANTHROPIC_KEY: "test" })).status, 503);
+    assert.equal((await worker.fetch(request(path, token), path.startsWith("/v1/mobile/") ? mobileEnv : { DB: observedDB, ANTHROPIC_KEY: "test" })).status, 503);
   }
   const rows = sqlite.prepare("SELECT * FROM polish_logs").all();
   assert.equal(rows.length, 2);

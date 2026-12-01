@@ -41,6 +41,40 @@ function tooFast(address, now) {
   return slot.count > PER_MINUTE;
 }
 
+const notFound = () => json({ error: "not found" }, 404);
+const isSwitchOn = (value) => value === "on";
+
+function decodePath(raw) {
+  let current = raw;
+  for (let i = 0; i < 4; i++) {
+    try {
+      const next = decodeURIComponent(current);
+      if (next === current) break;
+      current = next;
+    } catch {
+      const next = current.replace(/%(?:2[0-9a-fA-F]|3[0-9a-fA-F]|[4-6][0-9a-fA-F]|7[0-9a-eA-E])/g, (m) =>
+        String.fromCharCode(parseInt(m.slice(1), 16)),
+      );
+      if (next === current) break;
+      current = next;
+    }
+  }
+  return current;
+}
+
+function normalizePath(pathname) {
+  const decoded = decodePath(pathname);
+  let resolved = decoded;
+  try {
+    resolved = new URL(decoded.startsWith("/") ? decoded : "/" + decoded, "https://route.invalid").pathname;
+  } catch {}
+  const collapsed = resolved.replace(/\/+/g, "/").toLowerCase();
+  return collapsed.length > 1 ? collapsed.replace(/\/+$/, "") : collapsed;
+}
+
+const isMobilePath = (path) => path === "/v1/mobile" || path.startsWith("/v1/mobile/");
+const isMobilePolishPath = (path) => path === "/v1/mobile/polish" || path.startsWith("/v1/mobile/polish/");
+
 const ROUTES = {
   "POST /admin/pro/sign-out-devices": signOutDevices,
   "GET /billing/plans": publicPlans,
@@ -96,6 +130,11 @@ export default {
   },
   async fetch(request, env) {
     const url = new URL(request.url);
+    const normalizedPath = normalizePath(url.pathname);
+    if (isMobilePath(normalizedPath)) {
+      if (!isSwitchOn(env?.MOBILE_API)) return notFound();
+      if (isMobilePolishPath(normalizedPath) && !isSwitchOn(env?.MOBILE_POLISH)) return notFound();
+    }
     if (request.method === "OPTIONS") return new Response(null, { headers: CORS });
 
     const route = ROUTES[`${request.method} ${url.pathname}`];
@@ -218,6 +257,6 @@ export default {
       });
     }
 
-    return json({ error: "not found" }, 404);
+    return notFound();
   },
 };

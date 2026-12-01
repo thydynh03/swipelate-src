@@ -60,6 +60,10 @@ namespace_id = "1005"
   period = 60
 
 [vars]
+# "on" enables /v1/mobile/* routes; anything else or unset keeps them off (404).
+MOBILE_API = "off"
+# "on" enables /v1/mobile/polish (requires MOBILE_API = "on" as well).
+MOBILE_POLISH = "off"
 # Set a daily character ceiling explicitly before enabling the mobile beta.
 MOBILE_TRANSLATION_DAILY_CHARS = "0"
 MAIL_PROVIDER = "resend"
