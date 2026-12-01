@@ -425,7 +425,7 @@ pub async fn download_files(
         if length > 0 && received != length {
             bail!("Tải {file} bị ngắt giữa chừng");
         }
-        fs::rename(&partial, dir.join(name))?;
+        crate::file_move::replace(&partial, &dir.join(name))?;
         base += share;
     }
     fs::write(dir.join(READY_MARKER), "")?;

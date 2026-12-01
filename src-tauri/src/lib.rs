@@ -13,6 +13,7 @@ mod capture;
 mod clipboard;
 mod engine;
 mod features;
+mod file_move;
 mod history;
 mod platform;
 mod popup;
@@ -234,16 +235,24 @@ fn register_hotkeys(app: &AppHandle) -> Vec<String> {
 }
 
 #[tauri::command]
-fn get_settings(app: AppHandle) -> Settings {
+fn get_settings(app: AppHandle, window: tauri::WebviewWindow) -> Settings {
     let mut settings = app.state::<AppState>().settings.read().clone();
     // The account session stays on this side; see `account.rs`.
     settings.account_token.clear();
+    if window.label() != "main" {
+        settings.deepl_key.clear();
+        settings.anthropic_key.clear();
+        settings.openai_key.clear();
+        settings.oxford_app_id.clear();
+        settings.oxford_app_key.clear();
+    }
     settings
 }
 
 /// Saves the settings and applies them. Returns shortcuts that are taken.
 #[tauri::command]
-fn save_settings(app: AppHandle, mut settings: Settings) -> Result<Vec<String>, String> {
+fn save_settings(app: AppHandle, window: tauri::WebviewWindow, mut settings: Settings) -> Result<Vec<String>, String> {
+    if window.label() != "main" { return Err("Only the settings window may save settings".into()); }
     // The settings window never holds the session: keep the one signed in.
     {
         let state = app.state::<AppState>();

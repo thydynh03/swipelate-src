@@ -790,7 +790,7 @@ pub fn set_caption_language(language: &str) -> bool {
 }
 
 pub fn start_live_captions() -> anyhow::Result<bool> {
-    live_audio::start()
+    live_audio::start(0)
 }
 
 // --------------------------------------------------------------- clipboard
@@ -1058,3 +1058,10 @@ mod tests {
         }
     }
 }
+
+
+pub fn start_live_captions_owned(generation: u64) -> anyhow::Result<bool> {
+    live_audio::start(generation)
+}
+pub fn close_live_captions_owned(generation: u64) { live_audio::close_owned(generation); }
+pub fn live_captions_error(generation: u64) -> Option<String> { live_audio::take_error(generation) }

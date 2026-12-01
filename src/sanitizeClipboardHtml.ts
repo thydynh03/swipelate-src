@@ -1,0 +1,42 @@
+// Rebuild rich text from an inert template. Never copy arbitrary attributes,
+// URLs, SVG/MathML, images, or CSS capable of fetching resources.
+const tags = new Set("p div span br b strong i em u s del sub sup blockquote pre code ul ol li table thead tbody tfoot tr td th h1 h2 h3 h4 h5 h6 hr a".split(" "));
+const drop = new Set("script style iframe object embed template svg math form input video audio source link meta base".split(" "));
+const styles: Record<string, RegExp> = {
+  color: /^(#[\da-f]{3,8}|[a-z]+|rgba?\([\d\s.,%]+\))$/i,
+  "background-color": /^(#[\da-f]{3,8}|[a-z]+|rgba?\([\d\s.,%]+\))$/i,
+  "font-weight": /^(normal|bold|[1-9]00)$/,
+  "font-style": /^(normal|italic|oblique)$/,
+  "text-align": /^(left|right|center|justify|start|end)$/,
+  "text-decoration-line": /^(none|underline|line-through|overline)( (underline|line-through|overline))*$/,
+  "white-space": /^(normal|pre|pre-wrap|pre-line)$/,
+};
+
+export function sanitizeClipboardHtml(html: string): string {
+  const input = document.createElement("template");
+  input.innerHTML = html;
+  const output = document.createElement("div");
+  function copy(node: Node, parent: Node, depth: number) {
+    if (depth > 100) return;
+    if (node.nodeType === Node.TEXT_NODE) {
+      parent.appendChild(document.createTextNode(node.textContent ?? ""));
+      return;
+    }
+    if (!(node instanceof HTMLElement)) return;
+    const tag = node.localName;
+    if (drop.has(tag)) return;
+    let target = parent;
+    if (tags.has(tag)) {
+      const clean = document.createElement(tag);
+      for (const [property, allowed] of Object.entries(styles)) {
+        const value = node.style.getPropertyValue(property).trim();
+        if (allowed.test(value)) clean.style.setProperty(property, value);
+      }
+      parent.appendChild(clean);
+      target = clean;
+    }
+    for (const child of node.childNodes) copy(child, target, depth + 1);
+  }
+  for (const child of input.content.childNodes) copy(child, output, 0);
+  return output.innerHTML;
+}

@@ -124,7 +124,7 @@ struct LiveSession {
 }
 
 static LANGUAGE: Mutex<String> = Mutex::new(String::new());
-static NEXT_GEN: AtomicU64 = AtomicU64::new(1);
+static ERROR: Mutex<Option<(u64, String)>> = Mutex::new(None);
 static STATE: Mutex<Option<LiveSession>> = Mutex::new(None);
 
 fn append_committed(committed: &mut String, piece: &str) {
@@ -177,6 +177,7 @@ unsafe fn start_recognition_task(recognizer: *mut AnyObject, session_gen: u64) -
         let old_task = {
             let mut guard = STATE.lock();
             let Some(session) = guard.as_mut() else { return };
+
             if session.session_gen != session_gen || session.task.0 != my_task {
                 return;
             }
@@ -230,6 +231,7 @@ unsafe extern "C-unwind" fn did_output(
         let (retired_req, retired_task) = {
             let mut guard = STATE.lock();
             let Some(session) = guard.as_mut() else { return };
+            if session.stream.0 != _stream as usize { return; }
             let mut retired = (Obj(0), Obj(0));
             if session.task.0 == 0 || session.task_started.elapsed() >= TASK_ROTATE_AFTER {
                 let piece = std::mem::take(&mut session.current);
@@ -265,10 +267,16 @@ unsafe extern "C-unwind" fn did_stop(
     _stream: *mut AnyObject,
     error: *mut AnyObject,
 ) {
-    if !error.is_null() {
-        let msg = nserror_message(error, "SCStream stopped");
-        crate::log(format!("live audio: stream stopped: {msg}"));
-    }
+    let retired = {
+        let mut guard = STATE.lock();
+        if !guard.as_ref().is_some_and(|session| session.stream.0 == _stream as usize) { return; }
+        let session = guard.take().unwrap();
+        let message = nserror_message(error, "System audio capture stopped");
+        *ERROR.lock() = Some((session.session_gen, message));
+        session
+    };
+    // Dispose outside STATE; Speech cancellation may call back into STATE.
+    std::thread::spawn(move || dispose(retired));
 }
 
 fn output_class() -> Option<&'static AnyClass> {
@@ -360,7 +368,7 @@ pub(super) fn set_caption_language(language: &str) -> bool {
     false
 }
 
-pub(super) fn start() -> anyhow::Result<bool> {
+pub(super) fn start(session_gen: u64) -> anyhow::Result<bool> {
     anyhow::ensure!(available(), "Dịch theo tiếng trên macOS cần macOS 13 trở lên");
     unsafe {
         anyhow::ensure!(
@@ -372,6 +380,7 @@ pub(super) fn start() -> anyhow::Result<bool> {
     ensure_speech_permission()?;
 
     close();
+    *ERROR.lock() = None;
 
     let (current_lang, _) = caption_languages();
     autoreleasepool(|_| unsafe {
@@ -477,7 +486,6 @@ pub(super) fn start() -> anyhow::Result<bool> {
             bottom: sub_top + 1,
         };
 
-        let session_gen = NEXT_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let (request, task) = start_recognition_task(recognizer_ptr, session_gen)
             .ok_or_else(|| anyhow::anyhow!("Không tạo được phiên nhận dạng giọng nói"))?;
 
@@ -507,11 +515,11 @@ pub(super) fn start() -> anyhow::Result<bool> {
         match rx.recv_timeout(Duration::from_secs(5)) {
             Ok(Ok(())) => Ok(true),
             Ok(Err(msg)) => {
-                close();
+                close_owned(session_gen);
                 anyhow::bail!("{msg}");
             }
             Err(_) => {
-                close();
+                close_owned(session_gen);
                 anyhow::bail!("ScreenCaptureKit: quá hạn bật thu âm thanh");
             }
         }
@@ -525,9 +533,28 @@ pub(super) fn live_captions() -> Option<super::super::Caption> {
     Some(super::super::Caption { text, rect: session.rect })
 }
 
+pub(super) fn take_error(generation: u64) -> Option<String> {
+    let mut error = ERROR.lock();
+    if error.as_ref().is_some_and(|(owner, _)| *owner == generation) {
+        error.take().map(|(_, message)| message)
+    } else { None }
+}
+
+pub(super) fn close_owned(generation: u64) {
+    let session = {
+        let mut state = STATE.lock();
+        if !state.as_ref().is_some_and(|s| s.session_gen == generation) { return; }
+        state.take()
+    };
+    if let Some(session) = session { dispose(session); }
+}
+
 pub(super) fn close() {
     let session = STATE.lock().take();
-    let Some(session) = session else { return };
+    if let Some(session) = session { dispose(session); }
+}
+
+fn dispose(session: LiveSession) {
     autoreleasepool(|_| unsafe {
         if session.request.0 != 0 {
             let _: () = msg_send![session.request.0 as *mut AnyObject, endAudio];
