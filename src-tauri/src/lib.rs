@@ -579,8 +579,16 @@ pub fn run() {
 
             let overlay = popup::create_window(&handle)?;
             platform::prepare_overlay(&overlay);
-            capture::create_window(&handle)?;
-            clipboard::create_window(&handle)?;
+            let capture_overlay = capture::create_window(&handle)?;
+            let clipboard_overlay = clipboard::create_window(&handle)?;
+            // Windows capture/clipboard windows need to accept keyboard focus.
+            #[cfg(target_os = "macos")]
+            {
+                platform::prepare_overlay(&capture_overlay);
+                platform::prepare_overlay(&clipboard_overlay);
+            }
+            #[cfg(not(target_os = "macos"))]
+            let _ = (capture_overlay, clipboard_overlay);
             clipboard::start(handle.clone());
             build_tray(&handle)?;
             register_hotkeys(&handle);
