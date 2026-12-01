@@ -334,6 +334,18 @@ export default function Popup() {
 
   const t = useT(appLang);
 
+  useEffect(() => {
+    if (state.mode === "hidden") return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        invoke("popup_close");
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [state.mode === "hidden"]);
+
   // Tell the window how tall the rendered card is.
   const fit = () => {
     if (!card.current) return;
@@ -456,7 +468,7 @@ export default function Popup() {
     <div className="card" ref={card} aria-busy={isLoading || isPartial}>
       <header className="bar">
         {trail.length > 0 && (
-          <button className="tool" onClick={back} title={t.popup_back}>
+          <button className="tool" onClick={back} title={t.popup_back} aria-label={t.popup_back}>
             <IconBack size={16} />
           </button>
         )}
@@ -477,13 +489,13 @@ export default function Popup() {
         <span className="tools">
           {result && (
             <>
-              <button className="tool" onClick={() => speak(source, result.from)} title={t.popup_speak}>
+              <button className="tool" onClick={() => speak(source, result.from)} title={t.popup_speak} aria-label={t.popup_speak}>
                 <IconSpeak size={16} />
               </button>
-              <button className={saved ? "tool on" : "tool"} onClick={toggleSave} title={saved ? t.popup_saved : t.popup_save}>
+              <button className={saved ? "tool on" : "tool"} onClick={toggleSave} title={saved ? t.popup_saved : t.popup_save} aria-label={saved ? t.popup_saved : t.popup_save}>
                 <IconBookmark size={16} filled={saved} />
               </button>
-              <button className="tool" onClick={copy} title={t.popup_copy}>
+              <button className="tool" onClick={copy} title={t.popup_copy} aria-label={t.popup_copy}>
                 {copied ? <IconCheck size={16} /> : <IconCopy size={16} />}
               </button>
             </>
@@ -498,10 +510,10 @@ export default function Popup() {
               {state.mode === "polish" ? <IconTranslate size={16} /> : <IconPolish size={16} />}
             </button>
           )}
-          <button className={pinned ? "tool on" : "tool"} onClick={togglePin} title={t.popup_pin}>
+          <button className={pinned ? "tool on" : "tool"} onClick={togglePin} title={t.popup_pin} aria-label={t.popup_pin}>
             <IconPin size={16} />
           </button>
-          <button className="tool" onClick={() => invoke("popup_close")} title={t.popup_close}>
+          <button className="tool" onClick={() => invoke("popup_close")} title={t.popup_close} aria-label={t.popup_close}>
             <IconClose size={16} />
           </button>
         </span>
