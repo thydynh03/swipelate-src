@@ -21,26 +21,28 @@ const paper = Color(0xfffaf7f2);
 const coral = Color(0xffa93742);
 const ink = Color(0xff28221f);
 
-ThemeData swipelateTheme() {
+ThemeData swipelateTheme({Brightness brightness = Brightness.light}) {
+  final dark = brightness == Brightness.dark;
   final scheme = ColorScheme.fromSeed(
     seedColor: coral,
-    primary: coral,
-    surface: Colors.white,
-    onSurface: ink,
+    brightness: brightness,
+    primary: dark ? const Color(0xffffb2b8) : coral,
+    surface: dark ? const Color(0xff211b1a) : Colors.white,
+    onSurface: dark ? const Color(0xfff2e5df) : ink,
   );
   final theme = ThemeData(
     useMaterial3: true,
     colorScheme: scheme,
-    scaffoldBackgroundColor: paper,
+    scaffoldBackgroundColor: dark ? const Color(0xff181312) : paper,
   );
   final border = OutlineInputBorder(
     borderRadius: BorderRadius.circular(12),
-    borderSide: const BorderSide(color: Color(0xffe2d9d1)),
+    borderSide: BorderSide(color: dark ? scheme.outline : const Color(0xffe2d9d1)),
   );
   return theme.copyWith(
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: Colors.white,
+      fillColor: scheme.surface,
       border: border,
       enabledBorder: border,
       contentPadding: const EdgeInsets.all(14),
@@ -58,19 +60,19 @@ ThemeData swipelateTheme() {
       ),
     ),
     textTheme: theme.textTheme.copyWith(
-      displaySmall: const TextStyle(
+      displaySmall: TextStyle(
         fontFamily: 'serif',
         fontSize: 40,
         height: 1.03,
-        color: ink,
+        color: scheme.onSurface,
         letterSpacing: -1.3,
       ),
-      titleLarge: const TextStyle(
+      titleLarge: TextStyle(
         fontSize: 21,
         fontWeight: FontWeight.w700,
-        color: ink,
+        color: scheme.onSurface,
       ),
-      bodyMedium: const TextStyle(fontSize: 15, height: 1.45, color: ink),
+      bodyMedium: TextStyle(fontSize: 15, height: 1.45, color: scheme.onSurface),
     ),
   );
 }
@@ -88,6 +90,8 @@ class SwipelateApp extends StatelessWidget {
     supportedLocales: const [Locale('vi')],
     localizationsDelegates: GlobalMaterialLocalizations.delegates,
     theme: swipelateTheme(),
+    darkTheme: swipelateTheme(brightness: Brightness.dark),
+    themeMode: ThemeMode.system,
     home: _Home(api: api, preferences: preferences),
   );
 }
@@ -164,7 +168,7 @@ class _HomeState extends State<_Home> {
     final shared = _shared;
     return Scaffold(
       appBar: AppBar(
-        backgroundColor: paper,
+        backgroundColor: Theme.of(context).scaffoldBackgroundColor,
         title: shared == null
             ? const Row(
                 children: [
@@ -250,8 +254,10 @@ class _HomeState extends State<_Home> {
       bottomNavigationBar: shared == null
           ? NavigationBar(
               selectedIndex: _tab,
-              backgroundColor: Colors.white,
-              indicatorColor: const Color(0xfff5ddd6),
+              backgroundColor: Theme.of(context).colorScheme.surface,
+              indicatorColor: Theme.of(context).brightness == Brightness.dark
+                  ? Theme.of(context).colorScheme.secondaryContainer
+                  : const Color(0xfff5ddd6),
               onDestinationSelected: (tab) => setState(() {
                 _tab = tab;
                 _readerOpened = _readerOpened || tab == 1;
