@@ -173,6 +173,70 @@ function getEngines(lang: AppLanguage = "vi"): { id: string; hint: string }[] {
 }
 
 
+function ProfileRow({
+  profile,
+  appLang,
+  t,
+  onChange,
+  onRemove,
+}: {
+  profile: Profile;
+  appLang: AppLanguage;
+  t: ReturnType<typeof useT>;
+  onChange: (patch: Partial<Profile>) => void;
+  onRemove: () => void;
+}) {
+  const [app, setApp] = useState(profile.app);
+  useEffect(() => {
+    setApp(profile.app);
+  }, [profile.app]);
+  const commitApp = () => {
+    const trimmed = app.trim().toLowerCase();
+    setApp(trimmed);
+    if (trimmed !== profile.app) onChange({ app: trimmed });
+  };
+  return (
+    <div className="profile" style={{ marginBottom: "8px" }}>
+      <input
+        aria-label="Tên file chạy"
+        placeholder="chrome.exe"
+        value={app}
+        onChange={(e) => setApp(e.target.value)}
+        onBlur={commitApp}
+      />
+      <select aria-label="Nguồn dịch" value={profile.engine} onChange={(e) => onChange({ engine: e.target.value })}>
+        <option value="">{t.default_engine}</option>
+        {Object.entries(ENGINE_NAMES).map(([id, name]) => (
+          <option key={id} value={id}>
+            {name}
+          </option>
+        ))}
+      </select>
+      <select
+        aria-label="Dịch sang"
+        value={profile.primary_lang}
+        onChange={(e) => onChange({ primary_lang: e.target.value })}
+      >
+        <option value="">{t.default_lang}</option>
+        {LANGUAGES.map(([code]) => (
+          <option key={code} value={code}>
+            {langName(code, appLang)}
+          </option>
+        ))}
+      </select>
+      <select aria-label={t.profile_tone} value={profile.tone ?? ""} onChange={(e) => onChange({ tone: e.target.value })}>
+        <option value="">{t.profile_default_tone}</option>
+        {POLISH_TONES.map((tone) => (
+          <option key={tone} value={tone}>
+            {t[`polish_tone_${tone}`]}
+          </option>
+        ))}
+      </select>
+      <button onClick={onRemove}>{t.remove_profile}</button>
+    </div>
+  );
+}
+
 export default function Settings() {
   const [tab, setTab] = useState<Tab>("general");
   // The version the app was updated from, until the notice about it is dismissed.
@@ -645,49 +709,18 @@ export default function Settings() {
                     <span>{t.profiles_title}</span>
                     <span className="badge-tag accent">{t.enhanced_mode_badge}</span>
                   </h3>
-                  {config.profiles.map((profile, index) => {
-                    const change = (patch: Partial<Profile>) =>
-                      update({ profiles: config.profiles.map((item, at) => (at === index ? { ...item, ...patch } : item)) });
-                    return (
-                      <div className="profile" key={index} style={{ marginBottom: "8px" }}>
-                        <input
-                          aria-label="Tên file chạy"
-                          placeholder="chrome.exe"
-                          defaultValue={profile.app}
-                          onBlur={(e) => change({ app: e.target.value.trim().toLowerCase() })}
-                        />
-                        <select aria-label="Nguồn dịch" value={profile.engine} onChange={(e) => change({ engine: e.target.value })}>
-                          <option value="">{t.default_engine}</option>
-                          {Object.entries(ENGINE_NAMES).map(([id, name]) => (
-                            <option key={id} value={id}>
-                              {name}
-                            </option>
-                          ))}
-                        </select>
-                        <select
-                          aria-label="Dịch sang"
-                          value={profile.primary_lang}
-                          onChange={(e) => change({ primary_lang: e.target.value })}
-                        >
-                          <option value="">{t.default_lang}</option>
-                          {LANGUAGES.map(([code]) => (
-                            <option key={code} value={code}>
-                              {langName(code, appLang)}
-                            </option>
-                          ))}
-                        </select>
-                        <select aria-label={t.profile_tone} value={profile.tone ?? ""} onChange={(e) => change({ tone: e.target.value })}>
-                          <option value="">{t.profile_default_tone}</option>
-                          {POLISH_TONES.map((tone) => (
-                            <option key={tone} value={tone}>
-                              {t[`polish_tone_${tone}`]}
-                            </option>
-                          ))}
-                        </select>
-                        <button onClick={() => update({ profiles: config.profiles.filter((_, at) => at !== index) })}>{t.remove_profile}</button>
-                      </div>
-                    );
-                  })}
+                  {config.profiles.map((profile, index) => (
+                    <ProfileRow
+                      key={index}
+                      profile={profile}
+                      appLang={appLang}
+                      t={t}
+                      onChange={(patch) =>
+                        update({ profiles: config.profiles.map((item, at) => (at === index ? { ...item, ...patch } : item)) })
+                      }
+                      onRemove={() => update({ profiles: config.profiles.filter((_, at) => at !== index) })}
+                    />
+                  ))}
                   <button
                     onClick={async () => {
                       const app = (await invoke<string | null>("last_app")) ?? "";
