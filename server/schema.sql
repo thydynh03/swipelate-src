@@ -133,9 +133,10 @@ CREATE TABLE IF NOT EXISTS admin_failures (
   first_at INTEGER NOT NULL
 );
 
--- Nhật ký các lần Trau chuốt qua gói Pro: câu gửi lên, câu gốc tiếng Việt, câu AI trả về.
+-- Nhật ký Trau chuốt chỉ ghi tài khoản, thời gian và token; không ghi nội dung.
+-- Các cột tone/lang/input/source/output cũ được ghi chuỗi rỗng để tương thích.
 -- Chỉ có các lần đi qua máy chủ Swipelate (người tự gắn key không đi qua đây).
--- Tự xoá sau LOG_DAYS ngày (mặc định 7). Đã ghi trong privacy.html.
+-- Dọn tối đa 100 dòng quá LOG_DAYS (mặc định 7) trên mỗi request, gồm nội dung cũ.
 CREATE TABLE IF NOT EXISTS polish_logs (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id INTEGER NOT NULL,

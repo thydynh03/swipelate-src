@@ -6,6 +6,7 @@
 
 import { clientNetwork, json, randomToken, readJson, sameText, sha256 } from "./util.js";
 import { MONTHLY_LIMIT, PRICE, month } from "./quota.js";
+import { logDays } from "./retention.js";
 
 const SESSION_TTL = 12 * 3600 * 1000;
 const NETWORK_TRIES = { max: 5, window: 15 * 60 * 1000 };
@@ -158,7 +159,7 @@ export async function listUsers(request, env) {
   return json({ users: results });
 }
 
-/** GET /admin/polish-logs?q=&before=&limit=: what was sent to the AI and what it wrote. */
+/** GET /admin/polish-logs?q=&before=&limit=: account/time and token counts only. */
 export async function listPolishLogs(request, env) {
   const params = new URL(request.url).searchParams;
   const limit = Math.min(Math.max(Number(params.get("limit")) || 50, 1), 200);
@@ -166,14 +167,14 @@ export async function listPolishLogs(request, env) {
   const q = (params.get("q") || "").trim().slice(0, 100);
   const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
   const { results } = await env.DB.prepare(
-    "SELECT l.id, l.at, l.tone, l.lang, l.input, l.source, l.output, l.input_tokens, l.output_tokens, u.email " +
+    "SELECT l.id, l.at, l.input_tokens, l.output_tokens, u.email " +
       "FROM polish_logs l JOIN users u ON u.id = l.user_id WHERE l.id < ?1 " +
-      "AND (?2 = '' OR l.input LIKE ?2 ESCAPE '\\' OR l.output LIKE ?2 ESCAPE '\\' OR l.source LIKE ?2 ESCAPE '\\' OR u.email LIKE ?2 ESCAPE '\\') " +
+      "AND (?2 = '' OR u.email LIKE ?2 ESCAPE '\\') " +
       "ORDER BY l.id DESC LIMIT ?3",
   )
     .bind(before, q ? like : "", limit)
     .all();
-  return json({ logs: results, log_days: Number(env.LOG_DAYS) || 7 });
+  return json({ logs: results, log_days: logDays(env) });
 }
 
 /** GET /admin/visitors?kind=app|web|&limit=: who pinged lately, with the admin's own IP to tell them apart. */

@@ -10,6 +10,7 @@ import { checkout, webhook } from "./billing.js";
 import * as admin from "./admin.js";
 import { contact } from "./contact.js";
 import * as features from "./features.js";
+import { cleanupPolishLogs } from "./retention.js";
 
 const KINDS = new Set(["app", "web"]);
 const ID = /^[A-Za-z0-9-]{8,64}$/;
@@ -69,6 +70,12 @@ const ROUTES = {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    try {
+      await cleanupPolishLogs(env);
+    } catch {
+      console.log("Polish retention cleanup failed");
+      return json({ error: "Lỗi máy chủ" }, 500);
+    }
     if (request.method === "OPTIONS") return new Response(null, { headers: CORS });
 
     const route = ROUTES[`${request.method} ${url.pathname}`];
@@ -76,9 +83,8 @@ export default {
       try {
         return await route(request, env);
       } catch (error) {
-        // Only the message: request bodies may hold the user's text.
-        if (url.pathname.startsWith("/v1/mobile/")) console.log("Mobile request failed:", url.pathname);
-        else console.log(`${url.pathname} failed: ${error.message}`);
+        // Provider/DB errors can echo user content. Log only the known route.
+        console.log("Request failed:", url.pathname);
         return json({ error: "Lỗi máy chủ" }, 500);
       }
     }

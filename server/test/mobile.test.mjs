@@ -62,11 +62,13 @@ test("mobile Trau chuốt uses existing Pro session and meters usage without sav
     { text: "Đơn #197 gửi ngày 3/12.", tone: "polite", lang: "en" }, token), env);
   assert.equal(response.status, 200);
   assert.match((await response.json()).text, /#197.*December 3/);
-  assert.equal(sqlite.prepare("SELECT COUNT(*) AS count FROM polish_logs").get().count, 0);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS count FROM polish_logs").get().count, 1);
   assert.ok(sqlite.prepare("SELECT COUNT(*) AS count FROM usage").get().count > 0);
   const desktop = await worker.fetch(request("/polish", { text: "Hello" }, token), env);
   assert.equal(desktop.status, 200);
-  assert.equal(sqlite.prepare("SELECT COUNT(*) AS count FROM polish_logs").get().count, 1);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS count FROM polish_logs").get().count, 2);
+  assert.ok(sqlite.prepare("SELECT * FROM polish_logs").all().every(row =>
+    row.input === "" && row.source === "" && row.output === "" && row.tone === "" && row.lang === ""));
 });
 
 
