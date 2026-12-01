@@ -177,7 +177,7 @@ unsafe fn start_recognition_task(recognizer: *mut AnyObject, session_gen: u64) -
         let old_task = {
             let mut guard = STATE.lock();
             let Some(session) = guard.as_mut() else { return };
-            if session.stream.0 != _stream as usize { return; }
+
             if session.session_gen != session_gen || session.task.0 != my_task {
                 return;
             }
