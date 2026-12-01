@@ -42,7 +42,7 @@ test("desktop and mobile persist only metadata, including provider error paths",
   }
   fail = true;
   for (const path of ["/polish", "/v1/mobile/polish"]) {
-    assert.equal((await worker.fetch(request(path, token), { DB: observedDB, ANTHROPIC_KEY: "test" })).status, 502);
+    assert.equal((await worker.fetch(request(path, token), { DB: observedDB, ANTHROPIC_KEY: "test" })).status, 503);
   }
   const rows = sqlite.prepare("SELECT * FROM polish_logs").all();
   assert.equal(rows.length, 2);
@@ -54,7 +54,7 @@ test("desktop and mobile persist only metadata, including provider error paths",
   }
 });
 
-test("cleanup is deterministic, bounded, indexed and runs even on rejected requests", async t => {
+test("cleanup is deterministic, bounded, indexed and runs on the daily schedule only", async t => {
   const { sqlite, DB } = database();
   const now = 1800000000000;
   t.mock.method(Date, "now", () => now);
@@ -65,11 +65,9 @@ test("cleanup is deterministic, bounded, indexed and runs even on rejected reque
   insert.run(now);
   const env = { DB, LOG_DAYS: "3" };
   const count = () => sqlite.prepare("SELECT COUNT(*) AS n FROM polish_logs").get().n;
-  for (const expected of [107, 7, 2]) {
-    assert.equal((await worker.fetch(request("/polish", "invalid"), env)).status, 401);
-    assert.equal(count(), expected);
-  }
-  await cleanupPolishLogs(env, now);
+  assert.equal((await worker.fetch(request("/polish", "invalid"), env)).status, 401);
+  assert.equal(count(), 207);
+  await worker.scheduled({}, env);
   assert.equal(count(), 2);
   const plan = sqlite.prepare("EXPLAIN QUERY PLAN SELECT id FROM polish_logs WHERE at < ? ORDER BY at, id LIMIT 100").all(now);
   assert.match(JSON.stringify(plan), /polish_logs_at/);
@@ -83,4 +81,19 @@ test("cleanup is deterministic, bounded, indexed and runs even on rejected reque
   const email = await listPolishLogs(new Request("https://local.test/admin/polish-logs?q=privacy%40example.test"), env);
   assert.equal((await email.json()).logs.length, 2);
   for (const value of [undefined, "NaN", "Infinity", "-1", "0"]) assert.equal(logDays({ LOG_DAYS: value }), 7);
+});
+
+test("retention failures cannot affect requests or CORS preflight", async t => {
+  t.mock.method(console, "log", () => {});
+  const env = { DB: { prepare() { throw new Error("private database failure"); } } };
+  await worker.scheduled({}, env);
+  const response = await worker.fetch(new Request("https://local.test/", {method:"OPTIONS"}), env);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("access-control-allow-origin"), "*");
+  assert.equal((await worker.fetch(new Request("https://local.test/missing"), env)).status, 404);
+});
+test("retention stops after its bounded batch budget", async () => {
+  let batches = 0;
+  await cleanupPolishLogs({DB:{prepare:()=>({bind:()=>({run:async()=>{batches++;return {meta:{changes:100}};}})})}});
+  assert.equal(batches,100);
 });

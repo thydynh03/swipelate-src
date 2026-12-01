@@ -75,14 +75,15 @@ const ROUTES = {
 };
 
 export default {
-  async fetch(request, env) {
-    const url = new URL(request.url);
+  async scheduled(_event, env) {
     try {
       await cleanupPolishLogs(env);
     } catch {
       console.log("Polish retention cleanup failed");
-      return json({ error: "Lỗi máy chủ" }, 500);
     }
+  },
+  async fetch(request, env) {
+    const url = new URL(request.url);
     if (request.method === "OPTIONS") return new Response(null, { headers: CORS });
 
     const route = ROUTES[`${request.method} ${url.pathname}`];

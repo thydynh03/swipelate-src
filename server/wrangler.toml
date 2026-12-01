@@ -73,3 +73,6 @@ CONTACT_NOTIFY = "thihtktk03@gmail.com"
 POLISH_PAUSED = "0"
 # Trần chi phí AI mỗi tài khoản mỗi tháng (USD) cho 3.000 lượt; gói thêm lượt nâng theo tỉ lệ.
 COST_CAP_USD = "0.8"
+
+[triggers]
+crons = ["0 3 * * *"]
