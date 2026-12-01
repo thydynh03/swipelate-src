@@ -1,0 +1,110 @@
+# Owner guide: Pro administration
+
+This guide lives under `server/docs/` to respect the server/stats-only change scope.
+
+## One-time setup (owner runs manually)
+
+Apply the additive migration before deploying the new Worker. From the repository's
+`server` directory, using the owner's authenticated Wrangler account:
+
+```sh
+npx wrangler d1 execute quick-translate-stats --remote --config wrangler.toml --file pro-admin.sql
+```
+
+It creates only `admin_audit`, its triggers, and `ai_health`. Existing `users`,
+`payments`, `promo_codes` and `features` are reused. Re-running is safe. The audit
+table rejects updates/deletes; its insert trigger changes the user's Pro expiry
+inside the same SQLite statement. Back up the database before any manual migration.
+
+No migration, deployment, production request, or real secret entry was performed
+as part of this implementation.
+
+## Using stats.html
+
+Sign in through the existing PIN gate. In **Quản lý Pro**, search an email and
+filter by status, then choose a user. Enter a required reason, action, and days.
+Grant and extend both add days from the later of now or the current expiry;
+neither shortens an existing subscription. Revoke asks for confirmation, resets
+expiry to zero, and removes paid access and the three-day grace period. Existing
+trial credits remain, and free feature switches still apply.
+
+Statuses: **pro** has an expiry in the future; **expired** has a nonzero past
+expiry; otherwise **trial** has trial credits and **free** has none. All status
+filters include the actual expiry. Pagination defaults to 25, maximum 100.
+
+The mutation request includes a client `request_id`. Retry the same request ID
+with exactly the same input after a network error; the original result is returned
+without applying days twice. Reusing an ID with different input returns 409.
+The page retains the ID for a failed submission while that page remains open.
+After reloading during an uncertain result, inspect audit history before repeating.
+Audit records contain session-hash actor, timestamp, reason, action and old/new
+expiry; all actions, including refund notes, are appended.
+
+**Thanh toán** lists payments by status and summarizes paid VND revenue by the
+UTC month of `paid_at`. Pending/non-VND payments are excluded from revenue.
+**Ghi chú hoàn tiền** records a note against the payment and user only. It does
+not change payment status, subtract revenue, revoke Pro or call a PayOS refund.
+Handle actual money movement separately through the owner's established process.
+
+**Trạng thái AI** reports whether the secret exists and the most recent provider
+result: `ok`, `auth_failed` (401/403), `rate_limited` (429), or `other`, with a
+completion timestamp. It makes no diagnostic AI request. A set secret does not
+prove validity; the last result can be stale. Failures return a clear temporary
+unavailability message, restoring any trial credits reserved for that call.
+Only category and timestamp are stored by this health feature, never user text,
+provider response bodies or a key. There is no key read/write endpoint.
+
+All `/admin/pro/*` routes require the existing `isAdmin` session check:
+`GET users`, `GET payments`, `GET audit`, `GET ai-health`, and `POST change`.
+The POST body is `{user_id, action, days, reason, request_id}`; `refund_note`
+also requires `payment_id`. Query parameters: `page`, `limit`, and `email` /
+`status` on users or `status` on payments. All dates are Unix milliseconds.
+
+## Replace the expired AI key: exact place and command
+
+The secret name is **ANTHROPIC_KEY**, read by `server/src/polish.js` and sent in
+Anthropic's `x-api-key` header. `server/wrangler.toml` sets the Worker name to
+**quick-translate-stats** and lists that secret in its secret-setup comment.
+This is the backend Worker, not the website Worker.
+
+Owner: open a terminal in `E:\Templates\swipelate-pro\server` and run:
+
+```sh
+npx wrangler secret put ANTHROPIC_KEY --name quick-translate-stats --config wrangler.toml
+```
+
+Paste the replacement only at Wrangler's hidden prompt. Never put it in command
+arguments, the app, Git, a dashboard field, a test fixture or a support message.
+This command changes the live Worker secret; only the owner should run it.
+Then perform an authorized owner test and inspect the health timestamp/category.
+
+## Before charging customers
+
+- Confirm `PAYOS_CLIENT_ID`, `PAYOS_API_KEY`, `PAYOS_CHECKSUM_KEY` are correctly
+  configured as secrets on the same Worker, and verify signed payment webhooks
+  and reconciliation with an owner-approved test payment.
+- Confirm prices in `server/src/billing.js` (`PLANS`): month 39,000 VND,
+  year 390,000 VND, top-up 15,000 VND for 1,000 calls; ensure checkout and public
+  pricing agree. Administrative grants do not create revenue or paid orders.
+- Publish/review terms, subscription duration, limits, cancellation conditions,
+  support contact and refund policy; explain how customers request refunds and
+  who approves/processes the actual transfer.
+- Review existing `features` switches `polish` and `live` in stats. Off means
+  free to everyone eligible; on means Pro access rules apply. Confirm intended
+  trial behavior and test both states before charging.
+- Check `POLISH_PAUSED`, `COST_CAP_USD`, current provider/model availability and
+  a fresh successful AI health result. A configured secret alone is insufficient.
+- Apply migration, test admin authentication, grant/extend/revoke and payment
+  reconciliation, then approve deployment separately. Verify the companion
+  server-audit branch's removal of existing polish content logging before release.
+
+## Local verification
+
+```sh
+bash server/test/run.sh
+```
+
+Run from repository root. New tests use real in-memory SQLite, dummy sessions
+and mocked provider responses; the existing integration suite uses throwaway
+local D1, local Anthropic/PayOS mocks and dummy keys. Requires Node 22.13+ for
+`node:sqlite`, bash, and Wrangler. No tests require real secrets.
