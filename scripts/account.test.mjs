@@ -66,4 +66,3 @@ test("invalid grace dates are hidden and valid Pro dates remain visible", async 
   assert.match(pro.container.textContent, /20\/12\/2026/);
   await pro.close();
 });
-

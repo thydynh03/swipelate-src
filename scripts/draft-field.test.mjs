@@ -38,4 +38,3 @@ test("acknowledging an earlier save preserves newer typing until blur", async ()
   await view.close();
   assert.deepEqual(commits, ["partial", "complete"]);
 });
-

@@ -347,7 +347,8 @@
     } catch {}
   }
 
-  // The app sends the computer's name; a browser has none, so a phone's model comes from its user agent.
+  // Only app versions before 0.1.43 sent the computer name; keep legacy records readable.
+  // Current app pings send a random ID, version and OS. Browser models come from the user agent.
   function deviceName(v) {
     if (v.name) return v.name;
     const model = /Android [\d.]+; (?:[a-z]{2}-[a-z]{2}; )?([^;)]+?)(?: Build|\))/i.exec(v.ua || "");
@@ -406,7 +407,7 @@
     );
     $("visitors-table").replaceChildren(
       rows.length
-        ? tableOf([["Lúc"], ["Tên máy"], ["Thiết bị"], ["IP"], ["Vị trí"], ["Nhà mạng"], ["Mã máy"], [""]], rows)
+        ? tableOf([["Lúc"], ["Tên máy (app < 0.1.43) / mẫu máy"], ["Thiết bị"], ["IP"], ["Vị trí"], ["Nhà mạng"], ["Mã máy"], [""]], rows)
         : el("p", { class: "state" }, "Chưa có lượt nào."),
     );
   }
