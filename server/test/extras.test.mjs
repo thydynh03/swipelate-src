@@ -179,3 +179,69 @@ test('trial abuse: canonical Gmail, per-network cap, global OTP cap, existing us
   assert.equal((await post(verify,{email:'nomig@example.com',code:'123456'},'198.51.100.99')).status,200);
   assert.equal(sqlite.prepare("SELECT trial_left FROM users WHERE email='nomig@example.com'").get().trial_left,30);
 });
+
+test('existing users bypass global OTP cap and unexpected trial claim errors degrade to 0 trial calls',async t=>{
+  const {sqlite,DB}=database();
+  const now=Date.UTC(2026,11,1,12,0,0);
+  t.mock.method(Date,'now',()=>now);
+  const sql=readFileSync(new URL('../pro-extras.sql',import.meta.url),'utf8');
+  sqlite.exec(sql);
+  sqlite.exec("INSERT INTO users(id,email,trial_left,created_at) VALUES (1,'existing@example.com',12,1)");
+  const env={DB,MAIL_PROVIDER:'log',OTP_DAILY_CAP:'1'};
+  const post=(fn,body,ip,customEnv=env)=>fn(new Request('https://local.test/',{method:'POST',headers:{'content-type':'application/json','cf-connecting-ip':ip},body:JSON.stringify(body)}),customEnv);
+
+  const logs=[];
+  t.mock.method(console,'log',(msg)=>logs.push(String(msg)));
+
+  // Existing user succeeds even before and after the global cap is exhausted.
+  assert.equal((await post(start,{email:'new1@example.com'},'198.51.100.1')).status,200);
+  assert.equal((await post(start,{email:'new2@example.com'},'198.51.100.2')).status,429);
+  assert.equal((await post(start,{email:'existing@example.com'},'198.51.100.3')).status,200);
+  assert.ok(sqlite.prepare("SELECT sent_at FROM otps WHERE email='existing@example.com'").get());
+
+  // Unexpected D1 error in claimNewTrial does not fail sign-in; account gets 0 trial calls and fixed log only.
+  const newEmail='broken-claim@example.com';
+  sqlite.prepare('INSERT INTO otps VALUES(?,?,?,?,?)').run(newEmail,await sha256(`${newEmail}:123456`),now+600000,0,now);
+  const failingTrialDB={...DB,prepare(q){
+    if(q.includes('trial_networks')||q.includes('trial_claims')) throw new Error('secret-d1-detail');
+    return DB.prepare(q);
+  }};
+  logs.length=0;
+  const res=await post(verify,{email:newEmail,code:'123456'},'198.51.100.4',{...env,DB:failingTrialDB});
+  assert.equal(res.status,200);
+  const body=await res.json();
+  assert.ok(body.token);
+  assert.equal(sqlite.prepare('SELECT trial_left FROM users WHERE email=?').get(newEmail).trial_left,0);
+  assert.deepEqual(logs,['trial claim failed']);
+});
+
+test('readPlans merges missing or partial plan rows over DEFAULT_PLANS for checkout',async()=>{
+  const {sqlite,DB}=await setup();
+  const sql=readFileSync(new URL('../pro-extras.sql',import.meta.url),'utf8');
+  sqlite.exec(sql);
+  sqlite.exec("DELETE FROM plans WHERE name IN ('year','topup')");
+  sqlite.exec("INSERT INTO users(id,email,created_at) VALUES(1,'buyer@example.com',1)");
+  sqlite.prepare('INSERT INTO sessions VALUES(?,?,?,?,?)').run(await sha256(token),1,'test',Date.now(),Date.now());
+  const env={DB,PAYOS_CLIENT_ID:'test',PAYOS_API_KEY:'test',PAYOS_CHECKSUM_KEY:'test'};
+
+  const merged=await readPlans(env);
+  assert.deepEqual(merged.plans,{month:{amount:39000,months:1},year:{amount:390000,months:12},topup:{amount:15000,months:0}});
+  assert.equal(merged.editable,true);
+
+  const old=globalThis.fetch;
+  globalThis.fetch=async()=>Response.json({code:'00',data:{checkoutUrl:'https://example.com'}});
+  try{
+    const res=await checkout(req({plan:'year'}),env);
+    assert.equal(res.status,200);
+  }finally{
+    globalThis.fetch=old;
+  }
+
+  // Partial row (missing months / null amount) also merges over DEFAULT_PLANS.
+  const partialDB={...DB,prepare(q){
+    if(q==='SELECT * FROM plans') return {all:async()=>({results:[{name:'month',amount:45000},{name:'year',amount:null,months:10}]})};
+    return DB.prepare(q);
+  }};
+  const partial=await readPlans({DB:partialDB});
+  assert.deepEqual(partial.plans,{month:{amount:45000,months:1},year:{amount:390000,months:10},topup:{amount:15000,months:0}});
+});

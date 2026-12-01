@@ -3,8 +3,21 @@ import { adminOnly } from './admin.js';
 export const DEFAULT_PLANS = {month:{amount:39000,months:1},year:{amount:390000,months:12},topup:{amount:15000,months:0}};
 export const missingTable = error => /no such table/i.test(String(error?.message));
 export async function readPlans(env) {
-  try { return {plans:Object.fromEntries((await env.DB.prepare('SELECT * FROM plans').all()).results.map(p=>[p.name,{amount:p.amount,months:p.months}])),editable:true}; }
-  catch(e) { if (!missingTable(e)) throw e; return {plans:DEFAULT_PLANS,editable:false}; }
+  const plans = Object.fromEntries(Object.entries(DEFAULT_PLANS).map(([name, terms]) => [name, { ...terms }]));
+  try {
+    const rows = (await env.DB.prepare('SELECT * FROM plans').all()).results || [];
+    for (const p of rows) {
+      if (!Object.hasOwn(DEFAULT_PLANS, p?.name)) continue;
+      plans[p.name] = {
+        amount: p.amount ?? DEFAULT_PLANS[p.name].amount,
+        months: p.months ?? DEFAULT_PLANS[p.name].months,
+      };
+    }
+    return { plans, editable: true };
+  } catch (e) {
+    if (!missingTable(e)) throw e;
+    return { plans, editable: false };
+  }
 }
 export const publicPlans = async (_request,env) => json(await readPlans(env));
 export const listPlans = adminOnly(publicPlans);

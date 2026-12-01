@@ -81,7 +81,8 @@ export async function start(request, env) {
   if (previous && now - previous.sent_at < RESEND_AFTER) {
     return json({ error: say(request, "code_just_sent") }, 429);
   }
-  if (!(await reserveOtpGlobal(env, now))) {
+  const existing = await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(email).first();
+  if (!existing && !(await reserveOtpGlobal(env, now))) {
     return json({ error: say(request, "otp_daily_cap") }, 429);
   }
   const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, "0");
@@ -129,7 +130,15 @@ export async function verify(request, env) {
   if (!claimed.meta.changes) return json({ error: say(request, "code_expired") }, 400);
 
   const existing = await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(email).first();
-  const trialLeft = existing ? 0 : await claimNewTrial(env, email, clientNetwork(request), now);
+  let trialLeft = 0;
+  if (!existing) {
+    try {
+      trialLeft = await claimNewTrial(env, email, clientNetwork(request), now);
+    } catch {
+      console.log("trial claim failed");
+      trialLeft = 0;
+    }
+  }
   const token = randomToken();
   const device = String(body?.device ?? "").slice(0, 80);
   const [, , dropped] = await env.DB.batch([
