@@ -29,3 +29,8 @@ test("stats.html isolates data-i18n='stats-sub' from #updated and stats.js re-en
   const statsJs = read("assets/stats.js");
   assert.match(statsJs, /finally\s*\{\s*button\.disabled\s*=\s*false;\s*\}/);
 });
+
+test("learn.html keeps #import file input outside the data-i18n='learn-import' element", () => {
+  const html = read("learn.html");
+  assert.match(html, /<label[^>]*>\s*<span data-i18n="learn-import">[^<]*<\/span>\s*<input[^>]*id="import"/);
+});
