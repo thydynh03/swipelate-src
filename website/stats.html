@@ -164,6 +164,40 @@
       </figure>
     </section>
 
+    <section class="block" aria-labelledby="h-pro-admin">
+      <div class="block-head"><h2 id="h-pro-admin">Quản lý Pro</h2><span id="pro-admin-state" role="status" aria-live="polite"></span></div>
+      <form class="logs-search" id="pro-user-search">
+        <input name="email" type="search" placeholder="Tìm email" aria-label="Email" maxlength="254">
+        <select name="status" aria-label="Trạng thái tài khoản"><option value="">Tất cả</option><option value="free">Free</option><option value="trial">Trial</option><option value="pro">Pro</option><option value="expired">Hết hạn</option></select>
+        <button class="ghost-btn" type="submit">Tìm</button>
+      </form>
+      <div class="card table-wrap" id="pro-users"></div>
+      <div class="row-actions"><button class="ghost-btn" id="pro-prev" type="button">Trước</button><span id="pro-page"></span><button class="ghost-btn" id="pro-next" type="button">Sau</button></div>
+      <form class="card promo-form" id="pro-change">
+        <label>ID tài khoản <input name="user_id" type="number" min="1" required readonly></label>
+        <label>Thao tác <select name="action"><option value="grant">Cấp Pro</option><option value="extend">Gia hạn Pro</option><option value="revoke">Thu hồi Pro</option><option value="refund_note">Ghi chú hoàn tiền (không chuyển tiền)</option></select></label>
+        <label>Số ngày <input name="days" type="number" min="1" max="3650" value="30" required></label>
+        <label>ID thanh toán (ghi chú hoàn tiền) <input name="payment_id" type="number" min="1"></label>
+        <label class="wide">Lý do bắt buộc <input name="reason" maxlength="500" required></label>
+        <div class="wide row-actions"><button class="ghost-btn" type="submit">Áp dụng</button><span class="meta">Cấp / gia hạn cộng ngày từ hạn hiện tại hoặc hôm nay. Hoàn tiền chỉ lưu ghi chú.</span></div>
+      </form>
+      <details class="card"><summary>Lịch sử quản trị (100 thao tác gần nhất)</summary><div class="table-wrap" id="pro-audit"></div></details>
+    </section>
+
+    <section class="block" aria-labelledby="h-pro-payments">
+      <div class="block-head"><h2 id="h-pro-payments">Thanh toán</h2><span class="source">Doanh thu VND đã thanh toán, theo tháng UTC</span></div>
+      <form class="logs-search" id="pro-payment-search"><select name="status" aria-label="Trạng thái thanh toán"><option value="">Tất cả</option><option value="paid">Đã thanh toán</option><option value="pending">Chờ thanh toán</option></select><button class="ghost-btn">Lọc</button></form>
+      <div class="card table-wrap" id="pro-payments"></div>
+      <div class="row-actions"><button class="ghost-btn" id="pay-prev" type="button">Trước</button><span id="pay-page"></span><button class="ghost-btn" id="pay-next" type="button">Sau</button></div>
+      <div class="card table-wrap" id="pro-revenue"></div>
+    </section>
+
+    <section class="block" aria-labelledby="h-pro-health">
+      <div class="block-head"><h2 id="h-pro-health">Trạng thái AI</h2><button class="ghost-btn" id="pro-health-refresh" type="button">Làm mới</button></div>
+      <div class="card" id="pro-health" role="status"></div>
+      <p class="meta">Chỉ hiển thị cấu hình và kết quả gần nhất; không kiểm tra key bằng một lần gọi AI mới.</p>
+    </section>
+
     <section class="block" aria-labelledby="h-features">
       <div class="block-head">
         <h2 id="h-features">Chức năng cần Pro</h2>
@@ -256,5 +290,6 @@
   <script src="assets/stats-config.js?v=0.1.32"></script>
   <script src="assets/stats.js?v=0.1.42" defer></script>
   <script src="assets/admin.js?v=0.1.42" defer></script>
+  <script src="assets/pro-admin.js?v=1" defer></script>
 </body>
 </html>

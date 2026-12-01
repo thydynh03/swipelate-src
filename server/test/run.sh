@@ -4,10 +4,12 @@
 #   cd server && bash test/run.sh
 set -u
 cd "$(dirname "$0")/.."
+node --test test/pro-admin.test.mjs || exit $?
 WORK="$(mktemp -d)"
 PORT=${PORT:-8791}
 export BASE="http://127.0.0.1:$PORT" PERSIST="$WORK/state" MAIL_LOG="$WORK/wrangler.log" MOCK_PORT=8799 CHECKSUM=test-checksum
 npx wrangler d1 execute quick-translate-stats --local --persist-to "$PERSIST" --file schema.sql >/dev/null 2>&1
+npx wrangler d1 execute quick-translate-stats --local --persist-to "$PERSIST" --file pro-admin.sql >/dev/null 2>&1
 node test/mock.mjs & MOCK=$!
 npx wrangler dev --port $PORT --persist-to "$PERSIST" \
   --var MAIL_PROVIDER:log --var ANTHROPIC_KEY:test-key --var ANTHROPIC_URL:http://127.0.0.1:$MOCK_PORT/v1/messages \

@@ -7,6 +7,7 @@
 // POLISH_PAUSED = "1" in wrangler.toml switches this route off without new code.
 
 import { describe, sessionUser } from "./account.js";
+import { category, providerError, recordHealth, unavailable } from "./ai-health.js";
 import { day, quota, record, refusal, weight } from "./quota.js";
 import { proOnly } from "./features.js";
 import { say, text as message, uiOf } from "./messages.js";
@@ -167,7 +168,7 @@ async function callClaude(env, input) {
     }),
   });
   const data = await response.json().catch(() => null);
-  if (!response.ok || !data) throw new Error(`Anthropic answered ${response.status}`);
+  if (!response.ok || !data) throw providerError(response.status);
   if (data.stop_reason === "refusal") throw new Error("refusal");
   const answer = (data.content ?? []).filter((b) => b.type === "text").map((b) => b.text).join("");
   const polished = parseAnswer(answer);
@@ -210,10 +211,11 @@ async function runPolish(request, env) {
   try {
     result = await callClaude(env, input);
   } catch (error) {
-    console.log("Polish provider failed");
+    await recordHealth(env, category(error.status));
     if (trial) await env.DB.prepare("UPDATE users SET trial_left = trial_left + ? WHERE id = ?").bind(w, user.id).run();
-    return json({ error: say(request, "polish_failed") }, 502);
+    return json({ error: unavailable(request) }, 503);
   }
+  await recordHealth(env, 'ok');
   await record(env, user, w, { input: result.input_tokens, output: result.output_tokens }, now);
   // Empty legacy NOT NULL columns preserve schema compatibility without a
   // destructive migration. Older content rows age out through retention.js.
