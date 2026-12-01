@@ -414,25 +414,26 @@ html[data-window="popup"] body {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
+  margin: 0;
   padding: 16px 10px 12px;
   background: var(--surface);
   border-right: 1px solid var(--border);
 }
 
-.tabs h1 {
+.settings .tabs h1 {
   margin: 0 8px 12px;
   font-size: 15px;
   font-weight: 700;
   letter-spacing: -0.01em;
 }
 
-.tab-list {
+.settings .tab-list {
   display: flex;
   flex-direction: column;
   gap: 2px;
 }
 
-.tab {
+.settings .tab {
   display: flex;
   align-items: center;
   gap: 9px;
@@ -441,16 +442,17 @@ html[data-window="popup"] body {
   border: 0;
   border-radius: 6px;
   background: transparent;
+  color: var(--text);
   cursor: pointer;
   font-size: 13px;
   transition: background 0.15s ease, color 0.15s ease;
 }
 
-.tab:hover {
+.settings .tab:hover {
   background: var(--border);
 }
 
-.tab.active {
+.settings .tab.active {
   background: var(--accent);
   color: var(--accent-text);
   font-weight: 600;
