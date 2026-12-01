@@ -48,3 +48,5 @@
 - 2026-12-02: Release gate regression checks must follow the normalized updater public key used by signing and publishing. After integrating whitespace-aware signing, assert key normalization and the conditional signature requirement together.
 
 - 2026-12-02 (refs #82): Persist the effective source/target before retrying a detected language flip, so a failed retry passes that direction to plain and rich translation fallbacks. Async test callbacks own language arguments across awaits.
+
+- 2026-12-02 (refs #72): Subtitle fallback callbacks must own each String across async awaits; FnMut(&str) returning one Fut cannot borrow arguments with varying lifetimes.

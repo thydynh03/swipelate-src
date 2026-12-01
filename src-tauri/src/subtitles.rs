@@ -115,7 +115,7 @@ pub fn output_path(source: &Path, lang: &str) -> PathBuf {
 
 async fn translate_lines_with<F, Fut>(lines: &[String], delay: Duration, mut translate_fn: F) -> anyhow::Result<Vec<String>>
 where
-    F: FnMut(&str) -> Fut,
+    F: FnMut(String) -> Fut,
     Fut: std::future::Future<Output = anyhow::Result<String>>,
 {
     let mut out = Vec::with_capacity(lines.len());
@@ -123,7 +123,7 @@ where
         if index > 0 && !delay.is_zero() {
             tokio::time::sleep(delay).await;
         }
-        out.push(translate_fn(line).await?);
+        out.push(translate_fn(line.clone()).await?);
     }
     Ok(out)
 }
@@ -144,7 +144,7 @@ async fn translate_batch(settings: &Settings, models: &Path, lines: &[String]) -
         return Ok(parts);
     }
     translate_lines_with(lines, LINE_FALLBACK_DELAY, |line| async move {
-        Ok(engine::translate_text(settings, models, line).await?.text)
+        Ok(engine::translate_text(settings, models, &line).await?.text)
     })
     .await
 }
