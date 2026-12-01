@@ -87,3 +87,22 @@ test("Cloud translation omits und source without failing mixed batches", async t
  const result=await mobileTranslate(request({items:["Hello","12345","---"]}),{DB,GOOGLE_TRANSLATION_KEY:"test",MOBILE_TRANSLATION_DAILY_CHARS:"100"});
  assert.equal(result.status,200); assert.equal((await result.json()).translations.length,3);
 });
+
+import { contact, validate } from "../src/contact.js";
+test("contact localizes validation, per-minute and daily refusals", async t => {
+ for(const body of [{message:"x"},{message:"x".repeat(4001)},{message:"http://a http://b http://c http://d"},{message:"Long enough message",email:"bad"}]) {
+  assert.match(validate({...body,lang:"en"}).error,/Message|Invalid/);
+ }
+ const req=(ip,body,lang="vi")=>new Request("https://test.local/contact",{method:"POST",headers:{"cf-connecting-ip":ip,"accept-language":lang},body:JSON.stringify(body)});
+ const body={lang:"en",elapsed:4000,message:"Long enough message"};
+ let r=await contact(req("192.0.2.117",body),{CONTACT_LIMITER:{limit:async()=>({success:false})}});
+ assert.match((await r.json()).error,/Try again/);
+ r=await contact(req("192.0.2.118",{elapsed:4000,message:"x"},"en"),{});
+ assert.match((await r.json()).error,/at least/);
+ const {sqlite,DB}=database();
+ // Daily total limit, without persisting any translated text.
+ sqlite.exec("INSERT INTO contact_messages(at,topic,name,email,message,version,lang,sender) SELECT 0,'other','','','','','en','test'");
+ const guarded={...DB,prepare(sql){if(sql.startsWith("SELECT COUNT(*) AS total"))return {bind:()=>({first:async()=>({total:200,mine:0})})};return DB.prepare(sql);}};
+ r=await contact(req("192.0.2.119",body),{DB:guarded});
+ assert.match((await r.json()).error,/inbox is full/);
+});

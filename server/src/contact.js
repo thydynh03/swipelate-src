@@ -5,6 +5,7 @@
 // Mạng người gửi chỉ lưu dạng băm với muối của ngày (giống /ping), không lưu IP.
 
 import { clientNetwork, dailySender, json, limited, minuteCounter, readJson } from "./util.js";
+import { uiOf } from "./messages.js";
 import { sendMail } from "./mail.js";
 
 export const TOPICS = new Set(["feedback", "bug", "question", "billing", "license", "other"]);
@@ -31,15 +32,17 @@ const text = (value, max) => String(value ?? "").replace(/\r\n?/g, "\n").trim().
 const clean = (value) => value.replace(/[\u0000-\u0008\u000b-\u001f\u007f‪-‮⁦-⁩]/g, "");
 
 /** Kiểm nội dung form; trả {error, status} hoặc {message} đã làm sạch. */
-export function validate(body) {
+const localized = (ui, vi, en) => ui === "en" ? en : vi;
+
+export function validate(body, ui = body?.lang === "en" ? "en" : "vi") {
   const topic = TOPICS.has(body?.topic) ? body.topic : "other";
   const raw = String(body?.message ?? "").trim();
-  if ([...raw].length > LIMITS.message) return { error: `Nội dung tối đa ${LIMITS.message} ký tự`, status: 413 };
+  if ([...raw].length > LIMITS.message) return { error: localized(ui, `Nội dung tối đa ${LIMITS.message} ký tự`, `Message must be at most ${LIMITS.message} characters`), status: 413 };
   const message = clean(text(raw, LIMITS.message * 2));
-  if ([...message].length < LIMITS.minMessage) return { error: `Nội dung cần ít nhất ${LIMITS.minMessage} ký tự`, status: 400 };
-  if ((message.match(/https?:\/\/|www\./gi) || []).length > MAX_LINKS) return { error: "Nội dung có quá nhiều đường link", status: 400 };
+  if ([...message].length < LIMITS.minMessage) return { error: localized(ui, `Nội dung cần ít nhất ${LIMITS.minMessage} ký tự`, `Message must contain at least ${LIMITS.minMessage} characters`), status: 400 };
+  if ((message.match(/https?:\/\/|www\./gi) || []).length > MAX_LINKS) return { error: localized(ui, "Nội dung có quá nhiều đường link", "Message contains too many links"), status: 400 };
   const email = text(body?.email, LIMITS.email + 1).toLowerCase();
-  if (email && (email.length > LIMITS.email || !EMAIL.test(email))) return { error: "Email không hợp lệ", status: 400 };
+  if (email && (email.length > LIMITS.email || !EMAIL.test(email))) return { error: localized(ui, "Email không hợp lệ", "Invalid email address"), status: 400 };
   return {
     message: {
       topic,
@@ -57,15 +60,16 @@ export const looksAutomated = (body) => !!String(body?.website ?? "").trim() || 
 
 /** POST /contact {topic, name, email, message, version, lang, website, elapsed} */
 export async function contact(request, env) {
+  const body = await readJson(request, 24 * 1024);
+  const ui = body?.lang === "en" || body?.lang === "vi" ? body.lang : uiOf(request);
   const network = clientNetwork(request);
   if (perMinute(network) || (await limited(env.CONTACT_LIMITER, network))) {
-    return json({ error: "Bạn gửi nhanh quá, thử lại sau một phút" }, 429);
+    return json({ error: localized(ui, "Bạn gửi nhanh quá, thử lại sau một phút", "You are sending too quickly. Try again in a minute.") }, 429);
   }
-  const body = await readJson(request, 24 * 1024);
-  if (!body) return json({ error: "Yêu cầu không hợp lệ" }, 400);
+  if (!body) return json({ error: localized(ui, "Yêu cầu không hợp lệ", "Invalid request") }, 400);
   // Máy gửi nhận "đã gửi" như thường để khỏi dò ra luật chặn; không lưu gì.
   if (looksAutomated(body)) return json({ ok: true });
-  const checked = validate(body);
+  const checked = validate(body, ui);
   if (checked.error) return json({ error: checked.error }, checked.status);
   const m = checked.message;
 
@@ -78,8 +82,8 @@ export async function contact(request, env) {
   )
     .bind(sender, dayStart)
     .first();
-  if ((counts?.mine ?? 0) >= PER_NETWORK_DAY) return json({ error: "Bạn đã gửi nhiều tin hôm nay, vui lòng chờ phản hồi" }, 429);
-  if ((counts?.total ?? 0) >= TOTAL_DAY) return json({ error: "Hộp thư đang quá tải, thử lại vào ngày mai" }, 429);
+  if ((counts?.mine ?? 0) >= PER_NETWORK_DAY) return json({ error: localized(ui, "Bạn đã gửi nhiều tin hôm nay, vui lòng chờ phản hồi", "You have sent several messages today. Please wait for a reply.") }, 429);
+  if ((counts?.total ?? 0) >= TOTAL_DAY) return json({ error: localized(ui, "Hộp thư đang quá tải, thử lại vào ngày mai", "The inbox is full. Please try again tomorrow.") }, 429);
 
   await env.DB.batch([
     env.DB.prepare("DELETE FROM contact_messages WHERE at < ?").bind(now - KEEP_DAYS * 86400000),
