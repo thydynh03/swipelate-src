@@ -338,15 +338,19 @@ pub fn clipboard_list() -> Vec<Item> {
     STORE.lock().items.clone()
 }
 
-fn auto_paste(app: AppHandle, target: isize) {
-    std::thread::spawn(move || {
-        hide(&app);
-        if target == 0 {
-            log("clipboard: no target window recorded, paste left to user");
-            return;
+async fn auto_paste(app: AppHandle, target: isize) -> Result<bool, String> {
+    let worker_app = app.clone();
+    let pasted = tauri::async_runtime::spawn_blocking(move || {
+        hide(&worker_app);
+        target != 0 && paste_into(target)
+    }).await.map_err(|error| error.to_string())?;
+    if !pasted {
+        if let Some(window) = app.get_webview_window(LABEL) {
+            let _ = window.show();
+            let _ = window.set_focus();
         }
-        paste_into(target);
-    });
+    }
+    Ok(pasted)
 }
 
 /// Brings `target` back in front and presses paste. False, with nothing
@@ -430,26 +434,33 @@ pub fn replace_in(target: isize, text: &str) -> bool {
 
 /// Puts a text of the list back on the clipboard and pastes it where the user was.
 #[tauri::command]
-pub fn clipboard_paste(app: AppHandle, id: u64) -> Result<(), String> {
-    let item = STORE.lock().items.iter().find(|i| i.id == id).cloned().ok_or("Mục này không còn trong danh sách")?;
+pub async fn clipboard_paste(app: AppHandle, id: u64) -> Result<bool, String> {
+    let item = STORE.lock().items.iter().find(|i| i.id == id).cloned().ok_or("Clipboard item is no longer available")?;
     let target = TARGET.load(Ordering::SeqCst);
-    if item.image {
-        // If we have saved image data, restore it to clipboard in case clipboard was overwritten
-        if let Some(ref data_url) = item.image_data {
-            let _ = own(|| set_clipboard_image_from_data_url(data_url).map_err(|e| arboard::Error::Unknown { description: e.to_string() }));
-        }
-        auto_paste(app, target);
-    } else {
-        // If rich text HTML was copied, restore HTML format so target apps receive font & style
-        if let Some(ref html) = item.html {
-            let _ = own(|| platform::set_clipboard_html(html, &item.text));
+    own(|| -> Result<(), String> {
+        if item.image {
+            let data = item.image_data.as_deref().ok_or("Image data is unavailable")?;
+            set_clipboard_image_from_data_url(data).map_err(|error| error.to_string())
         } else {
-            // As a copy of our own, so the list keeps its order.
-            own(|| arboard::Clipboard::new().and_then(|mut clipboard| clipboard.set_text(item.text))).map_err(|error| error.to_string())?;
+            write_clipboard_text(&item.text, item.html.as_deref(),
+                platform::set_clipboard_html,
+                |text| arboard::Clipboard::new().and_then(|mut cb| cb.set_text(text)).map_err(Into::into))
+                .map_err(|error| error.to_string())
         }
-        auto_paste(app, target);
+    })?;
+    auto_paste(app, target).await
+}
+
+fn write_clipboard_text(
+    text: &str,
+    html: Option<&str>,
+    rich: impl FnOnce(&str, &str) -> anyhow::Result<()>,
+    plain: impl FnOnce(&str) -> anyhow::Result<()>,
+) -> anyhow::Result<()> {
+    if let Some(html) = html {
+        if rich(html, text).is_ok() { return Ok(()); }
     }
-    Ok(())
+    plain(text)
 }
 
 #[tauri::command]
@@ -491,6 +502,18 @@ mod tests {
 
     fn texts(store: &Store) -> Vec<&str> {
         store.items.iter().map(|item| item.text.as_str()).collect()
+    }
+
+    #[test]
+    fn failed_html_write_falls_back_to_plain_and_reports_failure() {
+        let result = write_clipboard_text("hello", Some("<b>hello</b>"),
+            |_, _| anyhow::bail!("busy"),
+            |text| { assert_eq!(text, "hello"); Ok(()) });
+        assert!(result.is_ok());
+        assert!(write_clipboard_text("hello", Some("<b>hello</b>"),
+            |_, _| anyhow::bail!("busy"), |_| anyhow::bail!("still busy")).is_err());
+        assert!(write_clipboard_text("hello", Some("<b>hello</b>"),
+            |_, _| Ok(()), |_| panic!("must preserve successful HTML")).is_ok());
     }
 
     #[test]

@@ -258,6 +258,7 @@ function ago(at: number, lang: AppLanguage): string {
 export default function Clipboard() {
   const [items, setItems] = useState<Item[]>([]);
   const [query, setQuery] = useState("");
+  const [notice, setNotice] = useState("");
   const [active, setActive] = useState(0);
   const [appLang, setAppLang] = useState<AppLanguage>("vi");
   const search = useRef<HTMLInputElement>(null);
@@ -311,6 +312,7 @@ export default function Clipboard() {
     }).catch(() => {});
     const opened = listen("clipboard-open", () => {
       setQuery("");
+      setNotice("");
       setActive(0);
       load();
       invoke<{ app_language?: string }>("get_settings").then((s) => {
@@ -348,7 +350,19 @@ export default function Clipboard() {
     follow.current = null;
     setActive(position);
   };
-  const paste = (item?: Item) => item && invoke("clipboard_paste", { id: item.id });
+  const paste = async (item?: Item) => {
+    if (!item) return;
+    setNotice("");
+    try {
+      const pasted = await invoke<boolean>("clipboard_paste", { id: item.id });
+      if (!pasted) setNotice(appLang === "en"
+        ? `Copied. Select the destination and press ${MOD}V.`
+        : `\u0110\u00e3 sao ch\u00e9p. Ch\u1ecdn n\u01a1i d\u00e1n v\u00e0 nh\u1ea5n ${MOD}V.`);
+    } catch {
+      setNotice(appLang === "en" ? "Could not copy. Please try again."
+        : "Kh\u00f4ng th\u1ec3 sao ch\u00e9p. Vui l\u00f2ng th\u1eed l\u1ea1i.");
+    }
+  };
   const translate = (item?: Item) => item && !item.image && invoke("clipboard_translate", { id: item.id });
   const pin = (item?: Item) => {
     if (!item) return;
@@ -471,6 +485,7 @@ export default function Clipboard() {
           </>
         )}
       </div>
+      {notice && <div role="status" style={{ padding: "6px 10px" }}>{notice}</div>}
       <div className="board-foot">
         <button onClick={() => invoke("clipboard_clear")}>{t.clipboard_clear}</button>
         <button onClick={() => paste(current)}>
