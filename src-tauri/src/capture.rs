@@ -838,30 +838,12 @@ fn listen(app: AppHandle, session: u64, screen: Rect) {
     }
 }
 
-/// Translations of earlier live sessions, per engine and language, so text
-/// that returns (menus, items, repeated lines of a game) needs no request.
-fn memory_path(app: &AppHandle) -> Option<std::path::PathBuf> {
-    Some(app.path().app_data_dir().ok()?.join("live-memory.json"))
-}
-
-type Memory = HashMap<String, HashMap<String, String>>;
-
-fn load_memory(app: &AppHandle, scope: &str) -> HashMap<String, String> {
-    let all: Option<Memory> =
-        memory_path(app).and_then(|path| std::fs::read(path).ok()).and_then(|bytes| serde_json::from_slice(&bytes).ok());
-    all.and_then(|mut all| all.remove(scope)).unwrap_or_default()
-}
-
-fn save_memory(app: &AppHandle, scope: &str, cache: &HashMap<String, String>) {
-    let Some(path) = memory_path(app) else { return };
-    let mut all: Memory = std::fs::read(&path).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
-    // Failed texts are remembered as empty only for the session.
-    let kept = cache.iter().filter(|(_, translation)| !translation.is_empty()).map(|(text, translation)| (text.clone(), translation.clone()));
-    all.insert(scope.to_string(), kept.take(LIVE_CACHE).collect());
-    if let Ok(json) = serde_json::to_vec(&all) {
-        if let Err(error) = std::fs::write(&path, json) {
-            log(format!("live: memory not saved: [details omitted]"));
-        }
+/// Remove caches written by earlier releases; live translations now stay in RAM.
+pub fn remove_legacy_memory(app: &AppHandle) {
+    let _ = std::fs::remove_file(crate::settings::data_dir(app).join("live-memory.json"));
+    // Old releases bypassed data_dir (including its debug override).
+    if let Ok(dir) = app.path().app_data_dir() {
+        let _ = std::fs::remove_file(dir.join("live-memory.json"));
     }
 }
 
@@ -987,10 +969,7 @@ fn backdrop(picture: &(Vec<u8>, i32, i32), rect: Rect) -> Option<String> {
 /// while an engine answers.
 fn follow(app: AppHandle, session: u64, screen: Rect, target: Rect) {
     let models = crate::engine::offline::models_dir(&app);
-    let settings = crate::effective(&app);
-    let scope = format!("{}|{}", settings.engine, settings.primary_lang);
-    let cache = Arc::new(Mutex::new(load_memory(&app, &scope)));
-    log(format!("live: {} translations remembered", cache.lock().len()));
+    let cache = Arc::new(Mutex::new(HashMap::new()));
     let watched = watch(session, screen, target, &models, &cache, || crate::effective(&app), |frame| {
         let _ = app.emit_to(LABEL, "live-frame", frame);
     });
@@ -1005,7 +984,6 @@ fn follow(app: AppHandle, session: u64, screen: Rect, target: Rect) {
         log(format!("live ocr failed: [details omitted]"));
         popup::show_error(&app, &format!("OCR lỗi: {error}"), None);
     }
-    save_memory(&app, &scope, &cache.lock());
 }
 
 /// A missing image can be temporary while windows are reordered. Retry only

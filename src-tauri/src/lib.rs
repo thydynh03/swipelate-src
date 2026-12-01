@@ -497,6 +497,7 @@ pub fn run() {
             // First of all: the settings window checks for updates as soon as it loads.
             app.manage(updater::UpdateState(Mutex::new(None)));
             let handle = app.handle().clone();
+            capture::remove_legacy_memory(&handle);
             let first_run = !settings::data_dir(&handle).join("settings.json").exists();
             // A version other than the one that ran last: the app was just updated.
             // The installer starts it again without a window, so it has to say so itself.
