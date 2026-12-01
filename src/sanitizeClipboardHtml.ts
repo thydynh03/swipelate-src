@@ -7,6 +7,9 @@ const styles: Record<string, RegExp> = {
   "background-color": /^(#[\da-f]{3,8}|[a-z]+|rgba?\([\d\s.,%]+\))$/i,
   "font-weight": /^(normal|bold|[1-9]00)$/,
   "font-style": /^(normal|italic|oblique)$/,
+  // Plain family names/lists only: no escapes, functions, or CSS variables.
+  "font-family": /^(?:[a-z][a-z0-9 -]*|"[a-z][a-z0-9 -]*"|'[a-z][a-z0-9 -]*')(?:\s*,\s*(?:[a-z][a-z0-9 -]*|"[a-z][a-z0-9 -]*"|'[a-z][a-z0-9 -]*'))*$/i,
+  "font-size": /^(?:\d{1,2}(?:\.\d{1,2})?)(?:px|pt)$/i,
   "text-align": /^(left|right|center|justify|start|end)$/,
   "text-decoration-line": /^(none|underline|line-through|overline)( (underline|line-through|overline))*$/,
   "white-space": /^(normal|pre|pre-wrap|pre-line)$/,
@@ -30,7 +33,14 @@ export function sanitizeClipboardHtml(html: string): string {
       const clean = document.createElement(tag);
       for (const [property, allowed] of Object.entries(styles)) {
         const value = node.style.getPropertyValue(property).trim();
-        if (allowed.test(value)) clean.style.setProperty(property, value);
+        if (value.length > 256 || !allowed.test(value)) continue;
+        // Absolute units prevent inherited relative sizes from compounding.
+        // 72pt = 96 CSS pixels. Zero, oversized and relative sizes are dropped.
+        if (property === "font-size") {
+          const size = parseFloat(value);
+          if (size <= 0 || size > (value.toLowerCase().endsWith("pt") ? 72 : 96)) continue;
+        }
+        clean.style.setProperty(property, value);
       }
       parent.appendChild(clean);
       target = clean;
