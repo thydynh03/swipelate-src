@@ -106,3 +106,10 @@ test("contact localizes validation, per-minute and daily refusals", async t => {
  r=await contact(req("192.0.2.119",body),{DB:guarded});
  assert.match((await r.json()).error,/inbox is full/);
 });
+
+test("mobile network refusal does not submit an empty D1 batch", async () => {
+ const {DB}=database();
+ const guarded={...DB,batch:async statements=>{assert.ok(statements.length>0);return DB.batch(statements);}};
+ const result=await mobileTranslate(request({items:["Hello"],target:"vi"}),{DB:guarded,MOBILE_TRANSLATION_PROVIDER:"desktop-google",MOBILE_TRANSLATION_DAILY_CHARS:"1"});
+ assert.equal(result.status,429);
+});

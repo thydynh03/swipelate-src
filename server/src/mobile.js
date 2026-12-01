@@ -80,9 +80,9 @@ export async function mobileTranslate(request, env) {
   const network = await dailySender({ DB: database }, day, address);
   const cost = chars * (detect ? 2 : 1);
   const held = [];
-  const refund = () => database.batch(held.map(bucket => database.prepare(
+  const refund = () => held.length ? database.batch(held.map(bucket => database.prepare(
     "UPDATE mobile_translation_usage SET chars = MAX(0, chars - ?) WHERE day = ? AND bucket = ?",
-  ).bind(cost, day, bucket)));
+  ).bind(cost, day, bucket))) : Promise.resolve();
   let reserved = false;
   try {
     if (await reserve(database, day, network, cost, Math.min(ceiling, 100000))) {
