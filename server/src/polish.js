@@ -167,7 +167,10 @@ async function callClaude(env, input) {
       messages: [{ role: "user", content: question(input.text, input.source, input.previous) }],
     }),
   }).catch(() => { throw providerError(0); });
-  const data = await response.json().catch(() => null);
+  const data = await response.json().catch((error) => {
+    if (error instanceof SyntaxError) return null;
+    throw providerError(0);
+  });
   if (!response.ok) throw providerError(response.status);
   if (!data) throw new Error("unreadable answer");
   if (data.stop_reason === "refusal") throw new Error("refusal");

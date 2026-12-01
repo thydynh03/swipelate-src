@@ -45,6 +45,8 @@ Chạy ngay trong worker, nên dùng được cả ở địa chỉ `workers.dev
 
 ## Tài khoản và Swipelate Pro (Trau chuốt)
 
+Quản trị Pro, migration và vận hành: [hướng dẫn chủ dự án](../docs/PRO-ADMIN.md).
+
 Cùng worker, thêm các route (chi tiết: `docs/plan-writing-assist.md` mục 11):
 
 - `POST /auth/start {email}`: gửi mã 6 số (hết hạn 10 phút; mỗi email một lần mỗi phút; mỗi mạng 5 lần mỗi phút).

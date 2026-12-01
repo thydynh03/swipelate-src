@@ -3,7 +3,8 @@
 The owner must generate and retain the private key. No private key is included
 in the app or this repository. An unset `SWIPELATE_UPDATER_PUBLIC_KEY` preserves
 legacy checksum-only updates. Once set at **build time**, missing, malformed,
-or invalid signatures abort installation. An empty configured key also fails.
+or invalid signatures abort installation. An empty or whitespace-only key is
+treated as unconfigured and preserves checksum-only updates.
 
 On a trusted owner-controlled machine, using OpenSSL 3:
 
@@ -15,8 +16,9 @@ openssl pkey -pubin -in updater-public.pem -outform DER -out updater-public.der
 python3 -c "import base64; b=open('updater-public.der','rb').read(); assert len(b)==44 and b[:12].hex()=='302a300506032b6570032100'; print(base64.b64encode(b[12:]).decode())"
 ```
 
-Set the printed base64 public value as `SWIPELATE_UPDATER_PUBLIC_KEY` in every
-Windows/macOS build job before compiling Rust. It is embedded in the binary;
+Set the printed base64 public value as the repository Actions **variable**
+`SWIPELATE_UPDATER_PUBLIC_KEY`. The release workflow passes it to every
+Windows/macOS build before compiling Rust. It is embedded in the binary;
 release metadata and runtime environment cannot replace it. Keep the private
 PEM offline, or have the owner provision a protected CI signing secret.
 
@@ -34,7 +36,9 @@ in a restricted temporary file with shell tracing disabled, remove it in an
 always-run cleanup step, and upload both checksum files alongside installers.
 The `.sig` is the raw 64-byte detached Ed25519 signature, not base64 or a
 signature of a separately calculated hash. Publish only after verification.
-No workflow or secret has been configured by this change.
+The release workflow refuses publication when the variable is nonempty and
+`SHA256SUMS.txt.sig` is missing or empty. Signing still needs an owner-provisioned
+step before publication; no private signing secret is configured by this change.
 
 Rollout: configure the public key in a release before relying on enforcement
 in installed clients; keep signing all subsequent releases with that key.

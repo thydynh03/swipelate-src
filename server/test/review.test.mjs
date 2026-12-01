@@ -5,6 +5,7 @@ import { database } from './database.mjs';
 import { webhook, sign, extend } from '../src/billing.js';
 import { redeem } from '../src/account.js';
 import { sha256 } from '../src/util.js';
+import worker from '../src/index.js';
 
 const DAY = 86400000;
 const request = (path, body, token = '') => new Request(`https://local.test${path}`, {
@@ -46,6 +47,34 @@ test('webhook rolls back credit when marking payment fails and can retry', async
   assert.equal(sqlite.prepare('SELECT status FROM payments').get().status,'pending');
   sqlite.exec('DROP TRIGGER reject_paid');
   assert.equal((await webhook(await paymentRequest(),env)).status,200);
+});
+test('SQL extensions match calendar-month semantics for expired, leap and year boundaries', async t => {
+  const now = Date.UTC(2027,0,31,23,59,59,999);
+  t.mock.method(Date,'now',()=>now);
+  for (const until of [0,Date.UTC(2027,7,31,10),Date.UTC(2028,1,29,12,3,4,567)]) {
+    for (const [plan,months] of [['month',1],['year',12]]) {
+      const {sqlite,DB} = paymentDB();
+      sqlite.prepare('UPDATE users SET pro_until=?').run(until);
+      sqlite.prepare('UPDATE payments SET plan=?').run(plan);
+      await webhook(await paymentRequest(),{DB,PAYOS_CHECKSUM_KEY:'test'});
+      assert.equal(sqlite.prepare('SELECT pro_until FROM users').get().pro_until,extend(until,months,now));
+    }
+  }
+});
+test('body transport failure is an outage, malformed JSON is not; both refund', async t => {
+  const {sqlite,DB} = database();
+  const now = Date.now(), token='body-error-session-token-long';
+  sqlite.prepare("INSERT INTO users(id,email,created_at) VALUES(24,'body@example.test',?)").run(now);
+  sqlite.prepare('INSERT INTO sessions VALUES (?,24,?,?,?)').run(await sha256(token),'',now,now);
+  sqlite.exec("UPDATE features SET pro_only=1 WHERE name='polish'");
+  const before=sqlite.prepare('SELECT trial_left FROM users').get().trial_left;
+  t.mock.method(globalThis,'fetch',async()=>new Response('not JSON'));
+  assert.equal((await worker.fetch(request('/polish',{text:'private'},token),{DB,ANTHROPIC_KEY:'test'})).status,502);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM ai_health').get().n,0);
+  t.mock.method(globalThis,'fetch',async()=>({ok:true,json:async()=>{throw new TypeError('private transport details');}}));
+  assert.equal((await worker.fetch(request('/polish',{text:'private'},token),{DB,ANTHROPIC_KEY:'test'})).status,503);
+  assert.equal(sqlite.prepare('SELECT category FROM ai_health').get().category,'other');
+  assert.equal(sqlite.prepare('SELECT trial_left FROM users').get().trial_left,before);
 });
 test('promo preserves a grant made after session lookup', async () => {
   const {sqlite, DB} = database();
