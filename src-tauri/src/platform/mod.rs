@@ -70,6 +70,13 @@ pub struct Selection {
     pub context: Option<String>,
 }
 
+/// Text and optional HTML captured from the clipboard via the copy fallback.
+#[derive(Clone, Debug)]
+pub struct Copied {
+    pub text: String,
+    pub html: Option<String>,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub enum MouseEvent {
     LeftDown { x: i32, y: i32 },

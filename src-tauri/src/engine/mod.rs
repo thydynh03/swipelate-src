@@ -214,33 +214,76 @@ pub async fn define(settings: &Settings, text: &str, translation: &mut Translati
     }
 }
 
-/// `models` is the folder that holds the downloaded offline models.
-pub async fn translate_text(settings: &Settings, models: &Path, text: &str) -> anyhow::Result<Translation> {
-    let (from, to) = direction(settings, text);
-    let mut result = run_engine(&settings.engine, settings, models, text, &from, &to).await;
-
+async fn run_primary(settings: &Settings, models: &Path, text: &str, from: &str, to: &str) -> anyhow::Result<Translation> {
+    let mut result = run_engine(&settings.engine, settings, models, text, from, to).await?;
     // Text that is already in the primary language but was not recognised
     // locally (e.g. Vietnamese typed without diacritics): flip the direction.
-    if let Ok(first) = &result {
-        if first.from == to && to != settings.secondary_lang {
-            result = run_engine(&settings.engine, settings, models, text, &to, &settings.secondary_lang).await;
-        }
+    if result.from == to && to != settings.secondary_lang {
+        result = run_engine(&settings.engine, settings, models, text, to, &settings.secondary_lang).await?;
     }
+    Ok(result)
+}
 
-    let first_error = match result {
-        Ok(translation) => return Ok(translation),
-        Err(error) if !settings.fallback_offline => return Err(error),
-        Err(error) => error,
-    };
+async fn run_fallbacks(
+    settings: &Settings,
+    models: &Path,
+    text: &str,
+    from: &str,
+    to: &str,
+    first_error: anyhow::Error,
+) -> anyhow::Result<Translation> {
+    if !settings.fallback_offline {
+        return Err(first_error);
+    }
     crate::log(format!("engine {} failed: {first_error:#}", settings.engine));
     for name in fallbacks(settings) {
-        if let Ok(mut translation) = run_engine(name, settings, models, text, &from, &to).await {
+        if let Ok(mut translation) = run_engine(name, settings, models, text, from, to).await {
             translation.note = Some("Nguồn dịch chính không dịch được; đã dùng nguồn dự phòng.".to_string());
             return Ok(translation);
         }
     }
     // Why the chosen engine failed is the most useful thing to show.
     Err(first_error)
+}
+
+/// `models` is the folder that holds the downloaded offline models.
+pub async fn translate_text(settings: &Settings, models: &Path, text: &str) -> anyhow::Result<Translation> {
+    let (from, to) = direction(settings, text);
+    match run_primary(settings, models, text, &from, &to).await {
+        Ok(translation) => Ok(translation),
+        Err(first_error) => run_fallbacks(settings, models, text, &from, &to, first_error).await,
+    }
+}
+
+/// Translates `text`, preserving `source_runs` via neutral inline markers when
+/// the active engine supports them; falls back to plain translation on failure.
+pub async fn translate_text_rich(
+    settings: &Settings,
+    models: &Path,
+    text: &str,
+    source_runs: Option<&[Run]>,
+) -> anyhow::Result<Translation> {
+    let valid_runs = source_runs.filter(|runs| {
+        !runs.is_empty() && rich::joined_text(runs) == text && rich::has_formatting(runs)
+    });
+    let supports_markers = settings.engine != "offline";
+    if !supports_markers || valid_runs.and_then(rich::encode_markers).is_none() {
+        return translate_text(settings, models, text).await;
+    }
+    let (from, to) = direction(settings, text);
+    let (from_ref, to_ref) = (from.as_str(), to.as_str());
+    match rich::resolve_marked(
+        text,
+        valid_runs,
+        true,
+        |marked| async move { run_primary(settings, models, &marked, from_ref, to_ref).await },
+        || translate_text(settings, models, text),
+    )
+    .await
+    {
+        Ok(translation) => Ok(translation),
+        Err(first_error) => run_fallbacks(settings, models, text, &from, &to, first_error).await,
+    }
 }
 
 /// Engines to try, in order, after the chosen one fails: the on-device model
@@ -324,5 +367,23 @@ mod tests {
         assert_eq!(direction(&settings, "Hello world"), ("auto".to_string(), "vi".to_string()));
         assert_eq!(direction(&settings, "Xin chào thế giới, tôi đang học"), ("vi".to_string(), "en".to_string()));
         assert_eq!(direction(&settings, "こんにちは"), ("ja".to_string(), "vi".to_string()));
+    }
+
+    #[test]
+    fn translation_serializes_rich_only_when_present() {
+        let plain = Translation { text: "Xin chào".into(), from: "en".into(), to: "vi".into(), engine: "google".into(), ..Default::default() };
+        let plain_json = serde_json::to_string(&plain).unwrap();
+        assert!(!plain_json.contains("rich"));
+
+        let with_rich = Translation {
+            rich: Some(RichTranslation {
+                source: vec![Run { text: "Hello".into(), bold: true, italic: false, underline: false }],
+                result: vec![Run { text: "Xin chào".into(), bold: true, italic: false, underline: false }],
+            }),
+            ..plain
+        };
+        let rich_json = serde_json::to_value(&with_rich).unwrap();
+        assert_eq!(rich_json["rich"]["source"][0]["bold"], true);
+        assert_eq!(rich_json["rich"]["result"][0]["text"], "Xin chào");
     }
 }

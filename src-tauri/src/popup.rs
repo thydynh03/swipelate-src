@@ -234,15 +234,24 @@ pub fn translate_text(app: &AppHandle, text: String, anchor: Option<Rect>) {
 
 /// Translates the user's selection in the window in front, which "Replace" can paste into.
 pub fn translate_selected(app: &AppHandle, text: String, context: Option<String>, anchor: Rect) {
+    translate_selected_rich(app, text, None, context, anchor);
+}
+
+fn translate_selected_rich(app: &AppHandle, text: String, html: Option<String>, context: Option<String>, anchor: Rect) {
     state(app).popup.lock().target = platform::foreground_handle();
-    translate_in_context(app, text, context, Some(anchor));
+    translate_with_html(app, text, html, context, Some(anchor));
 }
 
 /// Like `translate_text`; a short `text` is also explained through `context`,
 /// the sentence it was selected in.
 pub fn translate_in_context(app: &AppHandle, text: String, context: Option<String>, anchor: Option<Rect>) {
+    translate_with_html(app, text, None, context, anchor);
+}
+
+fn translate_with_html(app: &AppHandle, text: String, html: Option<String>, context: Option<String>, anchor: Option<Rect>) {
     let text = crate::text::clean(&text);
     if text.trim().is_empty() { hide(app); return; }
+    let source_runs = html.as_deref().and_then(|h| engine::rich::parse_html(h, &text));
     let context = context.map(|s| crate::text::clean(&s)).filter(|s| !s.trim().is_empty());
     let (generation, anchor) = {
         let mut popup = state(app).popup.lock();
@@ -263,8 +272,8 @@ pub fn translate_in_context(app: &AppHandle, text: String, context: Option<Strin
     tauri::async_runtime::spawn(async move {
         let settings = crate::effective(&app);
         let context = context.filter(|sentence| settings.explain_in_context && engine::context::applies(&text, sentence));
-        // JSON keeps the fields apart even when the text contains "|".
-        let key = serde_json::json!([settings.engine, settings.primary_lang, settings.secondary_lang, text]).to_string();
+        // JSON keeps the fields apart even when the text contains "|", and separates plain vs formatted runs.
+        let key = serde_json::json!([settings.engine, settings.primary_lang, settings.secondary_lang, text, source_runs]).to_string();
         // Contextual answers are never cached, so a cached plain translation must not stand in for one.
         let cached = if context.is_none() { state(&app).cache.lock().get(&key).cloned() } else { None };
         let models = engine::offline::models_dir(&app);
@@ -285,7 +294,7 @@ pub fn translate_in_context(app: &AppHandle, text: String, context: Option<Strin
         }
         let result = match cached {
             Some(hit) => Ok(hit),
-            None => match engine::translate_text(&settings, &models, &text).await {
+            None => match engine::translate_text_rich(&settings, &models, &text, source_runs.as_deref()).await {
                 Ok(mut translation) => {
                     log(format!("translated by {} in {} ms", translation.engine, started.elapsed().as_millis()));
                     // The definitions and the contextual meaning take longer:
@@ -370,26 +379,29 @@ pub fn show_error(app: &AppHandle, message: &str, anchor: Option<Rect>) {
     show(app);
 }
 
-/// Reads the current selection, accessibility first, then copy: the text, the
-/// sentence around it, and where to anchor the card.
-fn read_selection() -> (Option<String>, Option<String>, Rect, Rect) {
+/// Reads the current selection, accessibility first, then copy: the text,
+/// optional clipboard HTML (copy path only), surrounding sentence, and anchor.
+fn read_selection() -> (Option<String>, Option<String>, Option<String>, Rect, Rect) {
     let (x, y) = platform::cursor_pos();
     let pointer = Rect { left: x, top: y - 10, right: x, bottom: y + 12 };
     let selection = platform::selection_via_accessibility();
-    let (text, rect, context) = match selection {
-        Some(s) => (Some(s.text), s.rect, s.context),
-        None => (crate::clipboard::own(platform::selection_via_copy), None, None),
+    let (text, html, rect, context) = match selection {
+        Some(s) => (Some(s.text), None, s.rect, s.context),
+        None => match crate::clipboard::own(platform::selection_via_copy) {
+            Some(copied) => (Some(copied.text), copied.html, None, None),
+            None => (None, None, None, None),
+        },
     };
     log(format!("hotkey: text={:?} rect={:?}", text.as_deref().map(preview), rect));
-    (text, context, rect.unwrap_or(pointer), pointer)
+    (text, html, context, rect.unwrap_or(pointer), pointer)
 }
 
 /// Translates the current selection.
 pub fn translate_selection(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || match read_selection() {
-        (Some(text), context, anchor, _) => translate_selected(&app, text, context, anchor),
-        (None, _, _, pointer) => show_error(&app, "Không tìm thấy văn bản đang bôi đen.", Some(pointer)),
+        (Some(text), html, context, anchor, _) => translate_selected_rich(&app, text, html, context, anchor),
+        (None, _, _, _, pointer) => show_error(&app, "Không tìm thấy văn bản đang bôi đen.", Some(pointer)),
     });
 }
 
@@ -397,11 +409,11 @@ pub fn translate_selection(app: &AppHandle) {
 pub fn polish_selection(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || match read_selection() {
-        (Some(text), _, anchor, _) => {
+        (Some(text), _, _, anchor, _) => {
             state(&app).popup.lock().target = platform::foreground_handle();
             show_polish(&app, text, Some(anchor));
         }
-        (None, _, _, pointer) => show_error(&app, "Không tìm thấy văn bản đang bôi đen.", Some(pointer)),
+        (None, _, _, _, pointer) => show_error(&app, "Không tìm thấy văn bản đang bôi đen.", Some(pointer)),
     });
 }
 
@@ -443,7 +455,7 @@ pub fn popup_activate(app: AppHandle) {
         Some(Pending::Text(text, context)) => translate_in_context(&app, text, context, None),
         Some(Pending::NeedCopy) => {
             std::thread::spawn(move || match crate::clipboard::own(platform::selection_via_copy) {
-                Some(text) => translate_in_context(&app, text, None, None),
+                Some(copied) => translate_with_html(&app, copied.text, copied.html, None, None),
                 None => show_error(&app, "Không lấy được văn bản ở ứng dụng này.", None),
             });
         }

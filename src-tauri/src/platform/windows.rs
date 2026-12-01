@@ -34,7 +34,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WS_EX_TOOLWINDOW,
 };
 
-use super::{MouseEvent, Rect, Selection};
+use super::{Copied, MouseEvent, Rect, Selection};
 
 const MAX_SELECTION_CHARS: i32 = 5000;
 
@@ -142,9 +142,9 @@ unsafe fn bounding_rect(range: &IUIAutomationTextRange) -> Option<Rect> {
     result
 }
 
-/// Fallback: press Ctrl+C in the foreground app, read the clipboard, then put
-/// the previous clipboard text or image back.
-pub fn selection_via_copy() -> Option<String> {
+/// Fallback: press Ctrl+C in the foreground app, read the clipboard (including
+/// HTML formatting before restoring), then put the previous clipboard back.
+pub fn selection_via_copy() -> Option<Copied> {
     let mut clipboard = arboard::Clipboard::new().ok()?;
     let saved_text = clipboard.get_text().ok();
     let saved_image = if saved_text.is_none() { clipboard.get_image().ok() } else { None };
@@ -167,7 +167,8 @@ pub fn selection_via_copy() -> Option<String> {
     }
     // Some apps fill the clipboard in several steps.
     std::thread::sleep(Duration::from_millis(30));
-    let text = clipboard.get_text().ok();
+    let text = clipboard.get_text().ok().filter(|t| !t.trim().is_empty());
+    let html = text.as_ref().and_then(|_| clipboard_html());
 
     if let Some(previous) = saved_text {
         let _ = clipboard.set_text(previous);
@@ -175,7 +176,7 @@ pub fn selection_via_copy() -> Option<String> {
         let _ = clipboard.set_image(image);
     }
 
-    text.filter(|t| !t.trim().is_empty())
+    text.map(|text| Copied { text, html })
 }
 
 fn key_down(key: VIRTUAL_KEY) -> bool {

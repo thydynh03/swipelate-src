@@ -32,6 +32,19 @@ fn merge_runs(runs: impl IntoIterator<Item = Run>) -> Vec<Run> {
     out
 }
 
+pub fn has_formatting(runs: &[Run]) -> bool {
+    runs.iter().any(|r| has_format(style_of(r)))
+}
+
+pub fn validate_rich(source: &[Run], cleaned_source: &str, result: &[Run], result_text: &str) -> bool {
+    !source.is_empty()
+        && !result.is_empty()
+        && has_formatting(source)
+        && has_formatting(result)
+        && joined_text(source) == cleaned_source
+        && joined_text(result) == result_text
+}
+
 pub fn joined_text(runs: &[Run]) -> String {
     let mut out = String::new();
     for run in runs {
@@ -530,7 +543,65 @@ pub fn decode_markers(translated: &str, marked: &MarkedSource) -> Option<Vec<Run
         return None;
     }
     let merged = merge_runs(raw_runs);
-    merged.iter().any(|r| has_format(style_of(r))).then_some(merged)
+    has_formatting(&merged).then_some(merged)
+}
+
+/// Runs a marker-bearing translation when supported and valid, falling back once to
+/// a plain translation (or stripping markers from the already-obtained response if
+/// the plain retry fails) so markers never leak into visible text, history, or vocab.
+pub async fn resolve_marked<F1, Fut1, F2, Fut2>(
+    text: &str,
+    source_runs: Option<&[Run]>,
+    supports_markers: bool,
+    run_marked: F1,
+    run_plain: F2,
+) -> anyhow::Result<super::Translation>
+where
+    F1: FnOnce(String) -> Fut1,
+    Fut1: std::future::Future<Output = anyhow::Result<super::Translation>>,
+    F2: FnOnce() -> Fut2,
+    Fut2: std::future::Future<Output = anyhow::Result<super::Translation>>,
+{
+    let valid_runs = source_runs.filter(|runs| !runs.is_empty() && joined_text(runs) == text && has_formatting(runs));
+    let marked = supports_markers.then(|| valid_runs.and_then(encode_markers)).flatten();
+    let (Some(marked), Some(runs)) = (marked, valid_runs) else {
+        let mut plain = run_plain().await?;
+        plain.rich = None;
+        return Ok(plain);
+    };
+
+    let mut translation = run_marked(marked.text.clone()).await?;
+    if let Some(result_runs) = decode_markers(&translation.text, &marked) {
+        let plain_text = joined_text(&result_runs);
+        if !plain_text.trim().is_empty() && validate_rich(runs, text, &result_runs, &plain_text) {
+            translation.text = plain_text;
+            translation.rich = Some(super::RichTranslation {
+                source: runs.to_vec(),
+                result: result_runs,
+            });
+            return Ok(translation);
+        }
+    }
+
+    match run_plain().await {
+        Ok(mut plain) => {
+            if plain.text.contains(['⟦', '⟧']) {
+                plain.text = super::context::strip_marker_artifacts(&plain.text);
+            }
+            plain.rich = None;
+            Ok(plain)
+        }
+        Err(err) => {
+            let cleaned = super::context::strip_marker_artifacts(&translation.text);
+            if !cleaned.trim().is_empty() {
+                translation.text = cleaned;
+                translation.rich = None;
+                Ok(translation)
+            } else {
+                Err(err)
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -614,5 +685,140 @@ mod tests {
         assert_eq!(decode_markers("Xem ⟦0⟧đỏ ⟦1⟧xe⟦/0⟧ ⟦/1⟧ ⟦2⟧nhanh⟦/2⟧", &marked), None);
         assert_eq!(decode_markers("Xem ⟦/0⟧đỏ⟦0⟧ ⟦1⟧xe⟦/1⟧ ⟦2⟧nhanh⟦/2⟧", &marked), None);
         assert_eq!(decode_markers("Xem ⟦ 0 ⟧đỏ⟦/0⟧ ⟦1⟧xe⟦/1⟧ ⟦2⟧nhanh⟦/2⟧", &marked), None);
+    }
+
+    #[test]
+    fn parses_strong_em_font_weights_br_p_li_and_entities() {
+        let html = "<ul><li><strong>Item &quot;1&quot;</strong><br/><em>&lsquo;two&rsquo;</em> &ndash; <span style=\"font-weight: 600 !important\">six</span> &amp; <span style=\"font-weight: 500\">five</span></li><li><span style=\"text-decoration-line: underline\">end</span> &#39;&#x27;&hellip;&nbsp;ok</li></ul>";
+        let source = "Item \"1\"\n‘two’ – six & five\nend ''… ok";
+        let runs = parse_html(html, source).unwrap();
+        assert_eq!(joined_text(&runs), source);
+        assert!(runs.iter().any(|r| r.bold && r.text == "Item \"1\""));
+        assert!(runs.iter().any(|r| r.italic && r.text == "‘two’"));
+        assert!(runs.iter().any(|r| r.bold && r.text == "six"));
+        assert!(runs.iter().any(|r| !r.bold && r.text.contains("five")));
+        assert!(runs.iter().any(|r| r.underline && r.text == "end"));
+    }
+
+    #[test]
+    fn enforces_hostile_html_size_and_depth_caps() {
+        let huge_inner = "x".repeat(MAX_HTML_BYTES);
+        let huge_html = format!("<b>{huge_inner}</b>");
+        assert_eq!(parse_html(&huge_html, &huge_inner), None);
+
+        let deep_open = "<span>".repeat(MAX_TAG_DEPTH + 10);
+        let deep_close = "</span>".repeat(MAX_TAG_DEPTH + 10);
+        let deep_html = format!("{deep_open}<b>hi</b>{deep_close}");
+        assert_eq!(parse_html(&deep_html, "hi"), None);
+
+        // Unclosed script or comment never hangs or leaks.
+        assert_eq!(parse_html("<b>hi</b><script>alert(1)", "hi").unwrap().len(), 1);
+        assert_eq!(parse_html("<b>hi</b><!-- unclosed", "hi").unwrap().len(), 1);
+    }
+
+    #[test]
+    fn supports_valid_marker_reordering_and_rejects_crossing() {
+        let runs = vec![
+            Run { text: "The ".into(), bold: false, italic: false, underline: false },
+            Run { text: "red".into(), bold: true, italic: false, underline: false },
+            Run { text: " ".into(), bold: false, italic: false, underline: false },
+            Run { text: "car".into(), bold: false, italic: true, underline: false },
+        ];
+        let marked = encode_markers(&runs).unwrap();
+        assert_eq!(marked.text, "The ⟦0⟧red⟦/0⟧ ⟦1⟧car⟦/1⟧");
+
+        let reordered = decode_markers("Chiếc ⟦1⟧xe⟦/1⟧ ⟦0⟧đỏ⟦/0⟧", &marked).unwrap();
+        assert_eq!(joined_text(&reordered), "Chiếc xe đỏ");
+        assert_eq!(
+            reordered,
+            vec![
+                Run { text: "Chiếc ".into(), bold: false, italic: false, underline: false },
+                Run { text: "xe".into(), bold: false, italic: true, underline: false },
+                Run { text: " ".into(), bold: false, italic: false, underline: false },
+                Run { text: "đỏ".into(), bold: true, italic: false, underline: false },
+            ]
+        );
+
+        assert_eq!(decode_markers("Chiếc ⟦1⟧xe ⟦0⟧đỏ⟦/1⟧⟦/0⟧", &marked), None);
+    }
+
+    #[test]
+    fn handles_literal_marker_like_text_in_source() {
+        let html = "<b>Use</b> ⟦0⟧ and &lt;b&gt;[1]&lt;/b&gt;";
+        let source = "Use ⟦0⟧ and <b>[1]</b>";
+        let runs = parse_html(html, source).unwrap();
+        assert_eq!(encode_markers(&runs).is_none(), true);
+
+        // Escaped tag text & square brackets without marker delimiters round-trip normally.
+        let safe_html = "<i>&lt;b&gt;[0]&lt;/b&gt;</i>";
+        let safe_source = "<b>[0]</b>";
+        let safe_runs = parse_html(safe_html, safe_source).unwrap();
+        let marked = encode_markers(&safe_runs).unwrap();
+        assert_eq!(marked.text, "⟦0⟧<b>[0]</b>⟦/0⟧");
+        let decoded = decode_markers("⟦0⟧<b>[0]</b>⟦/0⟧", &marked).unwrap();
+        assert_eq!(joined_text(&decoded), "<b>[0]</b>");
+        assert!(decoded[0].italic);
+    }
+
+    #[test]
+    fn resolve_marked_falls_back_cleanly_on_marker_loss_and_preserves_literal_delimiters() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let make_tr = |text: &str| super::super::Translation {
+            text: text.to_string(),
+            from: "en".into(),
+            to: "vi".into(),
+            engine: "google".into(),
+            ..Default::default()
+        };
+
+        // 1. Marker loss falls back to plain translation requested once, with no markers left.
+        let runs = vec![
+            Run { text: "See ".into(), bold: false, italic: false, underline: false },
+            Run { text: "red".into(), bold: true, italic: false, underline: false },
+        ];
+        let plain_calls = AtomicUsize::new(0);
+        let res = rt.block_on(resolve_marked(
+            "See red",
+            Some(&runs),
+            true,
+            |_| async { Ok(make_tr("Xem ⟦0⟧đỏ")) },
+            || {
+                plain_calls.fetch_add(1, Ordering::SeqCst);
+                async { Ok(make_tr("Xem đỏ")) }
+            },
+        )).unwrap();
+        assert_eq!(plain_calls.load(Ordering::SeqCst), 1);
+        assert_eq!(res.text, "Xem đỏ");
+        assert!(res.rich.is_none());
+
+        // 2. When the plain retry fails, falls back to already-obtained response with markers stripped.
+        let res2 = rt.block_on(resolve_marked(
+            "See red",
+            Some(&runs),
+            true,
+            |_| async { Ok(make_tr("Xem ⟦0⟧đỏ")) },
+            || async { anyhow::bail!("rate limited") },
+        )).unwrap();
+        assert_eq!(res2.text, "Xem đỏ");
+        assert!(!res2.text.contains(['⟦', '⟧']));
+        assert!(res2.rich.is_none());
+
+        // 3. Literal marker-like text in source skips marker encoding and preserves literal text.
+        let lit_runs = vec![Run { text: "Use ⟦0⟧".into(), bold: true, italic: false, underline: false }];
+        let marked_called = AtomicUsize::new(0);
+        let res3 = rt.block_on(resolve_marked(
+            "Use ⟦0⟧",
+            Some(&lit_runs),
+            true,
+            |_| {
+                marked_called.fetch_add(1, Ordering::SeqCst);
+                async { Ok(make_tr("unused")) }
+            },
+            || async { Ok(make_tr("Dùng ⟦0⟧")) },
+        )).unwrap();
+        assert_eq!(marked_called.load(Ordering::SeqCst), 0);
+        assert_eq!(res3.text, "Dùng ⟦0⟧");
+        assert!(res3.rich.is_none());
     }
 }
