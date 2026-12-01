@@ -59,8 +59,7 @@ pub async fn translate(base: &str, key: &str, model: &str, text: &str, from: &st
 
     // Local models can take a while to load.
     let timeout = Duration::from_secs(if is_local(base) { 90 } else { 30 });
-    let client = reqwest::Client::builder().timeout(timeout).build()?;
-    let mut request = client.post(format!("{base}/chat/completions")).json(&body);
+    let mut request = super::http().post(format!("{base}/chat/completions")).timeout(timeout).json(&body);
     if !key.is_empty() {
         request = request.bearer_auth(key);
     }
@@ -94,8 +93,7 @@ pub(crate) async fn chat(settings: &Settings, messages: Value) -> anyhow::Result
     let body = json!({ "model": settings.openai_model.trim(), "messages": messages });
     // Local models can take a while to load.
     let timeout = Duration::from_secs(if is_local(base) { 90 } else { 30 });
-    let client = reqwest::Client::builder().timeout(timeout).build()?;
-    let mut request = client.post(format!("{base}/chat/completions")).json(&body);
+    let mut request = super::http().post(format!("{base}/chat/completions")).timeout(timeout).json(&body);
     let key = settings.openai_key.trim();
     if !key.is_empty() {
         request = request.bearer_auth(key);

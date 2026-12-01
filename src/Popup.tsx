@@ -263,25 +263,41 @@ export default function Popup() {
   const card = useRef<HTMLDivElement>(null);
   // The card the popup shows now; an older vocab_has answer must not change `saved`.
   const shownKey = useRef("");
+  const prevState = useRef<PopupState>({ mode: "hidden" });
 
   useEffect(() => {
-    invoke<PopupState>("popup_state").then(setState);
+    invoke<PopupState>("popup_state").then((initial) => {
+      prevState.current = initial;
+      setState(initial);
+    });
     const unlisten = listen<PopupState>("popup-state", (event) => {
-      setState(event.payload);
-      if (["hidden", "icon", "loading"].includes(event.payload.mode)) setSourceSession((n) => n + 1);
-      setCopied(false);
-      setSaved(false);
-      setSaveError("");
-      setPolishing(false);
+      const prev = prevState.current;
       const next = event.payload;
-      const key = next.mode === "result" ? `${next.result.to}|${next.source}` : "";
-      shownKey.current = key;
-      if (next.mode === "result") {
-        invoke<boolean>("vocab_has", { front: next.source, to: next.result.to }).then((has) => {
-          if (shownKey.current === key) setSaved(has);
-        }, (error) => setSaveError(String(error)));
+      prevState.current = next;
+      setState(next);
+      if (["hidden", "icon", "loading"].includes(next.mode)) setSourceSession((n) => n + 1);
+      // Partial-to-final updates for the same source/target keep user actions (copied, saved, polishing).
+      const sameResult =
+        prev.mode === "result" &&
+        next.mode === "result" &&
+        prev.source === next.source &&
+        prev.result.to === next.result.to;
+      if (!sameResult) {
+        setCopied(false);
+        setSaved(false);
+        setSaveError("");
+        setPolishing(false);
+        const key = next.mode === "result" ? `${next.result.to}|${next.source}` : "";
+        shownKey.current = key;
+        if (next.mode === "result") {
+          invoke<boolean>("vocab_has", { front: next.source, to: next.result.to }).then((has) => {
+            if (shownKey.current === key) setSaved(has);
+          }, (error) => setSaveError(String(error)));
+        }
+      } else if (prev.result.text !== next.result.text) {
+        setCopied(false);
       }
-      if (event.payload.mode === "hidden" || event.payload.mode === "icon") {
+      if (next.mode === "hidden" || next.mode === "icon") {
         setPinned(false);
         setTrail([]);
       }
@@ -317,6 +333,18 @@ export default function Popup() {
   }, []);
 
   const t = useT(appLang);
+
+  useEffect(() => {
+    if (state.mode === "hidden") return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        invoke("popup_close");
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [state.mode === "hidden"]);
 
   // Tell the window how tall the rendered card is.
   const fit = () => {
@@ -440,7 +468,7 @@ export default function Popup() {
     <div className="card" ref={card} aria-busy={isLoading || isPartial}>
       <header className="bar">
         {trail.length > 0 && (
-          <button className="tool" onClick={back} title={t.popup_back}>
+          <button className="tool" onClick={back} title={t.popup_back} aria-label={t.popup_back}>
             <IconBack size={16} />
           </button>
         )}
@@ -461,13 +489,13 @@ export default function Popup() {
         <span className="tools">
           {result && (
             <>
-              <button className="tool" onClick={() => speak(source, result.from)} title={t.popup_speak}>
+              <button className="tool" onClick={() => speak(source, result.from)} title={t.popup_speak} aria-label={t.popup_speak}>
                 <IconSpeak size={16} />
               </button>
-              <button className={saved ? "tool on" : "tool"} onClick={toggleSave} title={saved ? t.popup_saved : t.popup_save}>
+              <button className={saved ? "tool on" : "tool"} onClick={toggleSave} title={saved ? t.popup_saved : t.popup_save} aria-label={saved ? t.popup_saved : t.popup_save}>
                 <IconBookmark size={16} filled={saved} />
               </button>
-              <button className="tool" onClick={copy} title={t.popup_copy}>
+              <button className="tool" onClick={copy} title={t.popup_copy} aria-label={t.popup_copy}>
                 {copied ? <IconCheck size={16} /> : <IconCopy size={16} />}
               </button>
             </>
@@ -482,10 +510,10 @@ export default function Popup() {
               {state.mode === "polish" ? <IconTranslate size={16} /> : <IconPolish size={16} />}
             </button>
           )}
-          <button className={pinned ? "tool on" : "tool"} onClick={togglePin} title={t.popup_pin}>
+          <button className={pinned ? "tool on" : "tool"} onClick={togglePin} title={t.popup_pin} aria-label={t.popup_pin}>
             <IconPin size={16} />
           </button>
-          <button className="tool" onClick={() => invoke("popup_close")} title={t.popup_close}>
+          <button className="tool" onClick={() => invoke("popup_close")} title={t.popup_close} aria-label={t.popup_close}>
             <IconClose size={16} />
           </button>
         </span>

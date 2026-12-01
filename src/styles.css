@@ -209,6 +209,11 @@ html[data-window="popup"] body {
   color: var(--text);
 }
 
+.tool:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
 .tool.on {
   color: var(--accent);
   background: color-mix(in srgb, var(--accent) 14%, transparent);
@@ -453,6 +458,11 @@ html[data-window="popup"] body {
 
 .settings .tab:hover {
   background: var(--border);
+}
+
+.tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .settings .tab.active {
@@ -2087,6 +2097,11 @@ html[data-window="clipboard"] body {
 
 .board-foot button:hover {
   background: var(--fill);
+}
+
+.board-foot button:focus-visible {
+  outline: 2px solid var(--select, var(--accent));
+  outline-offset: 1px;
 }
 
 .board-foot button:first-child {

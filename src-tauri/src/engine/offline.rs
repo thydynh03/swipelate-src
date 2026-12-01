@@ -443,7 +443,8 @@ pub async fn download_files(
     mut progress: impl FnMut(u64),
 ) -> anyhow::Result<()> {
     fs::create_dir_all(dir)?;
-    let client = reqwest::Client::builder().connect_timeout(std::time::Duration::from_secs(20)).build()?;
+    // The shared client bounds connection setup; large downloads have no total deadline.
+    let client = super::http();
     let mut base = 0.0;
     for (file, share) in files {
         let url = format!("{base_url}/{file}");
@@ -507,7 +508,7 @@ pub fn offline_download(app: AppHandle, id: String) -> Result<(), String> {
         match result {
             Ok(()) => emit(1000, None, true),
             Err(error) => {
-                crate::log(format!("offline download {id}: {error:#}"));
+                crate::log(format!("offline download {id}: {}", crate::safe_error(error.as_ref())));
                 emit(0, Some(error.to_string()), true);
             }
         }

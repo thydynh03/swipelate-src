@@ -42,3 +42,4 @@
 - 2026-12-02 (refs #76): Keep the existing settings IPC contract; serialize writes in the settings window, publish edits immediately, and refresh after the queue drains. Newer external field values replace pending local drafts; acknowledgements of this field's own saves preserve ongoing typing.
 
 - 2026-12-02 (refs #83): Backend download guards own active-slot cleanup, including errors; the UI shares a listener across tab switches, waits for it before starting, and reconciles backend snapshots only where no newer local event exists. Failed starts return to a retryable state.
+- 2026-12-02 (refs #93): Claude, DeepL, OpenAI, Oxford and model downloads reuse engine::http(). Keep API deadlines on each request (Claude caller-supplied, DeepL 15s, OpenAI local 90s/remote 30s, Oxford 5s). Reqwest only exposes connect_timeout on ClientBuilder, so the shared client uses the downloader's 20s connection limit; downloads retain no total deadline.

@@ -50,9 +50,9 @@ pub async fn translate(key: &str, text: &str, from: &str, to: &str) -> anyhow::R
 pub(crate) async fn messages(key: &str, body: &Value, timeout: u64) -> anyhow::Result<Value> {
     let key = key.trim();
     anyhow::ensure!(!key.is_empty(), "Chưa nhập Anthropic API key trong Cài đặt");
-    let client = reqwest::Client::builder().timeout(Duration::from_secs(timeout)).build()?;
-    let response = client
+    let response = super::http()
         .post("https://api.anthropic.com/v1/messages")
+        .timeout(Duration::from_secs(timeout))
         .header("x-api-key", key)
         .header("anthropic-version", "2023-06-01")
         .json(body)

@@ -248,6 +248,14 @@ enum TargetAction {
     Foreground,
 }
 
+fn resolve_target(action: TargetAction, foreground: impl FnOnce() -> isize) -> Option<isize> {
+    match action {
+        TargetAction::Keep => None,
+        TargetAction::Clear => Some(0),
+        TargetAction::Foreground => Some(foreground()),
+    }
+}
+
 /// Opens the card in its loading state and translates `text` into it.
 /// Translates text that was not selected by the user (hover, OCR, clipboard
 /// list), so there is nothing to replace.
@@ -267,7 +275,7 @@ fn translate_selected_rich(app: &AppHandle, text: String, html: Option<String>, 
 /// Like `translate_text`; a short `text` is also explained through `context`,
 /// the sentence it was selected in.
 pub fn translate_in_context(app: &AppHandle, text: String, context: Option<String>, anchor: Option<Rect>) {
-    translate_with_html(app, text, None, context, anchor, false, TargetAction::Keep);
+    translate_with_html(app, text, None, context, anchor, false, TargetAction::Clear);
 }
 
 fn translate_with_html(
@@ -292,11 +300,7 @@ fn translate_with_html(
         }
         return;
     }
-    let next_target = match target_action {
-        TargetAction::Keep => None,
-        TargetAction::Clear => Some(0),
-        TargetAction::Foreground => Some(platform::foreground_handle()),
-    };
+    let next_target = resolve_target(target_action, platform::foreground_handle);
     let source_runs = html.as_deref().and_then(|h| engine::rich::parse_html(h, &text));
     let context = context.map(|s| crate::text::clean(&s)).filter(|s| !s.is_empty());
     let (generation, anchor) = {
@@ -569,6 +573,24 @@ pub fn popup_default_tone(app: AppHandle) -> Value {
     json!({ "tone": tone, "fixed": tone != general })
 }
 
+fn is_script_guessed(code: &str) -> bool {
+    matches!(code, "vi" | "ja" | "ko" | "zh" | "ru" | "th")
+}
+
+/// Picks the language to polish `text` in when `lang::guess` cannot identify its script.
+fn polish_language(settings: &crate::settings::Settings, text: &str, has_source: bool) -> String {
+    if let Some(code) = engine::lang::guess(text) {
+        return code;
+    }
+    if has_source || !is_script_guessed(&settings.secondary_lang) {
+        return settings.secondary_lang.clone();
+    }
+    if !is_script_guessed(&settings.primary_lang) {
+        return settings.primary_lang.clone();
+    }
+    "en".into()
+}
+
 /// Fixes or rewrites `text` in `tone`. `source` is the user's original when
 /// `text` is the translation the popup just showed.
 #[tauri::command]
@@ -580,7 +602,8 @@ pub async fn popup_polish(
     previous: Option<String>,
 ) -> Result<engine::writing::Polished, String> {
     let settings = crate::effective(&app);
-    let lang = engine::lang::guess(&text).unwrap_or_else(|| settings.secondary_lang.clone());
+    let has_source = source.as_deref().is_some_and(|s| !s.trim().is_empty());
+    let lang = polish_language(&settings, &text, has_source);
     match engine::writing::polish(&settings, &text, source.as_deref(), &tone, &lang, previous.as_deref()).await {
         Ok(polished) => {
             log(format!("polished by {}: {} in, {} out tokens", polished.engine, polished.usage.0, polished.usage.1));
@@ -678,5 +701,29 @@ mod tests {
         let hidden = PopupState::default();
         assert_eq!(empty_text_action(&hidden, true), EmptyTextAction::ShowError);
         assert_eq!(empty_text_action(&hidden, false), EmptyTextAction::Dismiss);
+    }
+
+    #[test]
+    fn target_action_resolves_keep_clear_and_foreground() {
+        assert_eq!(resolve_target(TargetAction::Keep, || 42), None);
+        assert_eq!(resolve_target(TargetAction::Clear, || 42), Some(0));
+        assert_eq!(resolve_target(TargetAction::Foreground, || 42), Some(42));
+    }
+
+    #[test]
+    fn polish_language_avoids_script_guessed_secondary_for_latin_text() {
+        let mut settings = crate::settings::Settings {
+            primary_lang: "en".into(),
+            secondary_lang: "vi".into(),
+            ..Default::default()
+        };
+        assert_eq!(polish_language(&settings, "I am go to school", false), "en");
+        assert_eq!(polish_language(&settings, "Tôi đi học", false), "vi");
+        assert_eq!(polish_language(&settings, "OK", true), "vi");
+
+        settings.primary_lang = "vi".into();
+        settings.secondary_lang = "ja".into();
+        assert_eq!(polish_language(&settings, "Hello team", false), "en");
+        assert_eq!(polish_language(&settings, "こんにちは", false), "ja");
     }
 }

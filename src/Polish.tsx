@@ -170,7 +170,7 @@ export default function Polish({ text, source, replaceable, t, onResize }: Props
           {result.warning && <p className="polish-warning">{result.warning}</p>}
           {unchanged && <p className="note">{t.polish_unchanged}</p>}
           {result.changes.length > 0 && (
-            <details className="polish-changes">
+            <details className="polish-changes" onToggle={onResize}>
               <summary>{t.polish_changes(result.changes.length)}</summary>
               <ul>
                 {result.changes.map((change, i) => (
