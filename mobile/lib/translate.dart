@@ -311,7 +311,9 @@ class _TranslateViewState extends State<TranslateView> {
     margin: const EdgeInsets.only(bottom: 14),
     padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
     decoration: BoxDecoration(
-      color: const Color(0xfff8e9e1),
+      color: Theme.of(context).brightness == Brightness.dark
+          ? Theme.of(context).colorScheme.surfaceContainerHighest
+          : const Color(0xfff8e9e1),
       borderRadius: BorderRadius.circular(12),
     ),
     child: Column(
@@ -622,10 +624,10 @@ class _PhotoSheetState extends State<PhotoSheet> {
                               style: IconButton.styleFrom(
                                 backgroundColor: _selected == i
                                     ? Theme.of(context).colorScheme.primary
-                                    : Colors.white,
+                                    : Theme.of(context).colorScheme.surface,
                                 foregroundColor: _selected == i
-                                    ? Colors.white
-                                    : Colors.black87,
+                                    ? Theme.of(context).colorScheme.onPrimary
+                                    : Theme.of(context).colorScheme.onSurface,
                                 minimumSize: const Size(34, 34),
                               ),
                               tooltip: 'Vùng chữ ${i + 1}',
