@@ -46,7 +46,7 @@ test("expired Pro top-up waits until next active month and duplicate webhook nev
 import { checkout } from "../src/billing.js";
 import { sha256 } from "../src/util.js";
 test("checkout retries collisions, marks provider failures, limits requests and accepts late payment", async t => {
- const {sqlite,DB}=database(), token="checkout-regression", now=Date.now();
+ const {sqlite,DB}=database(), token="checkout-regression-token", now=Date.now();
  sqlite.exec("INSERT INTO users(id,email,created_at) VALUES(105,'checkout@example.test',0)");
  sqlite.prepare("INSERT INTO sessions VALUES(?,105,'test',?,?)").run(await sha256(token),now,now);
  const env={DB,PAYOS_CLIENT_ID:"test",PAYOS_API_KEY:"test",PAYOS_CHECKSUM_KEY:"test"};

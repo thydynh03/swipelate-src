@@ -66,8 +66,6 @@ export async function checkout(request, env) {
   const fields = {
     amount: terms.amount,
     cancelUrl: `${site}/pricing.html?payment=cancelled`,
-    // At most 9 characters for bank accounts not linked through PayOS.
-
     returnUrl: `${site}/pricing.html?payment=done`,
   };
   let inserted = false;
@@ -88,20 +86,21 @@ export async function checkout(request, env) {
   }
   if (!inserted) return json({ error: say(request, "checkout_failed") }, 503);
   fields.orderCode = orderCode;
+  // At most 9 characters for bank accounts not linked through PayOS.
   fields.description = `SW${String(orderCode).slice(-7)}`;
   try {
-  const response = await fetch(env.PAYOS_API || API, {
-    method: "POST",
-    headers: { "x-client-id": env.PAYOS_CLIENT_ID, "x-api-key": env.PAYOS_API_KEY, "content-type": "application/json" },
-    body: JSON.stringify({ ...fields, signature: await sign(env.PAYOS_CHECKSUM_KEY, fields) }),
-    signal: AbortSignal.timeout(10000),
-  });
-  const answer = await response.json().catch(() => null);
-  const url = answer?.data?.checkoutUrl;
-  if (!response.ok || answer?.code !== "00" || typeof url !== "string") {
-    throw new Error("PayOS checkout failed");
-  }
-  return json({ url, orderCode });
+    const response = await fetch(env.PAYOS_API || API, {
+      method: "POST",
+      headers: { "x-client-id": env.PAYOS_CLIENT_ID, "x-api-key": env.PAYOS_API_KEY, "content-type": "application/json" },
+      body: JSON.stringify({ ...fields, signature: await sign(env.PAYOS_CHECKSUM_KEY, fields) }),
+      signal: AbortSignal.timeout(10000),
+    });
+    const answer = await response.json().catch(() => null);
+    const url = answer?.data?.checkoutUrl;
+    if (!response.ok || answer?.code !== "00" || typeof url !== "string") {
+      throw new Error("PayOS checkout failed");
+    }
+    return json({ url, orderCode });
   } catch {
     // A timeout can still leave a payable provider order. Keep its identity so
     // a later signed webhook can settle it exactly once.
