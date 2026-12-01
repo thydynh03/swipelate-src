@@ -49,6 +49,20 @@ String _cacheKey(Uri chapter, Json item, OcrScript script) => sha256
     )
     .toString();
 
+class ImageAttempts {
+  final failed = <String>{};
+  Future<T?> run<T>(String key, Future<T> Function() action) async {
+    if (failed.contains(key)) return null;
+    try {
+      return await action();
+    } on Exception {
+      failed.add(key);
+      return null;
+    }
+  }
+  void retry() => failed.clear();
+}
+
 class ReaderCache {
   ReaderCache(this._preferences) {
     final stored = _preferences.getString('reader_cache');
@@ -93,6 +107,7 @@ class ReaderView extends StatefulWidget {
 }
 
 class _ReaderViewState extends State<ReaderView> {
+  final _imageAttempts = ImageAttempts();
   final _address = TextEditingController();
   final _http = HttpClient()..connectionTimeout = const Duration(seconds: 8);
   late final WebViewController _web;
@@ -130,6 +145,7 @@ class _ReaderViewState extends State<ReaderView> {
           onPageStarted: (_) {
             if (!mounted) return;
             _revision++;
+            _imageAttempts.retry();
             setState(() {
               _loaded = false;
               _chapter = null;
@@ -241,7 +257,7 @@ class _ReaderViewState extends State<ReaderView> {
         if (cached != null) {
           results.add({...item, ...cached});
         } else if (item['image'] == true) {
-          image ??= (key, item);
+          if (!_imageAttempts.failed.contains(key)) image ??= (key, item);
         } else {
           final count = value.runes.length;
           if (count > maxTranslationChars) {
@@ -277,11 +293,15 @@ class _ReaderViewState extends State<ReaderView> {
           _enabled &&
           widget.active) {
         final (key, item) = image;
-        final translated = await _translateImage(
+        final translated = await _imageAttempts.run(key, () => _translateImage(
           chapter,
           item['value'] as String,
           script,
-        );
+        ));
+        if (translated == null) {
+          if (mounted) setState(() {});
+          return;
+        }
         await widget.cache.putAll({key: translated});
         await _render(
           [
@@ -500,6 +520,11 @@ class _ReaderViewState extends State<ReaderView> {
             ),
           ),
         if (_enabled && _bilingual) const TranslationAttribution(),
+        if (_imageAttempts.failed.isNotEmpty)
+          TextButton(
+            onPressed: () => setState(_imageAttempts.retry),
+            child: const Text('Thử lại ảnh chưa dịch'),
+          ),
         if (_error != null)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 20),
