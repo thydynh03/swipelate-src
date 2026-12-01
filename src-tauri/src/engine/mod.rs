@@ -33,6 +33,18 @@ pub(crate) fn http() -> &'static reqwest::Client {
     })
 }
 
+/// Shared ONNX Runtime environment for all offline translation and OCR sessions.
+pub(crate) fn ort_env() -> anyhow::Result<ort::environment::Environment> {
+    static ENV: parking_lot::Mutex<Option<ort::environment::Environment>> = parking_lot::Mutex::new(None);
+    let mut guard = ENV.lock();
+    if let Some(env) = guard.as_ref() {
+        return Ok(env.clone());
+    }
+    let env = ort::init().build().map_err(|e| anyhow::anyhow!("{e}"))?;
+    *guard = Some(env.clone());
+    Ok(env)
+}
+
 /// Seconds since the app started.
 pub(crate) fn uptime() -> u64 {
     static START: OnceLock<std::time::Instant> = OnceLock::new();

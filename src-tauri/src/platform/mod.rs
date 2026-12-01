@@ -3,6 +3,19 @@
 
 use serde::Serialize;
 
+/// A screen capture returned no image. Live capture may retry this briefly;
+/// permission and OCR errors must still be reported immediately.
+#[derive(Debug)]
+pub(crate) struct CaptureUnavailable;
+
+impl std::fmt::Display for CaptureUnavailable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("không chụp được màn hình")
+    }
+}
+
+impl std::error::Error for CaptureUnavailable {}
+
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]

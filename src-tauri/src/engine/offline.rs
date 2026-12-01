@@ -131,8 +131,9 @@ fn acquire_model(dir: &Path) -> anyhow::Result<(Arc<Mutex<Model>>, ModelGuard)> 
     prune_idle_models(Duration::from_secs(300));
     let config: Value = serde_json::from_str(&fs::read_to_string(dir.join("config.json"))?)?;
     let id = |key: &str| config.get(key).and_then(Value::as_i64).ok_or_else(|| anyhow!("config.json thiếu {key}"));
+    let env = super::ort_env()?;
     let session = |file: &str| -> anyhow::Result<Session> {
-        Session::builder()
+        Session::builder(&env)
             .map_err(|e| anyhow!("{e}"))?
             .commit_from_file(dir.join(file))
             .map_err(|e| anyhow!("Không nạp được {file}: {e}"))

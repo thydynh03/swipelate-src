@@ -171,6 +171,11 @@ impl Default for Settings {
 }
 
 pub fn data_dir(app: &AppHandle) -> PathBuf {
+    #[cfg(debug_assertions)]
+    if let Some(dir) = crate::qa::data_dir() {
+        let _ = fs::create_dir_all(&dir);
+        return dir;
+    }
     let dir = app
         .path()
         .app_data_dir()

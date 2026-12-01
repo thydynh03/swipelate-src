@@ -1,0 +1,143 @@
+//! ScreenCaptureKit on macOS 14+. Load at runtime to keep macOS 11–13 working.
+//! Excluding the app explicitly avoids depending on the overlay's window order.
+
+use super::*;
+use block2::RcBlock;
+use objc2::runtime::AnyClass;
+use std::sync::{OnceLock, mpsc};
+
+unsafe extern "C" {
+    fn dlopen(path: *const c_char, mode: i32) -> *mut c_void;
+    fn CGImageRetain(image: *mut CGImageOpaque) -> *mut CGImageOpaque;
+}
+
+fn available() -> bool {
+    static AVAILABLE: OnceLock<bool> = OnceLock::new();
+    *AVAILABLE.get_or_init(|| unsafe {
+        // Keep the framework loaded for the process lifetime. No link dependency
+        // on a framework that does not exist on the oldest supported macOS.
+        !dlopen(c"/System/Library/Frameworks/ScreenCaptureKit.framework/ScreenCaptureKit".as_ptr(), 1).is_null()
+            && AnyClass::get(c"SCScreenshotManager").is_some()
+    })
+}
+
+unsafe fn error_message(error: *mut AnyObject) -> String {
+    if error.is_null() {
+        return "ScreenCaptureKit không trả ảnh".into();
+    }
+    let description: *mut AnyObject = msg_send![error, localizedDescription];
+    let utf8: *const c_char = msg_send![description, UTF8String];
+    let code: isize = msg_send![error, code];
+    if utf8.is_null() { format!("ScreenCaptureKit lỗi {code}") }
+    else { format!("ScreenCaptureKit ({code}): {}", CStr::from_ptr(utf8).to_string_lossy()) }
+}
+
+struct Content(usize);
+impl Drop for Content {
+    fn drop(&mut self) { unsafe { let _: () = msg_send![self.0 as *mut AnyObject, release]; } }
+}
+
+/// Owns a reference to an immutable CGImage, transferred from the callback.
+struct Image(usize);
+impl Drop for Image {
+    fn drop(&mut self) { unsafe { CGImageRelease(self.0 as *mut CGImageOpaque); } }
+}
+
+struct CachedFrame {
+    rect: Rect,
+    exclude: bool,
+    at: Instant,
+    image: Image,
+}
+
+pub(super) fn capture(rect: Rect, bounds: VisionRect, exclude: bool) -> Option<anyhow::Result<*mut CGImageOpaque>> {
+    if !available() { return None; }
+    // fingerprint() and OCR immediately following it must see the same frame.
+    // CGImages are immutable; the cache owns one reference and each caller gets
+    // its own reference. usize only transports ownership, never a borrowed image.
+    static FRAME: parking_lot::Mutex<Option<CachedFrame>> = parking_lot::Mutex::new(None);
+    let mut cache = FRAME.lock();
+    if let Some(frame) = cache.as_ref().filter(|f| f.rect == rect && f.exclude == exclude && f.at.elapsed() < Duration::from_millis(40)) {
+        return Some(Ok(unsafe { CGImageRetain(frame.image.0 as *mut CGImageOpaque) }));
+    }
+    let result = autoreleasepool(|_| unsafe { capture_new(rect, bounds, exclude) });
+    Some(result.map(|image| {
+        *cache = Some(CachedFrame { rect, exclude, at: Instant::now(), image: Image(image as usize) });
+        unsafe { CGImageRetain(image) }
+    }))
+}
+
+unsafe fn capture_new(rect: Rect, bounds: VisionRect, exclude: bool) -> anyhow::Result<*mut CGImageOpaque> {
+    let (tx, rx) = mpsc::sync_channel(1);
+    let completed = RcBlock::new(move |content: *mut AnyObject, error: *mut AnyObject| {
+        let result = if content.is_null() { Err(error_message(error)) } else {
+            let _: *mut AnyObject = msg_send![content, retain];
+            Ok(Content(content as usize))
+        };
+        // A timeout drops the receiver; the returned owner then releases itself.
+        let _ = tx.send(result);
+    });
+    let shareable = AnyClass::get(c"SCShareableContent").expect("loaded ScreenCaptureKit");
+    let _: () = msg_send![shareable, getShareableContentExcludingDesktopWindows: false, onScreenWindowsOnly: true, completionHandler: &*completed];
+    let content = rx.recv_timeout(Duration::from_secs(5)).map_err(|_| anyhow::anyhow!("ScreenCaptureKit: quá hạn lấy danh sách màn hình"))?
+        .map_err(anyhow::Error::msg)?;
+    let content_ptr = content.0 as *mut AnyObject;
+    let displays: *mut AnyObject = msg_send![content_ptr, displays];
+    let count: usize = msg_send![displays, count];
+    let mut selected = None;
+    for index in 0..count {
+        let display: *mut AnyObject = msg_send![displays, objectAtIndex: index];
+        let frame: VisionRect = msg_send![display, frame];
+        if bounds.x >= frame.x - 0.5 && bounds.y >= frame.y - 0.5
+            && bounds.x + bounds.width <= frame.x + frame.width + 0.5
+            && bounds.y + bounds.height <= frame.y + frame.height + 0.5 {
+            selected = Some((display, frame));
+            break;
+        }
+    }
+    let (display, frame) = selected.ok_or_else(|| anyhow::anyhow!("vùng chụp không nằm trong một màn hình"))?;
+    let mut excluded = Vec::new();
+    if exclude {
+        let applications: *mut AnyObject = msg_send![content_ptr, applications];
+        let count: usize = msg_send![applications, count];
+        for index in 0..count {
+            let application: *mut AnyObject = msg_send![applications, objectAtIndex: index];
+            let pid: i32 = msg_send![application, processID];
+            if pid as u32 == std::process::id() {
+                excluded.push(CFType::wrap_under_get_rule(application as CFTypeRef));
+            }
+        }
+        anyhow::ensure!(!excluded.is_empty(), "ScreenCaptureKit: không tìm thấy Swipelate để loại khỏi ảnh");
+    }
+    let excluded = CFArray::from_CFTypes(&excluded);
+    let empty: *mut AnyObject = msg_send![class!(NSArray), array];
+    let filter: *mut AnyObject = msg_send![AnyClass::get(c"SCContentFilter").unwrap(), alloc];
+    let filter: *mut AnyObject = msg_send![filter, initWithDisplay: display, excludingApplications: excluded.as_concrete_TypeRef() as *mut AnyObject, exceptingWindows: empty];
+    let filter = Content(filter as usize);
+    let config: *mut AnyObject = msg_send![AnyClass::get(c"SCStreamConfiguration").unwrap(), new];
+    let config = Content(config as usize);
+    let config_ptr = config.0 as *mut AnyObject;
+    let source = VisionRect { x: bounds.x - frame.x, y: bounds.y - frame.y, ..bounds };
+    let _: () = msg_send![config_ptr, setSourceRect: source];
+    let _: () = msg_send![config_ptr, setWidth: (rect.right - rect.left) as usize];
+    let _: () = msg_send![config_ptr, setHeight: (rect.bottom - rect.top) as usize];
+    let _: () = msg_send![config_ptr, setShowsCursor: false];
+    let (tx, rx) = mpsc::sync_channel(1);
+    let completed = RcBlock::new(move |image: *mut CGImageOpaque, error: *mut AnyObject| {
+        let result = if image.is_null() {
+            Err(if error.is_null() { None } else { Some(error_message(error)) })
+        } else {
+            Ok(Image(CGImageRetain(image) as usize))
+        };
+        let _ = tx.send(result);
+    });
+    let _: () = msg_send![AnyClass::get(c"SCScreenshotManager").unwrap(), captureImageWithFilter: filter.0 as *mut AnyObject, configuration: config_ptr, completionHandler: &*completed];
+    let image = rx.recv_timeout(Duration::from_secs(5))
+        .map_err(|_| anyhow::anyhow!("ScreenCaptureKit: quá hạn chụp màn hình"))?
+        .map_err(|error| match error {
+            Some(msg) => anyhow::Error::msg(msg),
+            None => crate::platform::CaptureUnavailable.into(),
+        })?;
+    let retained = CGImageRetain(image.0 as *mut CGImageOpaque);
+    Ok(retained)
+}

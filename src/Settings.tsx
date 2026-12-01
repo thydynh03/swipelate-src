@@ -11,7 +11,7 @@ import Subtitles from "./Subtitles";
 import Vocab from "./Vocab";
 import { IconAbout, IconAccount, IconEngine, IconGeneral, IconGlobe, IconHistory, IconMoon, IconPen, IconSubtitles, IconSun, IconVocab } from "./icons";
 import { AppLanguage, useT } from "./i18n";
-import { formatHotkey, shortcutFrom } from "./hotkey";
+import { formatHotkey, shortcutFrom, IS_MAC } from "./hotkey";
 import { cleanNotes } from "./notes";
 
 type Tab = "general" | "engine" | "writing" | "subtitles" | "vocab" | "history" | "account" | "about";
@@ -569,10 +569,10 @@ export default function Settings() {
                       onChange={(e) => update({ hover_sentence: e.target.checked })}
                     />
                   </label>
-                  <label className="row">
+                  {!IS_MAC && <label className="row">
                     <span>{t.listen_hide_captions}</span>
                     <input type="checkbox" checked={config.listen_hide_captions} onChange={(e) => update({ listen_hide_captions: e.target.checked })} />
-                  </label>
+                  </label>}
                   <label className="row">
                     <span>{t.explain_in_context}</span>
                     <input type="checkbox" checked={config.explain_in_context} onChange={(e) => update({ explain_in_context: e.target.checked })} />
