@@ -866,9 +866,9 @@ pub fn clipboard_html() -> Option<String> {
 }
 
 /// Sets rich text (HTML) and plain text fallback to the clipboard.
-pub fn set_clipboard_html(_html: &str, text: &str) -> anyhow::Result<()> {
+pub fn set_clipboard_html(html: &str, text: &str) -> anyhow::Result<()> {
     let mut cb = arboard::Clipboard::new()?;
-    cb.set_text(text)?;
+    cb.set_html(html, Some(text))?;
     Ok(())
 }
 
@@ -961,3 +961,19 @@ mod ocr_tests {
 pub fn start_live_captions_owned(_generation: u64) -> anyhow::Result<bool> { start_live_captions() }
 pub fn close_live_captions_owned(_generation: u64) { close_live_captions(); }
 pub fn live_captions_error(_generation: u64) -> Option<String> { None }
+
+#[cfg(test)]
+mod clipboard_tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "uses the system clipboard; run manually with no concurrent clipboard users"]
+    fn writes_multibyte_cf_html_and_plain_text() {
+        let text = "Ti\u{1ebf}ng Vi\u{1ec7}t \u{4e2d}\u{6587}";
+        let html = format!("<b>{text}</b>");
+        set_clipboard_html(&html, text).unwrap();
+        assert_eq!(arboard::Clipboard::new().unwrap().get_text().unwrap(), text);
+        // Reading the fragment uses CF_HTML byte offsets, not character counts.
+        assert_eq!(clipboard_html().as_deref(), Some(html.as_str()));
+    }
+}
