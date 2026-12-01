@@ -354,30 +354,36 @@
   async function load() {
     const button = $("refresh");
     button.disabled = true;
-    const results = await Promise.allSettled([loadDownloads(), loadUsers()]);
-    if (results[0].status === "fulfilled") {
-      const isEn = window.SwipelateI18n?.getActiveLang?.() === "en";
-      $("updated").textContent = isEn
-        ? `Updated at ${new Date().toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" })}.`
-        : `Cập nhật lúc ${new Date().toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })}.`;
-    } else {
-      // Old numbers would look current, so clear them.
-      $("dl-tiles").querySelectorAll("[data-k]").forEach((el) => (el.textContent = "–"));
-      $("dl-chart").replaceChildren();
-      $("dl-table").replaceChildren();
-      delete redraws.downloads;
-      $("dl-tiles").setAttribute("aria-busy", "false");
-      const isEn = window.SwipelateI18n?.getActiveLang?.() === "en";
-      $("dl-state").textContent = isEn
-        ? `Failed to load downloads: ${results[0].reason.message}`
-        : `Không tải được lượt tải: ${results[0].reason.message}`;
-      $("dl-state").hidden = false;
+    try {
+      const results = await Promise.allSettled([loadDownloads(), loadUsers()]);
+      if (results[0].status === "fulfilled") {
+        const isEn = window.SwipelateI18n?.getActiveLang?.() === "en";
+        const updated = $("updated");
+        if (updated) {
+          updated.textContent = isEn
+            ? `Updated at ${new Date().toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" })}.`
+            : `Cập nhật lúc ${new Date().toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })}.`;
+        }
+      } else {
+        // Old numbers would look current, so clear them.
+        $("dl-tiles").querySelectorAll("[data-k]").forEach((el) => (el.textContent = "–"));
+        $("dl-chart").replaceChildren();
+        $("dl-table").replaceChildren();
+        delete redraws.downloads;
+        $("dl-tiles").setAttribute("aria-busy", "false");
+        const isEn = window.SwipelateI18n?.getActiveLang?.() === "en";
+        $("dl-state").textContent = isEn
+          ? `Failed to load downloads: ${results[0].reason.message}`
+          : `Không tải được lượt tải: ${results[0].reason.message}`;
+        $("dl-state").hidden = false;
+      }
+      if (results[1].status === "rejected") {
+        const isEn = window.SwipelateI18n?.getActiveLang?.() === "en";
+        usersEmpty(isEn ? "Cannot connect to stats server" : "Không kết nối được máy chủ thống kê", results[1].reason.message);
+      }
+    } finally {
+      button.disabled = false;
     }
-    if (results[1].status === "rejected") {
-      const isEn = window.SwipelateI18n?.getActiveLang?.() === "en";
-      usersEmpty(isEn ? "Cannot connect to stats server" : "Không kết nối được máy chủ thống kê", results[1].reason.message);
-    }
-    button.disabled = false;
   }
 
   // Charts are drawn at the container's real width, so redraw on resize.

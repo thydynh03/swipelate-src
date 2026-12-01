@@ -21,3 +21,11 @@ test("stats.html has unique id attributes and admin.js targets #accounts-table",
   assert.match(adminJs, /\$\("accounts-table"\)\.replaceChildren/);
   assert.doesNotMatch(adminJs, /\$\("users-table"\)/);
 });
+
+test("stats.html isolates data-i18n='stats-sub' from #updated and stats.js re-enables #refresh in finally", () => {
+  const html = read("stats.html");
+  assert.match(html, /<span data-i18n="stats-sub">[^<]*<\/span>\s*<span id="updated"><\/span>/);
+  assert.doesNotMatch(html, /<p[^>]*data-i18n="stats-sub"[^>]*>[\s\S]*?id="updated"/);
+  const statsJs = read("assets/stats.js");
+  assert.match(statsJs, /finally\s*\{\s*button\.disabled\s*=\s*false;\s*\}/);
+});
