@@ -153,6 +153,7 @@ pub(crate) fn parse(json: &Value, from: &str, to: &str) -> anyhow::Result<Transl
         definitions: Vec::new(),
         note: None,
         context: None,
+        rich: None,
     })
 }
 

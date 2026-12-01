@@ -22,6 +22,7 @@ pub mod ocr_vi;
 pub mod offline;
 pub mod openai;
 pub mod pro;
+pub mod rich;
 pub mod wordbook;
 pub mod writing;
 
@@ -87,6 +88,20 @@ pub struct DictEntry {
     pub terms: Vec<String>,
 }
 
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Run {
+    pub text: String,
+    pub bold: bool,
+    pub italic: bool,
+    pub underline: bool,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct RichTranslation {
+    pub source: Vec<Run>,
+    pub result: Vec<Run>,
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Translation {
     pub text: String,
@@ -104,6 +119,9 @@ pub struct Translation {
     /// The word explained through the sentence it was selected in.
     #[serde(default)]
     pub context: Option<context::Context>,
+    /// Inline formatting runs when source had formatting and markers survived cleanly.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rich: Option<RichTranslation>,
 }
 
 /// Source and target language for `text` under the user's language pair.
