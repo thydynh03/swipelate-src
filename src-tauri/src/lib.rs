@@ -13,6 +13,7 @@ mod capture;
 mod clipboard;
 mod engine;
 mod features;
+mod file_move;
 mod history;
 mod platform;
 mod popup;
