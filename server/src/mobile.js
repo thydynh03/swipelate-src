@@ -108,7 +108,8 @@ export async function mobileTranslate(request, env) {
       : [];
     const groups = new Map();
     for (const [index, text] of items.entries()) {
-      const from = source === "auto" ? detected[index] : source;
+      const identified = source === "auto" ? detected[index] : source;
+      const from = !identified || identified === "und" ? undefined : identified;
       const to = target === "auto" ? (from === "vi" ? "en" : "vi") : target;
       const key = JSON.stringify([from ?? null, to]);
       const group = groups.get(key) ?? { from, to, entries: [] };

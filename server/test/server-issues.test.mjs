@@ -74,3 +74,16 @@ test("polish uses readable names for every offered desktop language and Cloud ad
  assert.equal(language("th"),"Thai");
  assert.equal(language("sv"),"Swedish");
 });
+
+test("Cloud translation omits und source without failing mixed batches", async t => {
+ const {DB}=database();
+ t.mock.method(globalThis,"fetch",async(url,init)=>{
+   const body=JSON.parse(init.body);
+   if(url.pathname.endsWith("/detect")) return Response.json({data:{detections:[[{language:"en"}],[{language:"und"}],[{language:""}]]}});
+   assert.notEqual(body.source,"und"); assert.notEqual(body.source,"");
+   if(body.q.includes("12345")) assert.equal(Object.hasOwn(body,"source"),false);
+   return Response.json({data:{translations:body.q.map(text=>({translatedText:text,detectedSourceLanguage:"en"}))}});
+ });
+ const result=await mobileTranslate(request({items:["Hello","12345","---"]}),{DB,GOOGLE_TRANSLATION_KEY:"test",MOBILE_TRANSLATION_DAILY_CHARS:"100"});
+ assert.equal(result.status,200); assert.equal((await result.json()).translations.length,3);
+});
