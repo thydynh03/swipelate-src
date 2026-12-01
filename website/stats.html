@@ -175,7 +175,7 @@
       <div class="row-actions"><button class="ghost-btn" id="pro-prev" type="button">Trước</button><span id="pro-page"></span><button class="ghost-btn" id="pro-next" type="button">Sau</button></div>
       <form class="card promo-form" id="pro-change">
         <label>ID tài khoản <input name="user_id" type="number" min="1" required readonly></label>
-        <label>Thao tác <select name="action"><option value="grant">Cấp Pro</option><option value="extend">Gia hạn Pro</option><option value="revoke">Thu hồi Pro</option><option value="refund_note">Ghi chú hoàn tiền (không chuyển tiền)</option></select></label>
+        <label>Thao tác <select name="action"><option value="grant">Cấp Pro</option><option value="extend">Gia hạn Pro</option><option value="sign_out">??ng xu?t m?i thi?t b?</option><option value="revoke">Thu hồi Pro</option><option value="refund_note">Ghi chú hoàn tiền (không chuyển tiền)</option></select></label>
         <label>Số ngày <input name="days" type="number" min="1" max="3650" value="30" required></label>
         <label>ID thanh toán (ghi chú hoàn tiền) <input name="payment_id" type="number" min="1"></label>
         <label class="wide">Lý do bắt buộc <input name="reason" maxlength="500" required></label>
@@ -184,6 +184,9 @@
       <details class="card"><summary>Lịch sử quản trị (100 thao tác gần nhất)</summary><div class="table-wrap" id="pro-audit"></div></details>
     </section>
 
+    <section class="block"><h2>Gi? g?i Pro</h2><div id="pro-plans"></div>
+      <form id="pro-plan-form" class="card promo-form"><label>G?i <select name="name"><option>month</option><option>year</option><option>topup</option></select></label><label>Gi? VND <input name="amount" type="number" min="1000" max="100000000" required></label><label>S? th?ng <input name="months" type="number" min="0" max="36" required></label><label>L? do <input name="reason" maxlength="500" required></label><button type="submit">L?u gi?</button></form>
+      <details><summary>L?ch s? gi? v? thi?t b?</summary><div id="pro-extras-audit"></div></details></section>
     <section class="block" aria-labelledby="h-pro-payments">
       <div class="block-head"><h2 id="h-pro-payments">Thanh toán</h2><span class="source">Doanh thu VND đã thanh toán, theo tháng UTC</span></div>
       <form class="logs-search" id="pro-payment-search"><select name="status" aria-label="Trạng thái thanh toán"><option value="">Tất cả</option><option value="paid">Đã thanh toán</option><option value="pending">Chờ thanh toán</option></select><button class="ghost-btn">Lọc</button></form>

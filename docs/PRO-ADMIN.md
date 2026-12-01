@@ -94,6 +94,13 @@ Then perform an authorized owner test and inspect the health timestamp/category.
   trial behavior and test both states before charging.
 - Check `POLISH_PAUSED`, `COST_CAP_USD`, current provider/model availability and
   a fresh successful AI health result. A configured secret alone is insufficient.
+- Confirm `MOBILE_API` and `MOBILE_POLISH` in `server/wrangler.toml` remain `"off"`
+  unless intentionally enabling mobile endpoints (both default off in router and
+  `wrangler.toml`; `MOBILE_POLISH = "on"` also requires `MOBILE_API = "on"`). When
+  off, `/v1/mobile/*` returns 404 across all methods (including `OPTIONS`/`HEAD`)
+  and path variants before any auth, D1 access, or AI call. Desktop/web/admin
+  and shared `/auth/*` or `/me` routes are unaffected. `server/wrangler.mobile-beta.toml`
+  sets `MOBILE_API = "on"` and `MOBILE_POLISH = "off"`.
 - Apply migration, test admin authentication, grant/extend/revoke and payment
   reconciliation, then approve deployment separately. Verify the companion
   server-audit branch's removal of existing polish content logging before release.
@@ -108,3 +115,19 @@ Run from repository root. New tests use real in-memory SQLite, dummy sessions
 and mocked provider responses; the existing integration suite uses throwaway
 local D1, local Anthropic/PayOS mocks and dummy keys. Requires Node 22.13+ for
 `node:sqlite`, bash, and Wrangler. No tests require real secrets.
+
+## Pro extras
+Apply `server/pro-extras.sql` (additive, rerunnable) before enabling extras. Fresh databases include it in schema.sql. Admin prices use `/admin/pro/plans`, public prices `/billing/plans`; amounts are VND integers 1,000?100,000,000, durations 1?36 months (top-up 0). Orders capture amount and months atomically; legacy orders retain original durations. Missing migration keeps static checkout prices and disables admin edits (503). Price audit is separate and append-only.
+
+Select a user and ???ng xu?t m?i thi?t b??, enter a reason and confirm. `POST /admin/pro/sign-out-devices` requires `{user_id, reason, confirm:true, request_id}`. An append-only extras audit trigger deletes sessions atomically. Retrying the same request never signs out newly created sessions. Pro, credits, login addresses and other users remain unchanged.
+
+### Expiry reminders
+
+Daily cron (`scheduled` in `server/src/index.js`) runs `sendExpiryReminders` in an isolated `try/catch` separate from `cleanupPolishLogs`. It is **OFF by default** (`EXPIRY_REMINDER = "0"` in `server/wrangler.toml`); set `EXPIRY_REMINDER = "1"` to enable. When enabled, it sends at most one Vietnamese email via `mail.js` per `(user_id, pro_until)` when `pro_until` is within 3 days (`now < pro_until <= now + 3 days`), bounded per run (`EXPIRY_REMINDER_LIMIT`, default 50, max 200). Renewing `pro_until` allows one reminder for the new expiry. Missing `expiry_reminders` table is tolerated cleanly without sending un-deduped emails.
+
+### Trial abuse and OTP limits
+
+- **Canonical Gmail identity**: `canonicalGmail` strips dots and `+alias` in the local part and maps `googlemail.com` to `gmail.com` solely to check trial eligibility (`trial_claims`) for **new** accounts. Login addresses are never merged or rewritten, and existing users' trials/plans are untouched. `server/pro-extras.sql` safely backfills `trial_claims` from existing Gmail users on migration.
+- **Per-network daily trial cap**: `TRIAL_DAILY_NETWORK_CAP` (safe default `3`, stored in `trial_networks` keyed by UTC day and daily salted truncated SHA-256 of `/64`-truncated IPv6 or IPv4; rows older than 2 days are pruned). Accounts created beyond the cap still sign in normally with `trial_left = 0`.
+- **Global OTP cap**: `OTP_DAILY_CAP` (safe default `200`, stored in `otp_daily` with 2-day retention) caps total daily OTP emails across all IPs and addresses (`429`).
+- Missing `trial_claims`, `trial_networks`, or `otp_daily` tables are tolerated cleanly so un-migrated deployments continue functioning.

@@ -6,6 +6,7 @@ import { codeMessage, sendMail } from "./mail.js";
 import { say } from "./messages.js";
 import { GRACE_DAYS, LONG_CHARS, TRIAL, isPro, left, quota, resets } from "./quota.js";
 import { proOnly } from "./features.js";
+import { claimNewTrial, reserveOtpGlobal } from "./trial.js";
 
 export { MONTHLY_LIMIT, isPro, month } from "./quota.js";
 /** Signing in on one more device signs out the one used longest ago. */
@@ -80,6 +81,10 @@ export async function start(request, env) {
   if (previous && now - previous.sent_at < RESEND_AFTER) {
     return json({ error: say(request, "code_just_sent") }, 429);
   }
+  const existing = await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(email).first();
+  if (!existing && !(await reserveOtpGlobal(env, now))) {
+    return json({ error: say(request, "otp_daily_cap") }, 429);
+  }
   const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, "0");
   await env.DB.prepare(
     "INSERT INTO otps (email, code_hash, expires_at, attempts, sent_at) VALUES (?, ?, ?, 0, ?) " +
@@ -124,10 +129,20 @@ export async function verify(request, env) {
     .bind(email, otp.code_hash, otp.sent_at, otp.expires_at).run();
   if (!claimed.meta.changes) return json({ error: say(request, "code_expired") }, 400);
 
+  const existing = await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(email).first();
+  let trialLeft = 0;
+  if (!existing) {
+    try {
+      trialLeft = await claimNewTrial(env, email, clientNetwork(request), now);
+    } catch {
+      console.log("trial claim failed");
+      trialLeft = 0;
+    }
+  }
   const token = randomToken();
   const device = String(body?.device ?? "").slice(0, 80);
   const [, , dropped] = await env.DB.batch([
-    env.DB.prepare("INSERT OR IGNORE INTO users (email, trial_left, created_at) VALUES (?, ?, ?)").bind(email, TRIAL, now),
+    env.DB.prepare("INSERT OR IGNORE INTO users (email, trial_left, created_at) VALUES (?, ?, ?)").bind(email, trialLeft, now),
     env.DB.prepare(
       "INSERT INTO sessions (token_hash, user_id, device, created_at, last_seen) SELECT ?, id, ?, ?, ? FROM users WHERE email = ?",
     ).bind(await sha256(token), device, now, now, email),

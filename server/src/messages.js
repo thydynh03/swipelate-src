@@ -11,6 +11,7 @@ const MESSAGES = {
   too_fast: ["Gọi quá nhanh, thử lại sau một phút", "Too many requests. Try again in a minute."],
 
   auth_too_many: ["Gửi mã quá nhiều lần, thử lại sau một phút", "Too many codes requested. Try again in a minute."],
+  otp_daily_cap: ["Hệ thống đang gửi quá nhiều mã đăng nhập hôm nay, thử lại sau", "Too many sign-in codes sent today. Try again later."],
   email_invalid: ["Email không hợp lệ", "Invalid email address."],
   code_just_sent: ["Vừa gửi mã tới email này, đợi một phút rồi thử lại", "A code was just sent to this email. Wait a minute and try again."],
   mail_failed: ["Không gửi được email, thử lại sau", "Could not send the email. Try again later."],

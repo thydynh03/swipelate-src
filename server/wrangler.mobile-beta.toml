@@ -39,6 +39,8 @@ namespace_id = "1005"
   period = 60
 
 [vars]
+MOBILE_API = "on"
+MOBILE_POLISH = "off"
 MOBILE_TRANSLATION_PROVIDER = "desktop-google"
 MOBILE_TRANSLATION_DAILY_CHARS = "10000"
 
