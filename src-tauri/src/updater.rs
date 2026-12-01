@@ -287,9 +287,116 @@ fn launch(app: &AppHandle, installer: &Path) -> anyhow::Result<()> {
 }
 
 #[cfg(target_os = "macos")]
-fn launch(_app: &AppHandle, installer: &Path) -> anyhow::Result<()> {
-    // The disk image opens in Finder; dragging the app to Applications replaces it.
+fn installed_app_bundle(exe: &Path) -> Option<PathBuf> {
+    let macos_dir = exe.parent().filter(|p| p.file_name().is_some_and(|n| n == "MacOS"))?;
+    let contents_dir = macos_dir.parent().filter(|p| p.file_name().is_some_and(|n| n == "Contents"))?;
+    let bundle = contents_dir.parent().filter(|p| p.extension().is_some_and(|e| e == "app"))?;
+    if bundle.starts_with("/Volumes")
+        || bundle.components().any(|c| c.as_os_str() == "AppTranslocation")
+    {
+        return None;
+    }
+    Some(bundle.to_path_buf())
+}
+
+#[cfg(target_os = "macos")]
+fn find_app_in_dir(dir: &Path) -> Option<PathBuf> {
+    let mut fallback = None;
+    for entry in std::fs::read_dir(dir).ok()?.flatten() {
+        let path = entry.path();
+        if path.is_dir() && path.extension().is_some_and(|e| e == "app") {
+            if path.file_name().is_some_and(|n| n == "Swipelate.app") {
+                return Some(path);
+            }
+            if fallback.is_none() {
+                fallback = Some(path);
+            }
+        }
+    }
+    fallback
+}
+
+#[cfg(target_os = "macos")]
+fn open_dmg(installer: &Path) -> anyhow::Result<()> {
     std::process::Command::new("open").arg(installer).spawn()?;
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn dir_writable(dir: &Path) -> bool {
+    let probe = dir.join(format!(".swipelate-update-probe-{}", std::process::id()));
+    match std::fs::OpenOptions::new().write(true).create_new(true).open(&probe) {
+        Ok(_) => {
+            let _ = std::fs::remove_file(&probe);
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn launch(app: &AppHandle, installer: &Path) -> anyhow::Result<()> {
+    let Some(target) = std::env::current_exe().ok().and_then(|exe| installed_app_bundle(&exe)) else {
+        return open_dmg(installer);
+    };
+    if !target.parent().is_some_and(dir_writable) {
+        return open_dmg(installer);
+    }
+
+    let mount = std::env::temp_dir().join(format!("swipelate-mount-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&mount);
+    let mounted = std::process::Command::new("hdiutil")
+        .arg("attach")
+        .arg(installer)
+        .args(["-nobrowse", "-readonly", "-mountpoint"])
+        .arg(&mount)
+        .status()
+        .is_ok_and(|s| s.success());
+    if !mounted {
+        let _ = std::fs::remove_dir(&mount);
+        return open_dmg(installer);
+    }
+
+    let Some(source_app) = find_app_in_dir(&mount) else {
+        let _ = std::process::Command::new("hdiutil").arg("detach").arg(&mount).arg("-quiet").status();
+        let _ = std::fs::remove_dir(&mount);
+        return open_dmg(installer);
+    };
+
+    let script = r#"
+pid="$1"; src="$2"; target="$3"; mount="$4"; dmg="$5"
+while kill -0 "$pid" 2>/dev/null; do sleep 0.1; done
+backup="${target}.old"
+rm -rf "$backup"
+if mv "$target" "$backup"; then
+  if ditto "$src" "$target"; then
+    rm -rf "$backup"
+  else
+    rm -rf "$target"
+    mv "$backup" "$target"
+  fi
+fi
+hdiutil detach "$mount" -quiet 2>/dev/null || true
+rmdir "$mount" 2>/dev/null || true
+rm -f "$dmg" 2>/dev/null || true
+open -n "$target"
+"#;
+    let spawned = std::process::Command::new("/bin/sh")
+        .arg("-c")
+        .arg(script)
+        .arg("swipelate-updater")
+        .arg(std::process::id().to_string())
+        .arg(&source_app)
+        .arg(&target)
+        .arg(&mount)
+        .arg(installer)
+        .spawn();
+    if spawned.is_err() {
+        let _ = std::process::Command::new("hdiutil").arg("detach").arg(&mount).arg("-quiet").status();
+        let _ = std::fs::remove_dir(&mount);
+        return open_dmg(installer);
+    }
+    app.exit(0);
     Ok(())
 }
 
@@ -405,5 +512,37 @@ mod tests {
         let page = tauri::async_runtime::block_on(async { client().unwrap().get(LATEST_PAGE).send().await.unwrap().url().to_string() });
         println!("{page}");
         assert!(info_from_page(&page, "0.0.1").unwrap().available);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn resolves_installed_macos_app_bundle() {
+        assert_eq!(
+            installed_app_bundle(Path::new("/Applications/Swipelate.app/Contents/MacOS/swipelate")),
+            Some(PathBuf::from("/Applications/Swipelate.app"))
+        );
+        assert_eq!(
+            installed_app_bundle(Path::new("/Volumes/Swipelate/Swipelate.app/Contents/MacOS/swipelate")),
+            None
+        );
+        assert_eq!(
+            installed_app_bundle(Path::new("/private/var/folders/x/T/AppTranslocation/123/d/Swipelate.app/Contents/MacOS/swipelate")),
+            None
+        );
+        assert_eq!(
+            installed_app_bundle(Path::new("/Users/dev/swipelate-src/src-tauri/target/debug/swipelate")),
+            None
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn finds_app_bundle_in_mounted_dir() {
+        let root = std::env::temp_dir().join(format!("swipelate-dmg-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("Other.app")).unwrap();
+        std::fs::create_dir_all(root.join("Swipelate.app")).unwrap();
+        assert_eq!(find_app_in_dir(&root), Some(root.join("Swipelate.app")));
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
