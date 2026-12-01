@@ -60,12 +60,12 @@ export const looksAutomated = (body) => !!String(body?.website ?? "").trim() || 
 
 /** POST /contact {topic, name, email, message, version, lang, website, elapsed} */
 export async function contact(request, env) {
-  const body = await readJson(request, 24 * 1024);
-  const ui = body?.lang === "en" || body?.lang === "vi" ? body.lang : uiOf(request);
   const network = clientNetwork(request);
   if (perMinute(network) || (await limited(env.CONTACT_LIMITER, network))) {
-    return json({ error: localized(ui, "Bạn gửi nhanh quá, thử lại sau một phút", "You are sending too quickly. Try again in a minute.") }, 429);
+    return json({ error: localized(uiOf(request), "Bạn gửi nhanh quá, thử lại sau một phút", "You are sending too quickly. Try again in a minute.") }, 429);
   }
+  const body = await readJson(request, 24 * 1024);
+  const ui = body?.lang === "en" || body?.lang === "vi" ? body.lang : uiOf(request);
   if (!body) return json({ error: localized(ui, "Yêu cầu không hợp lệ", "Invalid request") }, 400);
   // Máy gửi nhận "đã gửi" như thường để khỏi dò ra luật chặn; không lưu gì.
   if (looksAutomated(body)) return json({ ok: true });

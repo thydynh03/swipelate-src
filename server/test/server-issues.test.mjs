@@ -95,7 +95,7 @@ test("contact localizes validation, per-minute and daily refusals", async t => {
  }
  const req=(ip,body,lang="vi")=>new Request("https://test.local/contact",{method:"POST",headers:{"cf-connecting-ip":ip,"accept-language":lang},body:JSON.stringify(body)});
  const body={lang:"en",elapsed:4000,message:"Long enough message"};
- let r=await contact(req("192.0.2.117",body),{CONTACT_LIMITER:{limit:async()=>({success:false})}});
+ let r=await contact(req("192.0.2.117",body,"en"),{CONTACT_LIMITER:{limit:async()=>({success:false})}});
  assert.match((await r.json()).error,/Try again/);
  r=await contact(req("192.0.2.118",{elapsed:4000,message:"x"},"en"),{});
  assert.match((await r.json()).error,/at least/);
