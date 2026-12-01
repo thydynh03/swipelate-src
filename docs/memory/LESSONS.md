@@ -61,3 +61,4 @@
 - 2026-12-02 (refs #72): Subtitle fallback callbacks must own each String across async awaits; FnMut(&str) returning one Fut cannot borrow arguments with varying lifetimes.
 
 - 2026-12-02: Reader image errors must be isolated per item and excluded from timer retries until an explicit retry; otherwise one corrupt image stops a chapter or retries indefinitely.
+- 2026-12-02 (refs #94): On macOS, tao physical window positions are window-scale-dependent, while monitor origins use monitor scale. Scaling each global point by its containing display can produce overlapping coordinates and cannot safely feed set_position across displays. Verify consumers and preserve display/window context before introducing a pure mapping; see docs/issue-94-coordinate-blocker.md.
