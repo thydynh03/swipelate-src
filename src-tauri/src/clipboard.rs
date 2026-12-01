@@ -108,17 +108,8 @@ impl Store {
         let label = if width > 0 && height > 0 {
             format!("[Ảnh {width}×{height}]")
         } else {
-            "[Ảnh 📷]".to_string()
+            "[Ảnh]".to_string()
         };
-        if let Some(newest) = self.items.first_mut().filter(|item| item.image) {
-            newest.text = label;
-            if data_url.is_some() {
-                newest.image_data = data_url;
-            }
-            newest.app = app;
-            newest.at = now();
-            return false;
-        }
         self.add_item(&label, None, true, data_url, app)
     }
 
@@ -126,7 +117,7 @@ impl Store {
         if !image && (text.trim().is_empty() || text.len() > MAX_BYTES) {
             return false;
         }
-        if let Some(newest) = self.items.first_mut().filter(|item| item.text == text && item.image == image) {
+        if let Some(newest) = self.items.first_mut().filter(|item| item.text == text && item.image == image && (!image || (image_data.is_some() && item.image_data == image_data))) {
             newest.app = app;
             newest.at = now();
             if html.is_some() {
@@ -134,7 +125,7 @@ impl Store {
             }
             return false;
         }
-        let pinned = match self.items.iter().position(|item| item.text == text && item.image == image) {
+        let pinned = match self.items.iter().position(|item| item.text == text && item.image == image && (!image || (image_data.is_some() && item.image_data == image_data))) {
             Some(index) => self.items.remove(index).pinned,
             None => false,
         };
@@ -500,6 +491,19 @@ mod tests {
 
     fn texts(store: &Store) -> Vec<&str> {
         store.items.iter().map(|item| item.text.as_str()).collect()
+    }
+
+    #[test]
+    fn distinct_images_with_equal_dimensions_are_kept_and_notify() {
+        let mut store = Store::default();
+        assert!(store.add_image(Some("first".into()), 100, 100, None));
+        assert!(store.add_image(Some("second".into()), 100, 100, None));
+        assert_eq!(store.items.len(), 2);
+        assert_eq!(store.items[0].image_data.as_deref(), Some("second"));
+        assert!(!store.add_image(Some("second".into()), 100, 100, None));
+        assert!(store.add_image(Some("first".into()), 100, 100, None));
+        assert_eq!(store.items.len(), 2);
+        assert!(store.add_image(None, 100, 100, None));
     }
 
     #[test]
