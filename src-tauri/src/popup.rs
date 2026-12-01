@@ -358,7 +358,7 @@ fn translate_with_html(
                     if let Some(sentence) = &context {
                         match engine::context::explain(&settings, &models, &text, sentence, &translation.to, Some(&translation.text)).await {
                             Ok(found) => translation.context = Some(found),
-                            Err(error) => log(format!("context failed: [details omitted]")),
+                            Err(error) => log(format!("context failed: {}", crate::safe_error(error.as_ref()))),
                         }
                     }
                     Ok(translation)
@@ -366,7 +366,7 @@ fn translate_with_html(
                 // The dictionary's answer is already on screen: better than an error.
                 Err(error) => match preview {
                     Some(found) => {
-                        log(format!("translate failed, keeping the dictionary's answer: [details omitted]"));
+                        log(format!("translate failed, keeping the dictionary's answer: {}", crate::safe_error(error.as_ref())));
                         Ok(found)
                     }
                     None => Err(error),
@@ -386,7 +386,7 @@ fn translate_with_html(
                 json!({ "mode": "result", "source": text, "result": translation })
             }
             Err(error) => {
-                log(format!("translate failed: [details omitted]"));
+                log(format!("translate failed: {}", crate::safe_error(error.as_ref())));
                 json!({ "mode": "error", "source": text, "message": error.to_string() })
             }
         };
@@ -590,7 +590,7 @@ pub async fn popup_polish(
             Ok(polished)
         }
         Err(error) => {
-            log(format!("polish failed: [details omitted]"));
+            log(format!("polish failed: {}", crate::safe_error(error.as_ref())));
             Err(error.to_string())
         }
     }

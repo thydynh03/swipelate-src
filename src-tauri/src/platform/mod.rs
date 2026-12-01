@@ -1,6 +1,8 @@
 //! OS-specific pieces: reading the selection, the global mouse hook and the
 //! non-activating overlay window. Each OS module exposes the same functions.
 
+pub(crate) mod diagnostics;
+
 use serde::Serialize;
 
 /// A screen capture returned no image. Live capture may retry this briefly;

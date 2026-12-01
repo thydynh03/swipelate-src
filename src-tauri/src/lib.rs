@@ -17,6 +17,7 @@ mod features;
 mod file_move;
 mod history;
 mod platform;
+pub(crate) use platform::diagnostics::safe_error;
 mod popup;
 #[cfg(debug_assertions)]
 mod qa;

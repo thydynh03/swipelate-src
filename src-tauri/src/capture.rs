@@ -76,7 +76,7 @@ pub fn capture_region(app: AppHandle, x: i32, y: i32, width: i32, height: i32) {
         std::thread::sleep(std::time::Duration::from_millis(180));
         // Save the captured screenshot into the system clipboard so the user can paste it.
         if let Err(error) = platform::copy_screenshot(rect) {
-            log(format!("copy_screenshot error: [details omitted]"));
+            log(format!("copy_screenshot error: {}", crate::safe_error(error.as_ref())));
         }
         let models = crate::engine::offline::models_dir(&app);
         let vietnamese = crate::engine::ocr_vi::installed(&models).then_some(models.as_path());
@@ -87,7 +87,7 @@ pub fn capture_region(app: AppHandle, x: i32, y: i32, width: i32, height: i32) {
             }
             Ok(_) => popup::show_error(&app, "Không nhận ra chữ trong vùng đã chọn.", Some(rect)),
             Err(error) => {
-                log(format!("ocr failed: [details omitted]"));
+                log(format!("ocr failed: {}", crate::safe_error(error.as_ref())));
                 popup::show_error(&app, &format!("OCR lỗi: {error}"), Some(rect));
             }
         }
@@ -277,7 +277,7 @@ pub fn start_window(app: &AppHandle) {
         let blocks = match read_blocks(target, &settings, &models) {
             Ok(blocks) => blocks,
             Err(error) => {
-                log(format!("window ocr failed: [details omitted]"));
+                log(format!("window ocr failed: {}", crate::safe_error(error.as_ref())));
                 popup::show_error(&app, &format!("OCR lỗi: {error}"), None);
                 return;
             }
@@ -982,7 +982,7 @@ fn follow(app: AppHandle, session: u64, screen: Rect, target: Rect) {
         if LIVE.swap(false, Ordering::SeqCst) {
             hide_live_overlay(&app);
         }
-        log(format!("live ocr failed: [details omitted]"));
+        log(format!("live ocr failed: {}", crate::safe_error(error.as_ref())));
         popup::show_error(&app, &format!("OCR lỗi: {error}"), None);
     }
 }

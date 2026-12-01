@@ -247,7 +247,7 @@ pub async fn explain(
                     engine: engine.to_string(),
                 });
             }
-            Err(error) => crate::log(format!("context: {engine} failed: [details omitted]")),
+            Err(error) => crate::log(format!("context: {engine} failed: {}", crate::safe_error(error.as_ref()))),
         }
     }
 

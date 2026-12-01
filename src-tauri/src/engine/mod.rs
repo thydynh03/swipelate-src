@@ -272,7 +272,7 @@ async fn run_fallbacks(
     if !settings.fallback_offline {
         return Err(first_error);
     }
-    crate::log(format!("engine {} failed: [details omitted]", settings.engine));
+    crate::log(format!("engine {} failed: {}", settings.engine, crate::safe_error(first_error.as_ref())));
     for name in fallbacks(settings) {
         if let Ok(mut translation) = run_engine(name, settings, models, text, from, to).await {
             translation.note = Some("Nguồn dịch chính không dịch được; đã dùng nguồn dự phòng.".to_string());
