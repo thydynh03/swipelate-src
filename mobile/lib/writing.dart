@@ -105,10 +105,12 @@ class _WritingViewState extends State<WritingView> {
           });
         }
       }
-      if (mounted) setState(() {
-        _error = failure.message;
-        _upgradeNeeded = failure.status == 402;
-      });
+      if (mounted) {
+        setState(() {
+          _error = failure.message;
+          _upgradeNeeded = failure.status == 402;
+        });
+      }
     } on Exception {
       if (mounted) {
         setState(() => _error = 'Thao tác chưa hoàn tất. Hãy thử lại.');
@@ -179,12 +181,14 @@ class _WritingViewState extends State<WritingView> {
     final controller = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..loadRequest(Uri.parse('https://swipelate.com/pricing.html'));
-    Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => Scaffold(
-        appBar: AppBar(title: const Text('Swipelate Pro')),
-        body: SafeArea(child: WebViewWidget(controller: controller)),
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => Scaffold(
+          appBar: AppBar(title: const Text('Swipelate Pro')),
+          body: SafeArea(child: WebViewWidget(controller: controller)),
+        ),
       ),
-    ));
+    );
   }
 
   void _clearResult() {
@@ -239,7 +243,9 @@ class _WritingViewState extends State<WritingView> {
       _remaining = response['remaining'] as int? ?? _remaining;
       if (_language == language && _draft.text.trim() == draft) {
         _invalidateMeaning();
-        _changes = (response['changes'] as List? ?? []).whereType<Json>().toList();
+        _changes = (response['changes'] as List? ?? [])
+            .whereType<Json>()
+            .toList();
         _result.text = response['text'] as String;
         _hasResult = true;
       }
@@ -398,9 +404,14 @@ class _WritingViewState extends State<WritingView> {
     ),
     for (final field in ['pro_until', 'grace_until'])
       if (DateTime.tryParse(_account![field] as String? ?? '') case final date?)
-        Text('${field == 'pro_until' ? 'Pro đến' : 'Gia hạn đến'}: '
-            '${date.toLocal().day}/${date.toLocal().month}/${date.toLocal().year}'),
-    TextButton(onPressed: _openUpgrade, child: const Text('Nâng cấp Swipelate Pro')),
+        Text(
+          '${field == 'pro_until' ? 'Pro đến' : 'Gia hạn đến'}: '
+          '${date.toLocal().day}/${date.toLocal().month}/${date.toLocal().year}',
+        ),
+    TextButton(
+      onPressed: _openUpgrade,
+      child: const Text('Nâng cấp Swipelate Pro'),
+    ),
     TextField(
       controller: _promo,
       enabled: !_busy,
@@ -506,11 +517,14 @@ class _WritingViewState extends State<WritingView> {
         for (final change in _changes)
           Padding(
             padding: const EdgeInsets.only(top: 8),
-            child: Text('${change['from']} → ${change['to']}: ${change['why']}'),
+            child: Text(
+              '${change['from']} → ${change['to']}: ${change['why']}',
+            ),
           ),
       TextButton(
         onPressed: _busy || _result.text.trim().isEmpty
-            ? null : () => _working(() => _polish(alternative: true)),
+            ? null
+            : () => _working(() => _polish(alternative: true)),
         child: const Text('Viết kiểu khác'),
       ),
       if (_warning?.isNotEmpty == true)

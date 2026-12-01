@@ -37,7 +37,9 @@ ThemeData swipelateTheme({Brightness brightness = Brightness.light}) {
   );
   final border = OutlineInputBorder(
     borderRadius: BorderRadius.circular(12),
-    borderSide: BorderSide(color: dark ? scheme.outline : const Color(0xffe2d9d1)),
+    borderSide: BorderSide(
+      color: dark ? scheme.outline : const Color(0xffe2d9d1),
+    ),
   );
   return theme.copyWith(
     inputDecorationTheme: InputDecorationTheme(
@@ -72,7 +74,11 @@ ThemeData swipelateTheme({Brightness brightness = Brightness.light}) {
         fontWeight: FontWeight.w700,
         color: scheme.onSurface,
       ),
-      bodyMedium: TextStyle(fontSize: 15, height: 1.45, color: scheme.onSurface),
+      bodyMedium: TextStyle(
+        fontSize: 15,
+        height: 1.45,
+        color: scheme.onSurface,
+      ),
     ),
   );
 }
