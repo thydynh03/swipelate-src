@@ -30,3 +30,5 @@
 | 2026-12-01 | Live OCR chỉ thử lại lỗi chụp trả ảnh rỗng: tối đa 3 lần thêm, cách 120 ms; lỗi quyền/OCR vẫn báo ngay. Phiên đã huỷ không được hiện lỗi hoặc tắt phiên mới. | Một lỗi chụp đơn lẻ trước đây kết thúc cả phiên; chưa xác định nguyên nhân CGImage null trên macOS. Không tự chuyển sang chụp cả màn hình vì có thể đọc lại overlay. |
 
 - Mobile Flutter Android/iOS có ba luồng dịch nhanh, đọc web và Trau chuốt. Truyện trong app khác dùng ảnh chụp. Dịch web dùng cache theo chương trên máy. Tài khoản Pro dùng chung, đường Trau chuốt mobile chỉ ghi dữ liệu vận hành và hạn mức.
+
+- 2026-12-01 (v0.1.43): Keep seven-day metadata retention with a bounded 03:00 UTC daily cron; never persist polish input/context/output. Keep clamped UTC calendar-month billing semantics and idempotent transactional payment credit. Fresh schema includes additive Pro admin migration objects; owner guide lives at docs/PRO-ADMIN.md. Release builds use repository variable SWIPELATE_UPDATER_PUBLIC_KEY; empty keys preserve checksum-only updates, configured releases require a detached manifest signature. Signing key provisioning remains owner-managed.
