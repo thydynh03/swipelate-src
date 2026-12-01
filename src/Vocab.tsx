@@ -8,7 +8,6 @@ import { AppLanguage, useT } from "./i18n";
 /** Saved words: search, remove, export, import, and send to the phone as flashcards. */
 export default function Vocab({ lang = "vi" }: { lang?: AppLanguage }) {
   const t = useT(lang);
-  const isEn = lang === "en";
   const [cards, setCards] = useState<Card[]>([]);
   const [query, setQuery] = useState("");
   const [qr, setQr] = useState<{ count: number; svg: string } | null>(null);
@@ -29,7 +28,7 @@ export default function Vocab({ lang = "vi" }: { lang?: AppLanguage }) {
   const shown = needle ? cards.filter((c) => `${c.front}\n${c.back}`.toLowerCase().includes(needle)) : cards;
 
   // Runs an action and shows its error instead of failing silently.
-  const attempt = (action: () => Promise<unknown>) => () => action().catch((error) => setNote(isEn ? `Failed: ${error}` : `Không thực hiện được: ${error}`));
+  const attempt = (action: () => Promise<unknown>) => () => action().catch((error) => setNote(t.vocab_message_1(error)));
 
   const remove = (card: Card) =>
     attempt(async () => {
@@ -40,15 +39,15 @@ export default function Vocab({ lang = "vi" }: { lang?: AppLanguage }) {
 
   const showQr = attempt(async () => {
     setNote("");
-    setQr(await qrDeck(shown));
+    setQr(await qrDeck(shown, lang));
   });
 
   const copyLink = attempt(async () => {
-    await invoke("copy_text", { text: await deckLink(shown) });
-    setNote(isEn ? "Link copied. Send to your phone (email, chat…) and open." : "Đã sao chép liên kết. Gửi sang điện thoại (Zalo, email…) rồi mở.");
+    await invoke("copy_text", { text: await deckLink(shown, lang) });
+    setNote(t.vocab_message_2);
   });
 
-  const openHere = attempt(async () => openUrl(await deckLink(shown)));
+  const openHere = attempt(async () => openUrl(await deckLink(shown, lang)));
 
   const exportCsv = attempt(async () => {
     const csv = await invoke<string>("vocab_export_csv");
@@ -60,7 +59,7 @@ export default function Vocab({ lang = "vi" }: { lang?: AppLanguage }) {
     a.download = `swipelate-vocab-${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     URL.revokeObjectURL(url);
-    setNote(isEn ? `Exported ${cards.length} cards to CSV (compatible with Anki and Excel).` : `Đã xuất ${cards.length} thẻ ra tệp CSV (dùng được cho Anki và Excel).`);
+    setNote(t.vocab_message_3(cards.length));
   });
 
   const exportJson = attempt(async () => {
@@ -72,7 +71,7 @@ export default function Vocab({ lang = "vi" }: { lang?: AppLanguage }) {
     a.download = `swipelate-backup-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    setNote(isEn ? `Backed up ${cards.length} cards to JSON file.` : `Đã sao lưu ${cards.length} thẻ ra tệp JSON.`);
+    setNote(t.vocab_message_4(cards.length));
   });
 
   const handleImportJson = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -84,14 +83,14 @@ export default function Vocab({ lang = "vi" }: { lang?: AppLanguage }) {
         const text = event.target?.result as string;
         const importedCards: Card[] = JSON.parse(text);
         if (!Array.isArray(importedCards)) {
-          setNote(isEn ? "Invalid file format: JSON array expected." : "Tệp không đúng định dạng: cần mảng JSON các thẻ.");
+          setNote(t.vocab_message_5);
           return;
         }
         const added = await invoke<number>("vocab_import_cards", { newCards: importedCards });
         await load();
-        setNote(isEn ? `Imported ${added} new cards (${importedCards.length - added} duplicates skipped).` : `Đã nhập thành công ${added} thẻ mới (bỏ qua ${importedCards.length - added} thẻ trùng lặp).`);
+        setNote(t.vocab_message_6(added, importedCards.length - added));
       } catch (err) {
-        setNote(isEn ? `Failed to read file: ${err}` : `Không đọc được tệp: ${err}`);
+        setNote(t.vocab_message_7(err));
       }
     };
     reader.readAsText(file);
@@ -101,7 +100,7 @@ export default function Vocab({ lang = "vi" }: { lang?: AppLanguage }) {
   const clearMatches = attempt(async () => {
     const count = await invoke<number>("vocab_clear_matches", { query: needle });
     setQuery("");
-    setNote(isEn ? `Deleted ${count} search results.` : `Đã xoá ${count} thẻ theo kết quả tìm kiếm.`);
+    setNote(t.vocab_message_8(count));
     await load();
   });
 
@@ -146,15 +145,15 @@ export default function Vocab({ lang = "vi" }: { lang?: AppLanguage }) {
               {t.copy_link}
             </button>
             <button onClick={openHere} disabled={!shown.length}>
-              {isEn ? "Open on this PC" : "Mở trên máy này"}
+              {t.vocab_message_9}
             </button>
-            <button onClick={exportCsv} disabled={!cards.length} title="Export to CSV compatible with Anki and Excel">
+            <button onClick={exportCsv} disabled={!cards.length} title={t.vocab_csv_tip}>
               {t.export_csv}
             </button>
-            <button onClick={exportJson} disabled={!cards.length} title="Backup all vocabulary cards to JSON">
+            <button onClick={exportJson} disabled={!cards.length} title={t.vocab_backup_tip}>
               {t.backup_json}
             </button>
-            <button onClick={() => fileInputRef.current?.click()} title="Import vocabulary cards from JSON file">
+            <button onClick={() => fileInputRef.current?.click()} title={t.vocab_import_tip}>
               {t.import_json}
             </button>
             {needle && (
@@ -163,14 +162,14 @@ export default function Vocab({ lang = "vi" }: { lang?: AppLanguage }) {
               </button>
             )}
           </p>
-          {qr && qr.count === 0 && <p className="help">{isEn ? "Newest card is too long for QR code. Use 'Copy link'." : "Thẻ mới nhất quá dài để vừa một mã QR. Dùng 'Sao chép liên kết'."}</p>}
+          {qr && qr.count === 0 && <p className="help">{t.vocab_message_10}</p>}
           {qr && qr.count > 0 && (
             <div className="qr">
               <div dangerouslySetInnerHTML={{ __html: qr.svg }} />
               <p className="help">
                 {qr.count < shown.length
-                  ? (isEn ? `QR code holds newest ${qr.count} cards. Use 'Copy link' to transfer all ${shown.length} cards.` : `Mã QR chứa ${qr.count} thẻ mới nhất (giới hạn dung lượng QR). Dùng 'Sao chép liên kết' để gửi đủ ${shown.length} thẻ.`)
-                  : (isEn ? `QR code contains ${qr.count} cards. Scan again when saving more words; existing review history is preserved.` : `Mã QR chứa ${qr.count} thẻ. Quét lại khi lưu thêm từ, tiến độ học cũ được giữ.`)}
+                  ? (t.vocab_message_11(qr.count, shown.length))
+                  : (t.vocab_message_12(qr.count))}
               </p>
             </div>
           )}
@@ -185,9 +184,9 @@ export default function Vocab({ lang = "vi" }: { lang?: AppLanguage }) {
                 {shown.slice(0, visibleCount).map((card) => (
                   <li key={`${card.to}-${card.front}`}>
                     <small>
-                      {new Date(card.at * 1000).toLocaleDateString(isEn ? "en-US" : "vi-VN")} · {card.from.toUpperCase()} → {card.to.toUpperCase()} ·{" "}
+                      {new Date(card.at * 1000).toLocaleDateString(t.vocab_message_13)} · {card.from.toUpperCase()} → {card.to.toUpperCase()} ·{" "}
                       <button className="link" onClick={() => remove(card)}>
-                        {isEn ? "Delete" : "Xoá"}
+                        {t.vocab_message_14}
                       </button>
                     </small>
                     <p className="from">{card.front}</p>

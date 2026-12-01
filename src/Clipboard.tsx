@@ -176,15 +176,15 @@ function UrlPreview({ url }: { url: string }) {
   );
 }
 
-function ImagePreview({ src, text, app }: { src?: string | null; text?: string; app: string | null }) {
+function ImagePreview({ src, text, app, t }: { t: ReturnType<typeof useT>; src?: string | null; text?: string; app: string | null }) {
   if (src) {
     return (
       <div className="preview-image-wrap">
         <div className="preview-image-canvas">
-          <img src={src} alt="Clipboard capture" className="preview-image-img" />
+          <img src={src} alt={t.image_capture} className="preview-image-img" />
         </div>
         <div className="preview-image-footer">
-          <span className="preview-image-tag">{text || "Ảnh chụp màn hình"}</span>
+          <span className="preview-image-tag">{text || t.image_capture}</span>
           {app && <span className="preview-image-source">{app}</span>}
         </div>
       </div>
@@ -198,7 +198,7 @@ function ImagePreview({ src, text, app }: { src?: string | null; text?: string; 
         <polyline points="21,15 16,10 5,21" />
       </svg>
       <div className="preview-image-label">
-        <strong>Ảnh trong clipboard</strong>
+        <strong>{t.image_clipboard}</strong>
         {app && <span>{app}</span>}
       </div>
     </div>
@@ -225,7 +225,7 @@ function RichPreview({ item, appLang, t }: { item: Item | undefined; appLang: Ap
   if (!item) return <div className="board-preview" />;
   const kind = detectKind(item);
   const content = (() => {
-    if (kind === "image") return <ImagePreview src={item.image_data} text={item.text} app={item.app} />;
+    if (kind === "image") return <ImagePreview t={t} src={item.image_data} text={item.text} app={item.app} />;
     if (kind === "rich" && item.html) return <HtmlPreview html={item.html} />;
     if (kind === "url") return <UrlPreview url={item.text.trim()} />;
     if (kind === "code") return <CodePreview code={item.text.slice(0, 8000)} />;
@@ -244,13 +244,13 @@ function RichPreview({ item, appLang, t }: { item: Item | undefined; appLang: Ap
 // ---------------------------------------------------------------- timing
 
 function ago(at: number, lang: AppLanguage): string {
+  const t = useT(lang);
   if (!at) return "";
   const minutes = Math.floor((Date.now() - at) / 60000);
-  const isEn = lang === "en";
-  if (minutes < 1) return isEn ? "just now" : "vừa xong";
-  if (minutes < 60) return isEn ? `${minutes}m ago` : `${minutes} phút trước`;
-  if (minutes < 60 * 24) return isEn ? `${Math.floor(minutes / 60)}h ago` : `${Math.floor(minutes / 60)} giờ trước`;
-  return isEn ? `${Math.floor(minutes / 60 / 24)}d ago` : `${Math.floor(minutes / 60 / 24)} ngày trước`;
+  if (minutes < 1) return t.clipboard_message_1;
+  if (minutes < 60) return t.clipboard_message_2(minutes);
+  if (minutes < 60 * 24) return t.clipboard_message_3(Math.floor(minutes / 60));
+  return t.clipboard_message_4(Math.floor(minutes / 60 / 24));
 }
 
 // ---------------------------------------------------------------- main component
@@ -355,12 +355,9 @@ export default function Clipboard() {
     setNotice("");
     try {
       const pasted = await invoke<boolean>("clipboard_paste", { id: item.id });
-      if (!pasted) setNotice(appLang === "en"
-        ? `Copied. Select the destination and press ${MOD}V.`
-        : `\u0110\u00e3 sao ch\u00e9p. Ch\u1ecdn n\u01a1i d\u00e1n v\u00e0 nh\u1ea5n ${MOD}V.`);
+      if (!pasted) setNotice(t.clipboard_message_5(MOD));
     } catch {
-      setNotice(appLang === "en" ? "Could not copy. Please try again."
-        : "Kh\u00f4ng th\u1ec3 sao ch\u00e9p. Vui l\u00f2ng th\u1eed l\u1ea1i.");
+      setNotice(t.clipboard_message_6);
     }
   };
   const translate = (item?: Item) => item && !item.image && invoke("clipboard_translate", { id: item.id });
@@ -477,7 +474,7 @@ export default function Clipboard() {
             <div
               className="board-splitter"
               onMouseDown={startSplitResize}
-              title="Kéo sang trái/phải để thay đổi kích thước"
+              title={t.resize_preview}
             >
               <div className="board-splitter-handle" />
             </div>

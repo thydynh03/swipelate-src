@@ -615,7 +615,7 @@ export default function Popup() {
               </button>
             ))}
           {result.note && <p className="note">{stripObj(result.note)}</p>}
-          {saveError && <p className="note">{appLang === "en" ? `Could not save card: ${saveError}` : `Không lưu được từ: ${saveError}`}</p>}
+          {saveError && <p className="note">{t.popup_message_1(saveError)}</p>}
         </>
       )}
       </div>

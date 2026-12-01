@@ -58,7 +58,7 @@ function About({
       setUpdate(info);
       setStatus(info.available ? "" : t.up_to_date(info.current));
     } catch (error) {
-      setStatus(lang === "en" ? `Check failed: ${error}` : `Không kiểm tra được: ${error}`);
+      setStatus(t.settings_message_1(error));
     } finally {
       setBusy(false);
     }
@@ -109,7 +109,7 @@ function About({
               <p>
                 <strong>{t.new_version_available(update.latest)}</strong>
                 {update.published && (
-                  <small> · {new Date(update.published).toLocaleDateString(lang === "en" ? "en-US" : "vi-VN")}</small>
+                  <small> · {new Date(update.published).toLocaleDateString(t.settings_message_2)}</small>
                 )}
               </p>
               {cleanNotes(update.notes) && <pre className="notes">{cleanNotes(update.notes, 20)}</pre>}
@@ -149,27 +149,21 @@ function About({
 }
 
 function getEngines(lang: AppLanguage = "vi"): { id: string; hint: string }[] {
-  const isEn = lang === "en";
+  const t = useT(lang);
   return [
     {
       id: "google",
-      hint: isEn
-        ? "No key needed. Uses unofficial web endpoint, may be rate limited."
-        : "Không cần key. Dùng endpoint web không chính thức, có thể bị giới hạn.",
+      hint: t.settings_message_3,
     },
-    { id: "deepl", hint: isEn ? "Requires DeepL API key." : "Cần API key của DeepL." },
+    { id: "deepl", hint: t.settings_message_4 },
     {
       id: "claude",
-      hint: isEn
-        ? "Requires Anthropic API key. More natural for long sentences, slightly slower."
-        : "Cần API key của Anthropic. Dịch tự nhiên hơn với câu dài, chậm hơn.",
+      hint: t.settings_message_5,
     },
-    { id: "offline", hint: isEn ? "Runs locally, no internet needed. Download models first." : "Chạy trên máy, không cần mạng. Cần tải model trước." },
+    { id: "offline", hint: t.settings_message_6 },
     {
       id: "openai",
-      hint: isEn
-        ? "ChatGPT, Gemini or local models (Ollama, LM Studio). Fill in API address & model below."
-        : "ChatGPT, Gemini hoặc model chạy trên máy (Ollama, LM Studio). Điền địa chỉ API và model bên dưới.",
+      hint: t.settings_message_7,
     },
   ];
 }
@@ -200,13 +194,13 @@ function ProfileRow({
   return (
     <div className="profile" style={{ marginBottom: "8px" }}>
       <input
-        aria-label="Tên file chạy"
+        aria-label={t.profile_executable}
         placeholder="chrome.exe"
         value={app}
         onChange={(e) => setApp(e.target.value)}
         onBlur={commitApp}
       />
-      <select aria-label="Nguồn dịch" value={profile.engine} onChange={(e) => onChange({ engine: e.target.value })}>
+      <select aria-label={t.profile_engine} value={profile.engine} onChange={(e) => onChange({ engine: e.target.value })}>
         <option value="">{t.default_engine}</option>
         {Object.entries(ENGINE_NAMES).map(([id, name]) => (
           <option key={id} value={id}>
@@ -215,7 +209,7 @@ function ProfileRow({
         ))}
       </select>
       <select
-        aria-label="Dịch sang"
+        aria-label={t.profile_target}
         value={profile.primary_lang}
         onChange={(e) => onChange({ primary_lang: e.target.value })}
       >
@@ -325,7 +319,7 @@ export default function Settings() {
       const failed = await syncRef.current!.update(patch);
       setStatus(failed.length ? t.status_hotkey_conflict(failed.map((s) => formatHotkey(s)).join(", ")) : t.status_saved);
     } catch {
-      setStatus(appLang === "en" ? "Could not save settings. Please try again." : "Không thể lưu cài đặt. Vui lòng thử lại.");
+      setStatus(t.settings_message_8);
     }
   };
 
@@ -395,7 +389,7 @@ export default function Settings() {
         <div className="tab-bottom">
           <button
             className="theme-toggle"
-            onClick={() => update({ app_language: appLang === "en" ? "vi" : "en" })}
+            onClick={() => update({ app_language: t.settings_message_9 })}
             title={t.lang_toggle_title(appLang)}
           >
             <IconGlobe size={15} />
@@ -428,7 +422,7 @@ export default function Settings() {
         </div>
 
         {updatedFrom !== null && (
-          <button className="updated" title={appLang === "en" ? "Click to dismiss" : "Bấm để ẩn"} onClick={() => setUpdatedFrom(null)}>
+          <button className="updated" title={t.settings_message_10} onClick={() => setUpdatedFrom(null)}>
             {t.app_updated_notice(updatedFrom, version)}
           </button>
         )}
@@ -944,9 +938,7 @@ export default function Settings() {
                         onClick={async () => {
                           const count = await invoke<number>("history_clear_older_than", { days: retentionDays });
                           setStatus(
-                            appLang === "en"
-                              ? `Cleaned ${count} entries older than ${retentionDays} days.`
-                              : `Đã dọn dẹp ${count} mục cũ hơn ${retentionDays} ngày.`,
+                            t.settings_message_11(count, retentionDays),
                           );
                           setHistory(await invoke<HistoryEntry[]>("history_list"));
                         }}
@@ -962,7 +954,7 @@ export default function Settings() {
                         const count = await invoke<number>("history_clear_matches", { query: historyQuery.trim() });
                         setHistoryQuery("");
                         setHistoryVisibleCount(40);
-                        setStatus(appLang === "en" ? `Deleted ${count} search matches.` : `Đã xoá ${count} mục tìm kiếm.`);
+                        setStatus(t.settings_message_12(count));
                         setHistory(await invoke<HistoryEntry[]>("history_list"));
                       }}
                     >
@@ -974,7 +966,7 @@ export default function Settings() {
                     onClick={async () => {
                       await invoke("history_clear");
                       setHistory([]);
-                      setStatus(appLang === "en" ? "Cleared all history." : "Đã xoá toàn bộ lịch sử.");
+                      setStatus(t.settings_message_13);
                     }}
                   >
                     {t.clear_all_history(history.length)}
@@ -1001,7 +993,7 @@ export default function Settings() {
                       {filteredHistory.slice(0, historyVisibleCount).map((entry) => (
                         <li key={`${entry.at}-${entry.source}`}>
                           <small>
-                            {new Date(entry.at * 1000).toLocaleString(appLang === "en" ? "en-US" : "vi-VN")} · {entry.from.toUpperCase()} → {entry.to.toUpperCase()} ·{" "}
+                            {new Date(entry.at * 1000).toLocaleString(t.settings_message_14)} · {entry.from.toUpperCase()} → {entry.to.toUpperCase()} ·{" "}
                             {ENGINE_NAMES[entry.engine] ?? WRITING_ENGINE_NAMES[entry.engine] ?? entry.engine}
                             {entry.kind === "polish" && <span className="badge-tag accent">{t.history_polish}</span>}
                           </small>
