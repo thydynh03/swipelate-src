@@ -1,5 +1,6 @@
 // Settings → Writing: how "Trau chuốt" polishes text, and with which AI.
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { DraftInput } from "./DraftField";
 import { POLISH_TONES, Settings as Config, WRITING_ENGINE_NAMES } from "./types";
 import { useT } from "./i18n";
 import { formatHotkey, shortcutFrom } from "./hotkey";
@@ -67,7 +68,7 @@ export default function Writing({ config, update, t }: Props) {
         </h3>
         <label className="row">
           <span>Anthropic (Claude) API Key</span>
-          <input type="password" defaultValue={config.anthropic_key} onBlur={(e) => update({ anthropic_key: e.target.value.trim() })} />
+          <DraftInput type="password" value={config.anthropic_key} onCommit={(anthropic_key) => update({ anthropic_key })} />
         </label>
         <label className="row">
           <span>{t.writing_model}</span>
@@ -87,15 +88,15 @@ export default function Writing({ config, update, t }: Props) {
         </h3>
         <label className="row">
           <span>{t.api_url}</span>
-          <input key={`base-${config.openai_base}`} defaultValue={config.openai_base} onBlur={(e) => update({ openai_base: e.target.value.trim() })} />
+          <DraftInput value={config.openai_base} onCommit={(openai_base) => update({ openai_base })} />
         </label>
         <label className="row">
           <span>{t.model_name}</span>
-          <input key={`model-${config.openai_model}`} defaultValue={config.openai_model} onBlur={(e) => update({ openai_model: e.target.value.trim() })} />
+          <DraftInput value={config.openai_model} onCommit={(openai_model) => update({ openai_model })} />
         </label>
         <label className="row">
           <span>{t.api_key}</span>
-          <input type="password" defaultValue={config.openai_key} onBlur={(e) => update({ openai_key: e.target.value.trim() })} />
+          <DraftInput type="password" value={config.openai_key} onCommit={(openai_key) => update({ openai_key })} />
         </label>
         <details className="guide">
           <summary>{t.gemini_guide_title}</summary>

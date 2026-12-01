@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { DraftInput, DraftTextarea } from "./DraftField";
 import { ENGINE_NAMES, HistoryEntry, UpdateInfo, LANGUAGES, POLISH_TONES, Profile, Settings as Config, Translation, WRITING_ENGINE_NAMES, langName } from "./types";
 import Writing from "./Writing";
 import Account from "./Account";
@@ -251,6 +252,8 @@ export default function Settings() {
     });
   }, []);
   const [config, setConfig] = useState<Config | null>(null);
+  const configRef = useRef<Config | null>(null);
+  configRef.current = config;
   const [autostart, setAutostart] = useState(false);
   const [status, setStatus] = useState("");
   const [sample, setSample] = useState("The quick brown fox jumps over the lazy dog.");
@@ -311,7 +314,10 @@ export default function Settings() {
   const filteredHistory = history.filter((entry) => `${entry.source}\n${entry.text}`.toLowerCase().includes(historyNeedle));
 
   const update = async (patch: Partial<Config>) => {
-    const next = { ...config, ...patch };
+    const base = configRef.current;
+    if (!base) return;
+    const next = { ...base, ...patch };
+    configRef.current = next;
     setConfig(next);
     try {
       const failed = await invoke<string[]>("save_settings", { settings: next });
@@ -689,15 +695,19 @@ export default function Settings() {
                     <span className="badge-tag accent">{t.enhanced_mode_badge}</span>
                   </h3>
                   <p className="help" style={{ margin: "0 0 8px", fontSize: "12px" }}>{t.excluded_help}</p>
-                  <textarea
+                  <DraftTextarea
                     rows={3}
-                    defaultValue={config.excluded_apps.join("\n")}
-                    onBlur={(e) =>
+                    value={config.excluded_apps.join("\n")}
+                    normalize={(raw) =>
+                      raw
+                        .split("\n")
+                        .map((line) => line.trim().toLowerCase())
+                        .filter(Boolean)
+                        .join("\n")
+                    }
+                    onCommit={(normalized) =>
                       update({
-                        excluded_apps: e.target.value
-                          .split("\n")
-                          .map((line) => line.trim().toLowerCase())
-                          .filter(Boolean),
+                        excluded_apps: normalized ? normalized.split("\n") : [],
                       })
                     }
                   />
@@ -799,11 +809,11 @@ export default function Settings() {
                   <h2>{t.api_keys_title}</h2>
                   <label className="row">
                     <span>DeepL API Key</span>
-                    <input type="password" defaultValue={config.deepl_key} onBlur={(e) => update({ deepl_key: e.target.value.trim() })} />
+                    <DraftInput type="password" value={config.deepl_key} onCommit={(deepl_key) => update({ deepl_key })} />
                   </label>
                   <label className="row">
                     <span>Anthropic (Claude) API Key</span>
-                    <input type="password" defaultValue={config.anthropic_key} onBlur={(e) => update({ anthropic_key: e.target.value.trim() })} />
+                    <DraftInput type="password" value={config.anthropic_key} onCommit={(anthropic_key) => update({ anthropic_key })} />
                   </label>
                 </section>
 
@@ -819,15 +829,15 @@ export default function Settings() {
                   <h2>{t.openai_title}</h2>
                   <label className="row">
                     <span>{t.api_url}</span>
-                    <input defaultValue={config.openai_base} onBlur={(e) => update({ openai_base: e.target.value.trim() })} />
+                    <DraftInput value={config.openai_base} onCommit={(openai_base) => update({ openai_base })} />
                   </label>
                   <label className="row">
                     <span>{t.model_name}</span>
-                    <input defaultValue={config.openai_model} onBlur={(e) => update({ openai_model: e.target.value.trim() })} />
+                    <DraftInput value={config.openai_model} onCommit={(openai_model) => update({ openai_model })} />
                   </label>
                   <label className="row">
                     <span>{t.api_key}</span>
-                    <input type="password" defaultValue={config.openai_key} onBlur={(e) => update({ openai_key: e.target.value.trim() })} />
+                    <DraftInput type="password" value={config.openai_key} onCommit={(openai_key) => update({ openai_key })} />
                   </label>
                 </section>
 
@@ -835,11 +845,11 @@ export default function Settings() {
                   <h2>{t.oxford_title}</h2>
                   <label className="row">
                     <span>App ID</span>
-                    <input type="password" defaultValue={config.oxford_app_id} onBlur={(e) => update({ oxford_app_id: e.target.value.trim() })} />
+                    <DraftInput type="password" value={config.oxford_app_id} onCommit={(oxford_app_id) => update({ oxford_app_id })} />
                   </label>
                   <label className="row">
                     <span>App Key</span>
-                    <input type="password" defaultValue={config.oxford_app_key} onBlur={(e) => update({ oxford_app_key: e.target.value.trim() })} />
+                    <DraftInput type="password" value={config.oxford_app_key} onCommit={(oxford_app_key) => update({ oxford_app_key })} />
                   </label>
                 </section>
 
