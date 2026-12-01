@@ -42,12 +42,44 @@ pub struct AppState {
 /// Appends a line to `swipelate.log` in the temp folder.
 pub fn log(message: impl AsRef<str>) {
     let path = std::env::temp_dir().join("swipelate.log");
+    static CLEAN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if !*CLEAN.get_or_init(|| purge_legacy_log(&path).is_ok()) { return; }
     if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
         let secs = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_millis())
             .unwrap_or(0);
         let _ = writeln!(file, "{secs} {}", message.as_ref());
+    }
+}
+
+// A persistent migration marker also covers upgrades with the same package version.
+fn purge_legacy_log(path: &std::path::Path) -> std::io::Result<()> {
+    let marker = path.with_extension("privacy-v1");
+    if marker.exists() { return Ok(()); }
+    match std::fs::remove_file(path) {
+        Ok(()) => {},
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {},
+        Err(error) => return Err(error),
+    }
+    std::fs::write(marker, b"")
+}
+
+#[cfg(test)]
+mod privacy_tests {
+    #[test]
+    fn legacy_log_is_removed_only_once() {
+        let path = std::env::temp_dir().join(format!("swipelate-privacy-test-{}.log", std::process::id()));
+        let marker = path.with_extension("privacy-v1");
+        let _ = std::fs::remove_file(&marker);
+        std::fs::write(&path, b"private old text").unwrap();
+        super::purge_legacy_log(&path).unwrap();
+        assert!(!path.exists());
+        std::fs::write(&path, b"safe metadata").unwrap();
+        super::purge_legacy_log(&path).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"safe metadata");
+        std::fs::remove_file(path).unwrap();
+        std::fs::remove_file(marker).unwrap();
     }
 }
 

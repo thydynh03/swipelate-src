@@ -76,18 +76,18 @@ pub fn capture_region(app: AppHandle, x: i32, y: i32, width: i32, height: i32) {
         std::thread::sleep(std::time::Duration::from_millis(180));
         // Save the captured screenshot into the system clipboard so the user can paste it.
         if let Err(error) = platform::copy_screenshot(rect) {
-            log(format!("copy_screenshot error: {error:#}"));
+            log(format!("copy_screenshot error: [details omitted]"));
         }
         let models = crate::engine::offline::models_dir(&app);
         let vietnamese = crate::engine::ocr_vi::installed(&models).then_some(models.as_path());
         match platform::ocr_lines(rect, vietnamese).map(join_lines) {
             Ok(text) if !text.trim().is_empty() => {
-                log(format!("ocr: {:?}", popup::preview(&text)));
+                log(format!("ocr: {} chars", text.chars().count()));
                 popup::translate_text(&app, text, Some(rect));
             }
             Ok(_) => popup::show_error(&app, "Không nhận ra chữ trong vùng đã chọn.", Some(rect)),
             Err(error) => {
-                log(format!("ocr failed: {error:#}"));
+                log(format!("ocr failed: [details omitted]"));
                 popup::show_error(&app, &format!("OCR lỗi: {error}"), Some(rect));
             }
         }
@@ -277,7 +277,7 @@ pub fn start_window(app: &AppHandle) {
         let blocks = match read_blocks(target, &settings, &models) {
             Ok(blocks) => blocks,
             Err(error) => {
-                log(format!("window ocr failed: {error:#}"));
+                log(format!("window ocr failed: [details omitted]"));
                 popup::show_error(&app, &format!("OCR lỗi: {error}"), None);
                 return;
             }
@@ -790,7 +790,7 @@ fn listen(app: AppHandle, session: u64, screen: Rect) {
             heard = caption.text.clone();
             changed = Instant::now();
             if std::env::var_os("QT_LISTEN_TRACE").is_some() {
-                log(format!("listen: heard {:?}", heard.chars().rev().take(70).collect::<Vec<_>>().into_iter().rev().collect::<String>()));
+                log(format!("listen: heard {} chars", heard.chars().count()));
             }
         }
         let settings = crate::effective(&app);
@@ -799,7 +799,7 @@ fn listen(app: AppHandle, session: u64, screen: Rect) {
             let translated = tauri::async_runtime::block_on(crate::engine::translate_text(&settings, &models, text))
                 .map(|found| found.text)
                 .unwrap_or_default();
-            log(format!("listen: {:?} in {} ms", popup::preview(text), started.elapsed().as_millis()));
+            log(format!("listen: {} chars in {} ms", text.chars().count(), started.elapsed().as_millis()));
             translated
         });
 
@@ -825,7 +825,7 @@ fn listen(app: AppHandle, session: u64, screen: Rect) {
         if alive() && shown.as_ref() != Some(&frame) {
             if std::env::var_os("QT_LISTEN_TRACE").is_some() {
                 let text = frame.first().map(|block| block.text.as_str()).unwrap_or("");
-                log(format!("listen: showing {text:?}, {} ms after the captions changed", changed.elapsed().as_millis()));
+                log(format!("listen: showing {} chars, {} ms after the captions changed", text.chars().count(), changed.elapsed().as_millis()));
             }
             let _ = app.emit_to(LABEL, "live-frame", frame.clone());
             shown = Some(frame);
@@ -860,7 +860,7 @@ fn save_memory(app: &AppHandle, scope: &str, cache: &HashMap<String, String>) {
     all.insert(scope.to_string(), kept.take(LIVE_CACHE).collect());
     if let Ok(json) = serde_json::to_vec(&all) {
         if let Err(error) = std::fs::write(&path, json) {
-            log(format!("live: memory not saved: {error}"));
+            log(format!("live: memory not saved: [details omitted]"));
         }
     }
 }
@@ -1002,7 +1002,7 @@ fn follow(app: AppHandle, session: u64, screen: Rect, target: Rect) {
         if LIVE.swap(false, Ordering::SeqCst) {
             hide_live_overlay(&app);
         }
-        log(format!("live ocr failed: {error:#}"));
+        log(format!("live ocr failed: [details omitted]"));
         popup::show_error(&app, &format!("OCR lỗi: {error}"), None);
     }
     save_memory(&app, &scope, &cache.lock());
@@ -1119,8 +1119,7 @@ fn watch(
             wanted = texts.iter().filter(|text| stable || eager || previous.contains(*text)).cloned().collect();
             if std::env::var_os("QT_LIVE_TRACE").is_some() {
                 let state = if stable { "still" } else { "moving" };
-                let texts: Vec<&str> = blocks.iter().map(|block| block.text.as_str()).collect();
-                log(format!("live: read {texts:?} in {} ms ({state}), {} may be translated", started.elapsed().as_millis(), wanted.len()));
+                log(format!("live: read {} blocks in {} ms ({state}), {} may be translated", blocks.len(), started.elapsed().as_millis(), wanted.len()));
             }
             previous = texts;
         }

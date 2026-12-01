@@ -79,7 +79,7 @@ pub async fn translate(text: &str, from: &str, to: &str) -> anyhow::Result<Trans
         Err(error) => {
             let answer = spare().await;
             if answer.is_ok() && refused.load(Ordering::Relaxed) {
-                crate::log(format!("google: main endpoint refused ({error:#}), using the spare one for {REFUSAL_SECS} s"));
+                crate::log(format!("google: main endpoint refused ([details omitted]), using the spare one for {REFUSAL_SECS} s"));
                 REFUSED_UNTIL.store(now + REFUSAL_SECS, Ordering::Relaxed);
             }
             answer.map_err(|_| error)
