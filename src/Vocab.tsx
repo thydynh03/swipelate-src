@@ -52,7 +52,8 @@ export default function Vocab({ lang = "vi" }: { lang?: AppLanguage }) {
 
   const exportCsv = attempt(async () => {
     const csv = await invoke<string>("vocab_export_csv");
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const content = csv.startsWith("\uFEFF") ? csv : `\uFEFF${csv}`;
+    const blob = new Blob([content], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
