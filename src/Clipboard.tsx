@@ -216,43 +216,8 @@ function HtmlPreview({ html }: { html: string }) {
   );
 }
 
-function RichText({ text }: { text: string }) {
-  const parts: Array<{ type: "bold" | "italic" | "code" | "plain"; value: string }> = [];
-  const pattern = /\*\*(.+?)\*\*|__(.+?)__|_(.+?)_|\*(.+?)\*|`(.+?)`/g;
-  let last = 0;
-  let match;
-  while ((match = pattern.exec(text)) !== null) {
-    if (match.index > last) parts.push({ type: "plain", value: text.slice(last, match.index) });
-    if (match[1] || match[2]) parts.push({ type: "bold", value: match[1] ?? match[2] });
-    else if (match[3] || match[4]) parts.push({ type: "italic", value: match[3] ?? match[4] });
-    else if (match[5]) parts.push({ type: "code", value: match[5] });
-    last = match.index + match[0].length;
-  }
-  if (last < text.length) parts.push({ type: "plain", value: text.slice(last) });
-
-  return (
-    <>
-      {parts.map((p, i) => {
-        if (p.type === "bold") return <strong key={i}>{p.value}</strong>;
-        if (p.type === "italic") return <em key={i}>{p.value}</em>;
-        if (p.type === "code") return <code key={i} className="preview-inline-code">{p.value}</code>;
-        return <span key={i}>{p.value}</span>;
-      })}
-    </>
-  );
-}
-
 function TextPreview({ text }: { text: string }) {
-  const lines = text.split("\n");
-  return (
-    <div className="preview-text">
-      {lines.map((line, i) => (
-        <p key={i} className="preview-text-line">
-          {line ? <RichText text={line} /> : <br />}
-        </p>
-      ))}
-    </div>
-  );
+  return <div className="preview-text">{text}</div>;
 }
 
 /** The right-hand preview pane that adapts its look to the item's content. */
@@ -293,6 +258,7 @@ function ago(at: number, lang: AppLanguage): string {
 export default function Clipboard() {
   const [items, setItems] = useState<Item[]>([]);
   const [query, setQuery] = useState("");
+  const [notice, setNotice] = useState("");
   const [active, setActive] = useState(0);
   const [appLang, setAppLang] = useState<AppLanguage>("vi");
   const search = useRef<HTMLInputElement>(null);
@@ -332,11 +298,9 @@ export default function Clipboard() {
   // 4 corners and 4 edges resize handlers
   const handleEdgeResize = (direction: "North" | "South" | "East" | "West" | "NorthEast" | "NorthWest" | "SouthEast" | "SouthWest") => (e: React.MouseEvent) => {
     e.preventDefault();
-    try {
-      getCurrentWindow().startResizeDragging(direction);
-    } catch {
-      // Fallback if not supported
-    }
+    void getCurrentWindow().startResizeDragging(direction).catch(() => {
+      console.error("Clipboard window resize failed");
+    });
   };
 
   const load = () => invoke<Item[]>("clipboard_list").then(setItems);
@@ -348,6 +312,7 @@ export default function Clipboard() {
     }).catch(() => {});
     const opened = listen("clipboard-open", () => {
       setQuery("");
+      setNotice("");
       setActive(0);
       load();
       invoke<{ app_language?: string }>("get_settings").then((s) => {
@@ -385,7 +350,19 @@ export default function Clipboard() {
     follow.current = null;
     setActive(position);
   };
-  const paste = (item?: Item) => item && invoke("clipboard_paste", { id: item.id });
+  const paste = async (item?: Item) => {
+    if (!item) return;
+    setNotice("");
+    try {
+      const pasted = await invoke<boolean>("clipboard_paste", { id: item.id });
+      if (!pasted) setNotice(appLang === "en"
+        ? `Copied. Select the destination and press ${MOD}V.`
+        : `\u0110\u00e3 sao ch\u00e9p. Ch\u1ecdn n\u01a1i d\u00e1n v\u00e0 nh\u1ea5n ${MOD}V.`);
+    } catch {
+      setNotice(appLang === "en" ? "Could not copy. Please try again."
+        : "Kh\u00f4ng th\u1ec3 sao ch\u00e9p. Vui l\u00f2ng th\u1eed l\u1ea1i.");
+    }
+  };
   const translate = (item?: Item) => item && !item.image && invoke("clipboard_translate", { id: item.id });
   const pin = (item?: Item) => {
     if (!item) return;
@@ -508,6 +485,7 @@ export default function Clipboard() {
           </>
         )}
       </div>
+      {notice && <div role="status" style={{ padding: "6px 10px" }}>{notice}</div>}
       <div className="board-foot">
         <button onClick={() => invoke("clipboard_clear")}>{t.clipboard_clear}</button>
         <button onClick={() => paste(current)}>

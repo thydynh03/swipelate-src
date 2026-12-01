@@ -270,8 +270,9 @@ const KEY_C: u16 = 8;
 pub fn selection_via_copy() -> Option<Copied> {
     let mut clipboard = arboard::Clipboard::new().ok()?;
     let saved = clipboard.get_text().ok();
-    // An empty clipboard makes the copy easy to detect.
-    let _ = clipboard.clear();
+    let saved_html = clipboard_html();
+    let saved_image = if saved.is_none() { clipboard.get_image().ok() } else { None };
+    let before = clipboard_change();
 
     let source = CGEventSource::new(CGEventSourceStateID::CombinedSessionState).ok()?;
     for down in [true, false] {
@@ -284,6 +285,7 @@ pub fn selection_via_copy() -> Option<Copied> {
     let mut text = None;
     while Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(20));
+        if clipboard_change() == before { continue; }
         if let Ok(copied) = clipboard.get_text() {
             if !copied.is_empty() {
                 text = Some(copied);
@@ -294,7 +296,13 @@ pub fn selection_via_copy() -> Option<Copied> {
     let text = text.filter(|t| !t.trim().is_empty());
     let html = text.as_ref().and_then(|_| clipboard_html());
     if let Some(previous) = saved {
-        let _ = clipboard.set_text(previous);
+        if let Some(html) = saved_html {
+            let _ = set_clipboard_html(&html, &previous);
+        } else {
+            let _ = clipboard.set_text(previous);
+        }
+    } else if let Some(image) = saved_image {
+        let _ = clipboard.set_image(image);
     }
     text.map(|text| Copied { text, html })
 }

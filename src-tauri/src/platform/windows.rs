@@ -142,6 +142,7 @@ unsafe fn bounding_rect(range: &IUIAutomationTextRange) -> Option<Rect> {
 pub fn selection_via_copy() -> Option<Copied> {
     let mut clipboard = arboard::Clipboard::new().ok()?;
     let saved_text = clipboard.get_text().ok();
+    let saved_html = clipboard_html();
     let saved_image = if saved_text.is_none() { clipboard.get_image().ok() } else { None };
     let before = unsafe { GetClipboardSequenceNumber() };
 
@@ -166,7 +167,11 @@ pub fn selection_via_copy() -> Option<Copied> {
     let html = text.as_ref().and_then(|_| clipboard_html());
 
     if let Some(previous) = saved_text {
-        let _ = clipboard.set_text(previous);
+        if let Some(html) = saved_html {
+            let _ = set_clipboard_html(&html, &previous);
+        } else {
+            let _ = clipboard.set_text(previous);
+        }
     } else if let Some(image) = saved_image {
         let _ = clipboard.set_image(image);
     }
@@ -828,7 +833,7 @@ pub fn clipboard_html() -> Option<String> {
     use windows::Win32::System::DataExchange::{
         CloseClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard, RegisterClipboardFormatW,
     };
-    use windows::Win32::System::Memory::GlobalLock;
+    use windows::Win32::System::Memory::{GlobalLock, GlobalSize};
     use windows::core::w;
     unsafe {
         let format = RegisterClipboardFormatW(w!("HTML Format"));
@@ -849,26 +854,37 @@ pub fn clipboard_html() -> Option<String> {
             let _ = CloseClipboard();
             return None;
         }
-        let cstr = std::ffi::CStr::from_ptr(ptr as *const std::ffi::c_char);
-        let bytes = cstr.to_bytes().to_vec();
+        let bytes = std::slice::from_raw_parts(ptr as *const u8, GlobalSize(hglobal)).to_vec();
         let _ = windows::Win32::System::Memory::GlobalUnlock(hglobal);
-        let raw = String::from_utf8_lossy(&bytes).to_string();
         let _ = CloseClipboard();
-        if let (Some(start_idx), Some(end_idx)) = (raw.find("StartFragment:"), raw.find("EndFragment:")) {
-            let start_pos: usize = raw[start_idx + 14..].lines().next().and_then(|l| l.trim().parse().ok()).unwrap_or(0);
-            let end_pos: usize = raw[end_idx + 12..].lines().next().and_then(|l| l.trim().parse().ok()).unwrap_or(bytes.len());
-            if start_pos < end_pos && end_pos <= bytes.len() {
-                return String::from_utf8(bytes[start_pos..end_pos].to_vec()).ok();
-            }
-        }
-        Some(raw)
+        parse_clipboard_html(&bytes)
     }
 }
 
+fn parse_clipboard_html(bytes: &[u8]) -> Option<String> {
+    let bytes = bytes.split(|byte| *byte == 0).next()?;
+    let raw = std::str::from_utf8(bytes).ok()?;
+    let html_start = raw.find('<')?;
+    let header = &raw[..html_start];
+    let offset = |key: &str| -> Option<usize> {
+        header.lines().find_map(|line| line.strip_prefix(key)?.trim().parse().ok())
+    };
+    for (start, end) in [("StartFragment:", "EndFragment:"), ("StartHTML:", "EndHTML:")] {
+        if let (Some(start), Some(end)) = (offset(start), offset(end)) {
+            if start >= html_start && start < end {
+                if let Some(fragment) = raw.get(start..end) {
+                    return Some(fragment.to_owned());
+                }
+            }
+        }
+    }
+    Some(raw[html_start..].to_owned())
+}
+
 /// Sets rich text (HTML) and plain text fallback to the clipboard.
-pub fn set_clipboard_html(_html: &str, text: &str) -> anyhow::Result<()> {
+pub fn set_clipboard_html(html: &str, text: &str) -> anyhow::Result<()> {
     let mut cb = arboard::Clipboard::new()?;
-    cb.set_text(text)?;
+    cb.set_html(html, Some(text))?;
     Ok(())
 }
 
@@ -961,3 +977,32 @@ mod ocr_tests {
 pub fn start_live_captions_owned(_generation: u64) -> anyhow::Result<bool> { start_live_captions() }
 pub fn close_live_captions_owned(_generation: u64) { close_live_captions(); }
 pub fn live_captions_error(_generation: u64) -> Option<String> { None }
+
+#[cfg(test)]
+mod clipboard_tests {
+    use super::*;
+
+    #[test]
+    fn cf_html_never_returns_headers_or_splits_utf8() {
+        assert_eq!(parse_clipboard_html(b"Version:0.9\r\nStartHTML:0\r\n<p>hello</p>"), Some("<p>hello</p>".into()));
+        assert_eq!(parse_clipboard_html(b"Version:0.9\r\nStartFragment:0\r\nEndFragment:999"), None);
+        let html = "<b>\u{1ebf}\u{4e2d}</b>";
+        let header = "Version:0.9\r\nStartFragment:0000000000\r\nEndFragment:0000000000\r\n";
+        let start = header.len();
+        let raw = format!("Version:0.9\r\nStartFragment:{start:010}\r\nEndFragment:{:010}\r\n{html}", start + html.len());
+        assert_eq!(parse_clipboard_html(raw.as_bytes()), Some(html.into()));
+        let broken = raw.replace(&format!("StartFragment:{start:010}"), &format!("StartFragment:{:010}", start + 4));
+        assert_eq!(parse_clipboard_html(broken.as_bytes()), Some(html.into()));
+    }
+
+    #[test]
+    #[ignore = "uses the system clipboard; run manually with no concurrent clipboard users"]
+    fn writes_multibyte_cf_html_and_plain_text() {
+        let text = "Ti\u{1ebf}ng Vi\u{1ec7}t \u{4e2d}\u{6587}";
+        let html = format!("<b>{text}</b>");
+        set_clipboard_html(&html, text).unwrap();
+        assert_eq!(arboard::Clipboard::new().unwrap().get_text().unwrap(), text);
+        // Reading the fragment uses CF_HTML byte offsets, not character counts.
+        assert_eq!(clipboard_html().as_deref(), Some(html.as_str()));
+    }
+}
