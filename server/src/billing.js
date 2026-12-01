@@ -9,8 +9,7 @@ import { isPro } from "./quota.js";
 import { DEFAULT_PLANS, readPlans, missingTable } from "./plans.js";
 import { say } from "./messages.js";
 
-// `topup` adds TOPUP_CALLS calls for the month it is paid in (counted from
-// `payments` in quota.js), for accounts whose Pro is still running.
+// Top-ups paid while Pro is inactive wait for the next active Pro period.
 export const PLANS = DEFAULT_PLANS;
 const API = "https://api-merchant.payos.vn/v2/payment-requests";
 
@@ -134,6 +133,10 @@ export async function webhook(request, env) {
   `).bind(now, months, payment.user_id, payment.id);
   const paid = env.DB.prepare("UPDATE payments SET status = 'paid', paid_at = ? WHERE id = ? AND status = 'pending'")
     .bind(now, payment.id);
-  await env.DB.batch(payment.plan === "topup" ? [paid] : [credit, paid]);
+  const topup = env.DB.prepare(`INSERT OR IGNORE INTO topup_credits(payment_id, month)
+    SELECT p.id, CASE WHEN u.pro_until > ? THEN strftime('%Y-%m', ? / 1000, 'unixepoch') ELSE NULL END
+    FROM payments p JOIN users u ON u.id=p.user_id WHERE p.id=? AND p.status='pending'`)
+    .bind(now, now, payment.id);
+  await env.DB.batch(payment.plan === "topup" ? [topup, paid] : [credit, paid]);
   return json({ ok: true });
 }
