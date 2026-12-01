@@ -386,6 +386,11 @@ pub fn double_click_ms() -> u64 {
 
 /// Name of the application in front, lower-case, for example "safari".
 pub fn foreground_app() -> Option<String> {
+    // front_window deliberately skips our overlays; use the actual active PID first.
+    if foreground_handle() == std::process::id() as isize {
+        return std::env::current_exe().ok()
+            .and_then(|path| path.file_name().map(|name| name.to_string_lossy().to_lowercase()));
+    }
     front_window().map(|(name, _)| name).filter(|name| !name.is_empty())
 }
 
