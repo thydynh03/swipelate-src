@@ -7,6 +7,7 @@
 // POLISH_PAUSED = "1" in wrangler.toml switches this route off without new code.
 
 import { describe, sessionUser } from "./account.js";
+import { category, providerError, recordHealth, unavailable } from "./ai-health.js";
 import { day, quota, record, refusal, weight } from "./quota.js";
 import { proOnly } from "./features.js";
 import { say, text as message, uiOf } from "./messages.js";
@@ -167,7 +168,7 @@ async function callClaude(env, input) {
     }),
   });
   const data = await response.json().catch(() => null);
-  if (!response.ok || !data) throw new Error(`Anthropic answered ${response.status}: ${data?.error?.type ?? ""} ${data?.error?.message ?? ""}`);
+  if (!response.ok || !data) throw providerError(response.status);
   if (data.stop_reason === "refusal") throw new Error("refusal");
   const answer = (data.content ?? []).filter((b) => b.type === "text").map((b) => b.text).join("");
   const polished = parseAnswer(answer);
@@ -211,11 +212,11 @@ async function runPolish(request, env, keepContent) {
   try {
     result = await callClaude(env, input);
   } catch (error) {
-    if (keepContent) console.log("polish failed:", error.message);
-    else console.log("Mobile polish provider failed");
+    await recordHealth(env, category(error.status));
     if (trial) await env.DB.prepare("UPDATE users SET trial_left = trial_left + ? WHERE id = ?").bind(w, user.id).run();
-    return json({ error: say(request, "polish_failed") }, 502);
+    return json({ error: unavailable(request) }, 503);
   }
+  await recordHealth(env, 'ok');
   await record(env, user, w, { input: result.input_tokens, output: result.output_tokens }, now);
   // The owner reads these in the admin page; disclosed in privacy.html and deleted after LOG_DAYS days.
   if (keepContent) await env.DB.prepare(

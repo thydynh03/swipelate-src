@@ -20,5 +20,10 @@ WHEN NEW.action IN ('grant','extend','revoke') BEGIN
 END;
 CREATE TRIGGER IF NOT EXISTS admin_audit_no_update BEFORE UPDATE ON admin_audit
 BEGIN SELECT RAISE(ABORT, 'admin_audit is append-only'); END;
+CREATE TABLE IF NOT EXISTS ai_health (
+  id INTEGER PRIMARY KEY CHECK(id = 1),
+  category TEXT NOT NULL CHECK(category IN ('ok','auth_failed','rate_limited','other')),
+  at INTEGER NOT NULL
+);
 CREATE TRIGGER IF NOT EXISTS admin_audit_no_delete BEFORE DELETE ON admin_audit
 BEGIN SELECT RAISE(ABORT, 'admin_audit is append-only'); END;
