@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,8 +10,10 @@ import 'package:swipelate_mobile/writing.dart';
 void main() {
   for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
     testWidgets('purchase surfaces and quota on $platform', (tester) async {
-      debugDefaultTargetPlatformOverride = platform;
-      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      // A tall screen: the list builds its rows lazily.
+      tester.view.physicalSize = const Size(1200, 4800);
+      tester.view.devicePixelRatio = 2;
+      addTearDown(tester.view.reset);
       FlutterSecureStorage.setMockInitialValues({'swipelate_pro_session': 'test'});
       final api = SwipelateApi(client: MockClient((request) async {
         return http.Response(jsonEncode(request.url.path == '/me'
@@ -39,6 +40,6 @@ void main() {
       expect(find.text('Hết lượt thử. Xem hướng dẫn nâng cấp Pro'), ios ? findsNothing : findsOneWidget);
       expect(find.text('Bạn đã dùng hết lượt hiện có.'), ios ? findsOneWidget : findsNothing);
       if (ios) expect(find.text('Purchase Pro now'), findsNothing);
-    });
+    }, variant: TargetPlatformVariant.only(platform));
   }
 }
