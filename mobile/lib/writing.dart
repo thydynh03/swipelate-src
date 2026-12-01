@@ -24,11 +24,13 @@ class WritingView extends StatefulWidget {
     required this.languages,
     required this.requestedLanguage,
     required this.active,
+    this.replyRequest = 0,
   });
   final SwipelateApi api;
   final Map<String, String> languages;
   final String? requestedLanguage;
   final bool active;
+  final int replyRequest;
 
   @override
   State<WritingView> createState() => _WritingViewState();
@@ -52,7 +54,8 @@ class _WritingViewState extends State<WritingView> {
   @override
   void didUpdateWidget(covariant WritingView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.requestedLanguage != oldWidget.requestedLanguage &&
+    if ((widget.replyRequest != oldWidget.replyRequest ||
+            widget.requestedLanguage != oldWidget.requestedLanguage) &&
         widget.requestedLanguage != null) {
       _language = widget.requestedLanguage!;
       _clearResult();
@@ -213,7 +216,7 @@ class _WritingViewState extends State<WritingView> {
 
   Future<void> _backTranslate() async {
     final text = _result.text.trim();
-    if (text.isEmpty || _loadingMeaning) return;
+    if (_language == 'vi' || text.isEmpty || _loadingMeaning) return;
     if (text.runes.length > maxTranslationChars) {
       setState(() => _error = 'Văn bản đối chiếu quá dài.');
       return;
@@ -345,11 +348,19 @@ class _WritingViewState extends State<WritingView> {
         Text(_account!['plan'] == 'pro' ? 'Swipelate Pro' : 'Swipelate'),
         if (_remaining != null) Text('Còn $_remaining lượt'),
         TextButton(
+          onPressed: _busy ? null : () => _working(_loadAccount),
+          child: const Text('Làm mới tài khoản'),
+        ),
+        TextButton(
           onPressed: _busy ? null : () => _working(_logout),
           child: const Text('Đăng xuất'),
         ),
       ],
     ),
+    for (final field in ['pro_until', 'grace_until'])
+      if (DateTime.tryParse(_account![field] as String? ?? '') case final date?)
+        Text('${field == 'pro_until' ? 'Pro đến' : 'Gia hạn đến'}: '
+            '${date.toLocal().day}/${date.toLocal().month}/${date.toLocal().year}'),
     const SizedBox(height: 6),
     LanguageButton(
       value: _language,
@@ -454,7 +465,7 @@ class _WritingViewState extends State<WritingView> {
       Wrap(
         spacing: 6,
         children: [
-          if (_meaning == null)
+          if (_language != 'vi' && _meaning == null)
             TextButton(
               onPressed: _loadingMeaning ? null : _backTranslate,
               child: Text(

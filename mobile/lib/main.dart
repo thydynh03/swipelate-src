@@ -111,6 +111,7 @@ class _HomeState extends State<_Home> {
   bool _readerOpened = false;
   Json? _shared;
   String? _replyLanguage;
+  int _replyRequest = 0;
   Map<String, String> _languages = fallbackLanguages;
 
   @override
@@ -235,6 +236,7 @@ class _HomeState extends State<_Home> {
                   _tab = 2;
                   _shared = null;
                   _replyLanguage = language;
+                  _replyRequest++;
                 });
               },
             ),
@@ -246,6 +248,7 @@ class _HomeState extends State<_Home> {
               api: widget.api,
               languages: _languages,
               requestedLanguage: _replyLanguage,
+              replyRequest: _replyRequest,
               active: _tab == 2,
             ),
           ],
