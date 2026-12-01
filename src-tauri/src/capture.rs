@@ -749,8 +749,10 @@ const LISTEN_SETTLE: Duration = Duration::from_millis(600);
 const LISTEN_SILENCE: Duration = Duration::from_secs(6);
 
 fn listen(app: AppHandle, session: u64, screen: Rect) {
+    // Pin the foreground app profile for this listening session.
+    let settings = crate::effective(&app);
     // Only the translation is wanted: the captions listen from outside the screen.
-    let hide = app.state::<crate::AppState>().settings.read().listen_hide_captions && !DOWNLOADING.load(Ordering::SeqCst);
+    let hide = settings.listen_hide_captions && !DOWNLOADING.load(Ordering::SeqCst);
     let models = crate::engine::offline::models_dir(&app);
     let alive = || SESSION.load(Ordering::SeqCst) == session;
     let mut listening = Listening::new(Instant::now());
@@ -793,7 +795,6 @@ fn listen(app: AppHandle, session: u64, screen: Rect) {
                 log(format!("listen: heard {} chars", heard.chars().count()));
             }
         }
-        let settings = crate::effective(&app);
         let text = listening.hear(&caption.text, Instant::now(), |text| {
             let started = Instant::now();
             let translated = tauri::async_runtime::block_on(crate::engine::translate_text(&settings, &models, text))
