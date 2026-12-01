@@ -371,7 +371,13 @@ export default function Settings() {
               </h3>
               <label className="row">
                 <span>{t.translate_to}</span>
-                <select value={config.primary_lang} onChange={(e) => update({ primary_lang: e.target.value })}>
+                <select
+                  value={config.primary_lang}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    update(next === config.secondary_lang ? { primary_lang: next, secondary_lang: config.primary_lang } : { primary_lang: next });
+                  }}
+                >
                   {LANGUAGES.map(([code]) => (
                     <option key={code} value={code}>
                       {langName(code, appLang)}
