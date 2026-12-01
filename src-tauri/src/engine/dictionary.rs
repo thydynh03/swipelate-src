@@ -28,8 +28,13 @@ pub async fn lookup_oxford(app_id: &str, app_key: &str, word: &str) -> anyhow::R
         "https://od-api.oxforddictionaries.com/api/v2/entries/en-us/{}?fields=definitions,pronunciations",
         urlencoding::encode(&word.trim().to_lowercase())
     );
-    let client = reqwest::Client::builder().timeout(Duration::from_secs(5)).build()?;
-    let response = client.get(url).header("app_id", app_id.trim()).header("app_key", app_key.trim()).send().await?;
+    let response = super::http()
+        .get(url)
+        .timeout(Duration::from_secs(5))
+        .header("app_id", app_id.trim())
+        .header("app_key", app_key.trim())
+        .send()
+        .await?;
     if !response.status().is_success() {
         anyhow::bail!("Oxford trả về lỗi {}", response.status());
     }

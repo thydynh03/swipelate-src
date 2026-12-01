@@ -17,9 +17,9 @@ pub async fn translate(key: &str, text: &str, from: &str, to: &str) -> anyhow::R
         body["source_lang"] = json!(from.to_uppercase());
     }
 
-    let client = reqwest::Client::builder().timeout(Duration::from_secs(15)).build()?;
-    let response = client
+    let response = super::http()
         .post(format!("https://{host}/v2/translate"))
+        .timeout(Duration::from_secs(15))
         .header("Authorization", format!("DeepL-Auth-Key {key}"))
         .json(&body)
         .send()

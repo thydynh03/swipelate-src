@@ -26,12 +26,17 @@ pub mod rich;
 pub mod wordbook;
 pub mod writing;
 
-/// One client for the short requests, so that a translation reuses the open
+/// One client for HTTP requests, so that a translation reuses the open
 /// connection instead of paying for a new TLS handshake every time.
 pub(crate) fn http() -> &'static reqwest::Client {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     CLIENT.get_or_init(|| {
-        reqwest::Client::builder().pool_idle_timeout(Duration::from_secs(240)).build().unwrap_or_default()
+        reqwest::Client::builder()
+            // Preserve the model downloader's connection limit without a total download deadline.
+            .connect_timeout(Duration::from_secs(20))
+            .pool_idle_timeout(Duration::from_secs(240))
+            .build()
+            .unwrap_or_default()
     })
 }
 
