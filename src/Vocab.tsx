@@ -86,7 +86,7 @@ export default function Vocab({ lang = "vi" }: { lang?: AppLanguage }) {
           setNote(isEn ? "Invalid file format: JSON array expected." : "Tệp không đúng định dạng: cần mảng JSON các thẻ.");
           return;
         }
-        const added = await invoke<number>("vocab_import_cards", { cards: importedCards });
+        const added = await invoke<number>("vocab_import_cards", { newCards: importedCards });
         await load();
         setNote(isEn ? `Imported ${added} new cards (${importedCards.length - added} duplicates skipped).` : `Đã nhập thành công ${added} thẻ mới (bỏ qua ${importedCards.length - added} thẻ trùng lặp).`);
       } catch (err) {
