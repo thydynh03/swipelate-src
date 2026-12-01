@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { AppLanguage, useT } from "./i18n";
-import { formatHotkey } from "./hotkey";
+import { formatHotkey, IS_MAC } from "./hotkey";
 
 const SPEAKER_LANGUAGES: [string, string][] = [
   ["en-US", "English (US)"],
@@ -79,7 +79,7 @@ export default function Capture() {
       if (!choosingNow.current) return;
       if (event.key === "1") invoke("live_begin", { region: null });
       if (event.key === "2") pickRegion();
-      if (event.key === "3") invoke("live_listen", { language: speakerNow.current || null });
+      if (!IS_MAC && event.key === "3") invoke("live_listen", { language: speakerNow.current || null });
     };
     window.addEventListener("keydown", onKey);
     const updateLang = () => {
@@ -105,7 +105,7 @@ export default function Capture() {
         setBox(null);
         setForLive(false);
         setChoosing(true);
-        invoke<[string, string[]]>("caption_languages")
+        if (!IS_MAC) invoke<[string, string[]]>("caption_languages")
           .then(([current, installed]) => {
             setSpeechPacks(installed);
             setSpeaker((chosen) => chosen || current || "en-US");
@@ -221,6 +221,7 @@ export default function Capture() {
           <button onClick={pickRegion}>
             <kbd>2</kbd> {t.capture_pick_region}
           </button>
+          {!IS_MAC && <>
           <button onClick={() => invoke("live_listen", { language: speaker || null })}>
             <kbd>3</kbd> {t.capture_live_captions}
           </button>
@@ -235,6 +236,7 @@ export default function Capture() {
               ))}
             </select>
           </label>
+          </>}
           <small>{t.capture_esc_cancel}</small>
         </div>
       </div>

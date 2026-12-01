@@ -963,11 +963,41 @@ fn follow(app: AppHandle, session: u64, screen: Rect, target: Rect) {
         let _ = app.emit_to(LABEL, "live-frame", frame);
     });
     if let Err(error) = watched {
+        // A cancelled worker must not show an error or stop a newer session.
+        if SESSION.load(Ordering::SeqCst) != session {
+            return;
+        }
         log(format!("live ocr failed: {error:#}"));
         popup::show_error(&app, &format!("OCR lỗi: {error}"), None);
         end_live(&app);
     }
     save_memory(&app, &scope, &cache.lock());
+}
+
+/// A missing image can be temporary while windows are reordered. Retry only
+/// that error, for at most three more ticks; permission/OCR errors stay fatal.
+/// Cancellation is checked after a read too, so an old frame cannot be published.
+fn read_live_frame<T>(
+    mut read: impl FnMut() -> anyhow::Result<T>,
+    alive: impl Fn() -> bool,
+) -> anyhow::Result<Option<T>> {
+    for attempt in 0..=3 {
+        if !alive() {
+            return Ok(None);
+        }
+        let result = read();
+        if !alive() {
+            return Ok(None);
+        }
+        match result {
+            Ok(frame) => return Ok(Some(frame)),
+            Err(error) if error.is::<platform::CaptureUnavailable>() && attempt < 3 => {
+                std::thread::sleep(LIVE_TICK);
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    unreachable!()
 }
 
 /// The loop of `follow`, with the app left out: `settings` gives the settings
@@ -1035,7 +1065,10 @@ fn watch(
             seen = now;
             settings = settings_now();
             let started = Instant::now();
-            blocks = read_blocks(target, &settings, models)?;
+            let Some(frame) = read_live_frame(|| read_blocks(target, &settings, models), alive)? else {
+                break;
+            };
+            blocks = frame;
             if eager {
                 steady.settle(&mut blocks, Instant::now());
                 let picture = platform::pixels(target);
@@ -1128,6 +1161,58 @@ fn watch(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn live_capture_recovers_after_a_missing_image() {
+        let mut attempts = 0;
+        let frame = read_live_frame(|| {
+            attempts += 1;
+            if attempts == 1 {
+                Err(platform::CaptureUnavailable.into())
+            } else {
+                Ok("new frame")
+            }
+        }, || true).unwrap();
+        assert_eq!(frame, Some("new frame"));
+        assert_eq!(attempts, 2);
+    }
+
+    #[test]
+    fn live_capture_does_not_retry_permission_or_ocr_errors() {
+        let mut attempts = 0;
+        let error = read_live_frame::<()>(|| {
+            attempts += 1;
+            anyhow::bail!("permission denied")
+        }, || true).unwrap_err();
+        assert_eq!(attempts, 1);
+        assert_eq!(error.to_string(), "permission denied");
+    }
+
+    #[test]
+    fn live_capture_stops_retrying_a_persistent_missing_image() {
+        let mut attempts = 0;
+        let error = read_live_frame::<()>(|| {
+            attempts += 1;
+            Err(platform::CaptureUnavailable.into())
+        }, || true).unwrap_err();
+        assert_eq!(attempts, 4);
+        assert!(error.is::<platform::CaptureUnavailable>());
+    }
+
+    #[test]
+    fn cancelled_live_capture_drops_both_frames_and_errors() {
+        use std::cell::Cell;
+        for fail in [false, true] {
+            let active = Cell::new(true);
+            let frame = read_live_frame(|| {
+                active.set(false);
+                if fail { Err(platform::CaptureUnavailable.into()) } else { Ok("old frame") }
+            }, || active.get()).unwrap();
+            assert_eq!(frame, None);
+        }
+        let frame = read_live_frame::<()>(|| panic!("cancelled capture must not run"), || false).unwrap();
+        assert_eq!(frame, None);
+    }
 
     fn line(left: i32, top: i32, text: &str) -> (Rect, String) {
         (Rect { left, top, right: left + 300, bottom: top + 20 }, text.to_string())

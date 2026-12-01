@@ -16,6 +16,8 @@ mod features;
 mod history;
 mod platform;
 mod popup;
+#[cfg(debug_assertions)]
+mod qa;
 mod sentence;
 mod settings;
 mod store;
@@ -362,7 +364,11 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
 pub fn run() {
     tauri::Builder::default()
         // A second launch just brings up the settings of the running app.
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_settings(app)))
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            #[cfg(debug_assertions)]
+            if qa::dispatch(app, &args) { return; }
+            show_settings(app);
+        }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_autostart::init(

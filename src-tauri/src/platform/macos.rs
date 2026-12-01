@@ -45,6 +45,8 @@ use objc2::{class, msg_send, sel};
 
 use super::{MouseEvent, Rect, Selection};
 
+mod screen_capture;
+
 /// Backing scale factor, stored as f64 bits. macOS APIs speak points; the
 /// rest of the app works in physical pixels.
 static SCALE: AtomicU64 = AtomicU64::new(0);
@@ -480,11 +482,20 @@ unsafe fn screenshot(rect: Rect) -> anyhow::Result<*mut CGImageOpaque> {
         &CGPoint::new(rect.left as f64 / factor, rect.top as f64 / factor),
         &CGSize::new((rect.right - rect.left) as f64 / factor, (rect.bottom - rect.top) as f64 / factor),
     );
+    let exclude = HIDDEN_FROM_CAPTURE.load(Ordering::Relaxed) != 0;
+    if let Some(result) = screen_capture::capture(rect, VisionRect {
+        x: bounds.origin.x, y: bounds.origin.y, width: bounds.size.width, height: bounds.size.height,
+    }, exclude) {
+        return result;
+    }
+    // SCScreenshotManager is unavailable on macOS 11–13 only.
     let image = match HIDDEN_FROM_CAPTURE.load(Ordering::Relaxed) {
         0 => CGWindowListCreateImage(bounds, WINDOWS_ON_SCREEN, 0, 0),
         overlay => CGWindowListCreateImage(bounds, WINDOWS_BELOW, overlay, 0),
     };
-    anyhow::ensure!(!image.is_null(), "không chụp được màn hình");
+    if image.is_null() {
+        return Err(super::CaptureUnavailable.into());
+    }
     Ok(image)
 }
 
