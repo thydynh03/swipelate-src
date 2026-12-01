@@ -216,43 +216,8 @@ function HtmlPreview({ html }: { html: string }) {
   );
 }
 
-function RichText({ text }: { text: string }) {
-  const parts: Array<{ type: "bold" | "italic" | "code" | "plain"; value: string }> = [];
-  const pattern = /\*\*(.+?)\*\*|__(.+?)__|_(.+?)_|\*(.+?)\*|`(.+?)`/g;
-  let last = 0;
-  let match;
-  while ((match = pattern.exec(text)) !== null) {
-    if (match.index > last) parts.push({ type: "plain", value: text.slice(last, match.index) });
-    if (match[1] || match[2]) parts.push({ type: "bold", value: match[1] ?? match[2] });
-    else if (match[3] || match[4]) parts.push({ type: "italic", value: match[3] ?? match[4] });
-    else if (match[5]) parts.push({ type: "code", value: match[5] });
-    last = match.index + match[0].length;
-  }
-  if (last < text.length) parts.push({ type: "plain", value: text.slice(last) });
-
-  return (
-    <>
-      {parts.map((p, i) => {
-        if (p.type === "bold") return <strong key={i}>{p.value}</strong>;
-        if (p.type === "italic") return <em key={i}>{p.value}</em>;
-        if (p.type === "code") return <code key={i} className="preview-inline-code">{p.value}</code>;
-        return <span key={i}>{p.value}</span>;
-      })}
-    </>
-  );
-}
-
 function TextPreview({ text }: { text: string }) {
-  const lines = text.split("\n");
-  return (
-    <div className="preview-text">
-      {lines.map((line, i) => (
-        <p key={i} className="preview-text-line">
-          {line ? <RichText text={line} /> : <br />}
-        </p>
-      ))}
-    </div>
-  );
+  return <div className="preview-text">{text}</div>;
 }
 
 /** The right-hand preview pane that adapts its look to the item's content. */
