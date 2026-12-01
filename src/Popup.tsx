@@ -263,25 +263,41 @@ export default function Popup() {
   const card = useRef<HTMLDivElement>(null);
   // The card the popup shows now; an older vocab_has answer must not change `saved`.
   const shownKey = useRef("");
+  const prevState = useRef<PopupState>({ mode: "hidden" });
 
   useEffect(() => {
-    invoke<PopupState>("popup_state").then(setState);
+    invoke<PopupState>("popup_state").then((initial) => {
+      prevState.current = initial;
+      setState(initial);
+    });
     const unlisten = listen<PopupState>("popup-state", (event) => {
-      setState(event.payload);
-      if (["hidden", "icon", "loading"].includes(event.payload.mode)) setSourceSession((n) => n + 1);
-      setCopied(false);
-      setSaved(false);
-      setSaveError("");
-      setPolishing(false);
+      const prev = prevState.current;
       const next = event.payload;
-      const key = next.mode === "result" ? `${next.result.to}|${next.source}` : "";
-      shownKey.current = key;
-      if (next.mode === "result") {
-        invoke<boolean>("vocab_has", { front: next.source, to: next.result.to }).then((has) => {
-          if (shownKey.current === key) setSaved(has);
-        }, (error) => setSaveError(String(error)));
+      prevState.current = next;
+      setState(next);
+      if (["hidden", "icon", "loading"].includes(next.mode)) setSourceSession((n) => n + 1);
+      // Partial-to-final updates for the same source/target keep user actions (copied, saved, polishing).
+      const sameResult =
+        prev.mode === "result" &&
+        next.mode === "result" &&
+        prev.source === next.source &&
+        prev.result.to === next.result.to;
+      if (!sameResult) {
+        setCopied(false);
+        setSaved(false);
+        setSaveError("");
+        setPolishing(false);
+        const key = next.mode === "result" ? `${next.result.to}|${next.source}` : "";
+        shownKey.current = key;
+        if (next.mode === "result") {
+          invoke<boolean>("vocab_has", { front: next.source, to: next.result.to }).then((has) => {
+            if (shownKey.current === key) setSaved(has);
+          }, (error) => setSaveError(String(error)));
+        }
+      } else if (prev.result.text !== next.result.text) {
+        setCopied(false);
       }
-      if (event.payload.mode === "hidden" || event.payload.mode === "icon") {
+      if (next.mode === "hidden" || next.mode === "icon") {
         setPinned(false);
         setTrail([]);
       }
