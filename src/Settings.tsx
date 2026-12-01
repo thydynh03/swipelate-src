@@ -1,8 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { DraftInput, DraftTextarea } from "./DraftField";
+import { createSettingsSync } from "./settingsSync";
 import { ENGINE_NAMES, HistoryEntry, UpdateInfo, LANGUAGES, POLISH_TONES, Profile, Settings as Config, Translation, WRITING_ENGINE_NAMES, langName } from "./types";
 import Writing from "./Writing";
 import Account from "./Account";
@@ -173,6 +175,70 @@ function getEngines(lang: AppLanguage = "vi"): { id: string; hint: string }[] {
 }
 
 
+function ProfileRow({
+  profile,
+  appLang,
+  t,
+  onChange,
+  onRemove,
+}: {
+  profile: Profile;
+  appLang: AppLanguage;
+  t: ReturnType<typeof useT>;
+  onChange: (patch: Partial<Profile>) => void;
+  onRemove: () => void;
+}) {
+  const [app, setApp] = useState(profile.app);
+  useEffect(() => {
+    setApp(profile.app);
+  }, [profile.app]);
+  const commitApp = () => {
+    const trimmed = app.trim().toLowerCase();
+    setApp(trimmed);
+    if (trimmed !== profile.app) onChange({ app: trimmed });
+  };
+  return (
+    <div className="profile" style={{ marginBottom: "8px" }}>
+      <input
+        aria-label="Tên file chạy"
+        placeholder="chrome.exe"
+        value={app}
+        onChange={(e) => setApp(e.target.value)}
+        onBlur={commitApp}
+      />
+      <select aria-label="Nguồn dịch" value={profile.engine} onChange={(e) => onChange({ engine: e.target.value })}>
+        <option value="">{t.default_engine}</option>
+        {Object.entries(ENGINE_NAMES).map(([id, name]) => (
+          <option key={id} value={id}>
+            {name}
+          </option>
+        ))}
+      </select>
+      <select
+        aria-label="Dịch sang"
+        value={profile.primary_lang}
+        onChange={(e) => onChange({ primary_lang: e.target.value })}
+      >
+        <option value="">{t.default_lang}</option>
+        {LANGUAGES.map(([code]) => (
+          <option key={code} value={code}>
+            {langName(code, appLang)}
+          </option>
+        ))}
+      </select>
+      <select aria-label={t.profile_tone} value={profile.tone ?? ""} onChange={(e) => onChange({ tone: e.target.value })}>
+        <option value="">{t.profile_default_tone}</option>
+        {POLISH_TONES.map((tone) => (
+          <option key={tone} value={tone}>
+            {t[`polish_tone_${tone}`]}
+          </option>
+        ))}
+      </select>
+      <button onClick={onRemove}>{t.remove_profile}</button>
+    </div>
+  );
+}
+
 export default function Settings() {
   const [tab, setTab] = useState<Tab>("general");
   // The version the app was updated from, until the notice about it is dismissed.
@@ -187,6 +253,14 @@ export default function Settings() {
     });
   }, []);
   const [config, setConfig] = useState<Config | null>(null);
+  const syncRef = useRef<ReturnType<typeof createSettingsSync<Config, string[]>> | null>(null);
+  if (!syncRef.current) {
+    syncRef.current = createSettingsSync(
+      () => invoke<Config>("get_settings"),
+      (settings) => invoke<string[]>("save_settings", { settings }),
+      setConfig,
+    );
+  }
   const [autostart, setAutostart] = useState(false);
   const [status, setStatus] = useState("");
   const [sample, setSample] = useState("The quick brown fox jumps over the lazy dog.");
@@ -208,7 +282,7 @@ export default function Settings() {
     });
   };
 
-  const load = () => invoke<Config>("get_settings").then(setConfig);
+  const load = () => syncRef.current!.refresh().catch(() => {});
 
   useEffect(() => {
     const opened = listen("show-update", () => setTab("about"));
@@ -247,13 +321,11 @@ export default function Settings() {
   const filteredHistory = history.filter((entry) => `${entry.source}\n${entry.text}`.toLowerCase().includes(historyNeedle));
 
   const update = async (patch: Partial<Config>) => {
-    const next = { ...config, ...patch };
-    setConfig(next);
     try {
-      const failed = await invoke<string[]>("save_settings", { settings: next });
+      const failed = await syncRef.current!.update(patch);
       setStatus(failed.length ? t.status_hotkey_conflict(failed.map((s) => formatHotkey(s)).join(", ")) : t.status_saved);
-    } catch (error) {
-      setStatus(String(error));
+    } catch {
+      setStatus(appLang === "en" ? "Could not save settings. Please try again." : "Không thể lưu cài đặt. Vui lòng thử lại.");
     }
   };
 
@@ -371,7 +443,13 @@ export default function Settings() {
               </h3>
               <label className="row">
                 <span>{t.translate_to}</span>
-                <select value={config.primary_lang} onChange={(e) => update({ primary_lang: e.target.value })}>
+                <select
+                  value={config.primary_lang}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    update(next === config.secondary_lang ? { primary_lang: next, secondary_lang: config.primary_lang } : { primary_lang: next });
+                  }}
+                >
                   {LANGUAGES.map(([code]) => (
                     <option key={code} value={code}>
                       {langName(code, appLang)}
@@ -489,6 +567,7 @@ export default function Settings() {
                       value={formatHotkey(config.window_hotkey)}
                       onKeyDown={(e) => {
                         e.preventDefault();
+                        if (e.key === "Backspace" || e.key === "Delete") return update({ window_hotkey: "" });
                         const shortcut = shortcutFrom(e);
                         if (shortcut) update({ window_hotkey: shortcut });
                       }}
@@ -503,6 +582,7 @@ export default function Settings() {
                       value={formatHotkey(config.live_hotkey)}
                       onKeyDown={(e) => {
                         e.preventDefault();
+                        if (e.key === "Backspace" || e.key === "Delete") return update({ live_hotkey: "" });
                         const shortcut = shortcutFrom(e);
                         if (shortcut) update({ live_hotkey: shortcut });
                       }}
@@ -619,15 +699,19 @@ export default function Settings() {
                     <span className="badge-tag accent">{t.enhanced_mode_badge}</span>
                   </h3>
                   <p className="help" style={{ margin: "0 0 8px", fontSize: "12px" }}>{t.excluded_help}</p>
-                  <textarea
+                  <DraftTextarea
                     rows={3}
-                    defaultValue={config.excluded_apps.join("\n")}
-                    onBlur={(e) =>
+                    value={config.excluded_apps.join("\n")}
+                    normalize={(raw) =>
+                      raw
+                        .split("\n")
+                        .map((line) => line.trim().toLowerCase())
+                        .filter(Boolean)
+                        .join("\n")
+                    }
+                    onCommit={(normalized) =>
                       update({
-                        excluded_apps: e.target.value
-                          .split("\n")
-                          .map((line) => line.trim().toLowerCase())
-                          .filter(Boolean),
+                        excluded_apps: normalized ? normalized.split("\n") : [],
                       })
                     }
                   />
@@ -639,49 +723,18 @@ export default function Settings() {
                     <span>{t.profiles_title}</span>
                     <span className="badge-tag accent">{t.enhanced_mode_badge}</span>
                   </h3>
-                  {config.profiles.map((profile, index) => {
-                    const change = (patch: Partial<Profile>) =>
-                      update({ profiles: config.profiles.map((item, at) => (at === index ? { ...item, ...patch } : item)) });
-                    return (
-                      <div className="profile" key={index} style={{ marginBottom: "8px" }}>
-                        <input
-                          aria-label="Tên file chạy"
-                          placeholder="chrome.exe"
-                          defaultValue={profile.app}
-                          onBlur={(e) => change({ app: e.target.value.trim().toLowerCase() })}
-                        />
-                        <select aria-label="Nguồn dịch" value={profile.engine} onChange={(e) => change({ engine: e.target.value })}>
-                          <option value="">{t.default_engine}</option>
-                          {Object.entries(ENGINE_NAMES).map(([id, name]) => (
-                            <option key={id} value={id}>
-                              {name}
-                            </option>
-                          ))}
-                        </select>
-                        <select
-                          aria-label="Dịch sang"
-                          value={profile.primary_lang}
-                          onChange={(e) => change({ primary_lang: e.target.value })}
-                        >
-                          <option value="">{t.default_lang}</option>
-                          {LANGUAGES.map(([code]) => (
-                            <option key={code} value={code}>
-                              {langName(code, appLang)}
-                            </option>
-                          ))}
-                        </select>
-                        <select aria-label={t.profile_tone} value={profile.tone ?? ""} onChange={(e) => change({ tone: e.target.value })}>
-                          <option value="">{t.profile_default_tone}</option>
-                          {POLISH_TONES.map((tone) => (
-                            <option key={tone} value={tone}>
-                              {t[`polish_tone_${tone}`]}
-                            </option>
-                          ))}
-                        </select>
-                        <button onClick={() => update({ profiles: config.profiles.filter((_, at) => at !== index) })}>{t.remove_profile}</button>
-                      </div>
-                    );
-                  })}
+                  {config.profiles.map((profile, index) => (
+                    <ProfileRow
+                      key={index}
+                      profile={profile}
+                      appLang={appLang}
+                      t={t}
+                      onChange={(patch) =>
+                        update({ profiles: config.profiles.map((item, at) => (at === index ? { ...item, ...patch } : item)) })
+                      }
+                      onRemove={() => update({ profiles: config.profiles.filter((_, at) => at !== index) })}
+                    />
+                  ))}
                   <button
                     onClick={async () => {
                       const app = (await invoke<string | null>("last_app")) ?? "";
@@ -760,11 +813,11 @@ export default function Settings() {
                   <h2>{t.api_keys_title}</h2>
                   <label className="row">
                     <span>DeepL API Key</span>
-                    <input type="password" defaultValue={config.deepl_key} onBlur={(e) => update({ deepl_key: e.target.value.trim() })} />
+                    <DraftInput type="password" value={config.deepl_key} onCommit={(deepl_key) => update({ deepl_key })} />
                   </label>
                   <label className="row">
                     <span>Anthropic (Claude) API Key</span>
-                    <input type="password" defaultValue={config.anthropic_key} onBlur={(e) => update({ anthropic_key: e.target.value.trim() })} />
+                    <DraftInput type="password" value={config.anthropic_key} onCommit={(anthropic_key) => update({ anthropic_key })} />
                   </label>
                 </section>
 
@@ -780,15 +833,15 @@ export default function Settings() {
                   <h2>{t.openai_title}</h2>
                   <label className="row">
                     <span>{t.api_url}</span>
-                    <input defaultValue={config.openai_base} onBlur={(e) => update({ openai_base: e.target.value.trim() })} />
+                    <DraftInput value={config.openai_base} onCommit={(openai_base) => update({ openai_base })} />
                   </label>
                   <label className="row">
                     <span>{t.model_name}</span>
-                    <input defaultValue={config.openai_model} onBlur={(e) => update({ openai_model: e.target.value.trim() })} />
+                    <DraftInput value={config.openai_model} onCommit={(openai_model) => update({ openai_model })} />
                   </label>
                   <label className="row">
                     <span>{t.api_key}</span>
-                    <input type="password" defaultValue={config.openai_key} onBlur={(e) => update({ openai_key: e.target.value.trim() })} />
+                    <DraftInput type="password" value={config.openai_key} onCommit={(openai_key) => update({ openai_key })} />
                   </label>
                 </section>
 
@@ -796,11 +849,11 @@ export default function Settings() {
                   <h2>{t.oxford_title}</h2>
                   <label className="row">
                     <span>App ID</span>
-                    <input type="password" defaultValue={config.oxford_app_id} onBlur={(e) => update({ oxford_app_id: e.target.value.trim() })} />
+                    <DraftInput type="password" value={config.oxford_app_id} onCommit={(oxford_app_id) => update({ oxford_app_id })} />
                   </label>
                   <label className="row">
                     <span>App Key</span>
-                    <input type="password" defaultValue={config.oxford_app_key} onBlur={(e) => update({ oxford_app_key: e.target.value.trim() })} />
+                    <DraftInput type="password" value={config.oxford_app_key} onCommit={(oxford_app_key) => update({ oxford_app_key })} />
                   </label>
                 </section>
 
@@ -884,20 +937,31 @@ export default function Settings() {
             ) : (
               <>
                 <div className="row-buttons">
-                  <button
-                    onClick={async () => {
-                      const count = await invoke<number>("history_clear_older_than", { days: 30 });
-                      setStatus(appLang === "en" ? `Cleaned ${count} entries older than 30 days.` : `Đã dọn dẹp ${count} mục cũ hơn 30 ngày.`);
-                      setHistory(await invoke<HistoryEntry[]>("history_list"));
-                    }}
-                  >
-                    {t.clear_older_30}
-                  </button>
+                  {(() => {
+                    const retentionDays = config.history_retention_days > 0 ? config.history_retention_days : 30;
+                    return (
+                      <button
+                        onClick={async () => {
+                          const count = await invoke<number>("history_clear_older_than", { days: retentionDays });
+                          setStatus(
+                            appLang === "en"
+                              ? `Cleaned ${count} entries older than ${retentionDays} days.`
+                              : `Đã dọn dẹp ${count} mục cũ hơn ${retentionDays} ngày.`,
+                          );
+                          setHistory(await invoke<HistoryEntry[]>("history_list"));
+                        }}
+                      >
+                        {t.clear_older_days(retentionDays)}
+                      </button>
+                    );
+                  })()}
                   {historyNeedle && (
                     <button
                       className="danger"
                       onClick={async () => {
                         const count = await invoke<number>("history_clear_matches", { query: historyQuery.trim() });
+                        setHistoryQuery("");
+                        setHistoryVisibleCount(40);
                         setStatus(appLang === "en" ? `Deleted ${count} search matches.` : `Đã xoá ${count} mục tìm kiếm.`);
                         setHistory(await invoke<HistoryEntry[]>("history_list"));
                       }}

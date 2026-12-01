@@ -52,7 +52,8 @@ export default function Vocab({ lang = "vi" }: { lang?: AppLanguage }) {
 
   const exportCsv = attempt(async () => {
     const csv = await invoke<string>("vocab_export_csv");
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const content = csv.startsWith("\uFEFF") ? csv : `\uFEFF${csv}`;
+    const blob = new Blob([content], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -86,7 +87,7 @@ export default function Vocab({ lang = "vi" }: { lang?: AppLanguage }) {
           setNote(isEn ? "Invalid file format: JSON array expected." : "Tệp không đúng định dạng: cần mảng JSON các thẻ.");
           return;
         }
-        const added = await invoke<number>("vocab_import_cards", { cards: importedCards });
+        const added = await invoke<number>("vocab_import_cards", { newCards: importedCards });
         await load();
         setNote(isEn ? `Imported ${added} new cards (${importedCards.length - added} duplicates skipped).` : `Đã nhập thành công ${added} thẻ mới (bỏ qua ${importedCards.length - added} thẻ trùng lặp).`);
       } catch (err) {

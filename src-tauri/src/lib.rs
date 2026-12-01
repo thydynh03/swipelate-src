@@ -531,6 +531,7 @@ pub fn run() {
             vocab::vocab_export_csv,
             vocab::vocab_import_cards,
             engine::offline::offline_models,
+            engine::offline::offline_downloads,
             engine::offline::offline_download,
             engine::offline::offline_remove,
         ])

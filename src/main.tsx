@@ -22,8 +22,8 @@ const applyTheme = () =>
     const chosen = theme === "light" || theme === "dark" ? theme : null;
     if (chosen) document.documentElement.dataset.theme = chosen;
     else delete document.documentElement.dataset.theme;
-    // The title bar of the settings and update windows as well.
-    if (label === "main" || label === "update") getCurrentWebviewWindow().setTheme(chosen).catch(() => {});
+    // The title bar of the settings, update, and clipboard windows as well.
+    if (label === "main" || label === "update" || label === "clipboard") getCurrentWebviewWindow().setTheme(chosen).catch(() => {});
   });
 applyTheme();
 listen("settings-changed", applyTheme);

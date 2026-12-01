@@ -2,22 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { AppLanguage, useT } from "./i18n";
-import { formatHotkey } from "./hotkey";
-
-const SPEAKER_LANGUAGES: [string, string][] = [
-  ["en-US", "English (US)"],
-  ["en-GB", "English (UK)"],
-  ["en-IN", "English (India)"],
-  ["ja-JP", "日本語"],
-  ["zh-CN", "中文 (简体)"],
-  ["zh-TW", "中文 (繁體)"],
-  ["ko-KR", "한국어"],
-  ["fr-FR", "Français"],
-  ["de-DE", "Deutsch"],
-  ["es-ES", "Español"],
-  ["it-IT", "Italiano"],
-  ["pt-BR", "Português (Brasil)"],
-];
+import { formatHotkey, IS_MAC } from "./hotkey";
+import { buildSpeakerOptions } from "./speakerLanguages";
 
 type Box = { x0: number; y0: number; x1: number; y1: number };
 
@@ -46,6 +32,7 @@ export default function Capture() {
   const [appLang, setAppLang] = useState<AppLanguage>("vi");
   // Live Captions: the language the speaker uses, and which speech packs are already here.
   const [speaker, setSpeaker] = useState("");
+  const [currentSpeechLang, setCurrentSpeechLang] = useState("");
   const [speechPacks, setSpeechPacks] = useState<string[]>([]);
   const speakerNow = useRef("");
   speakerNow.current = speaker;
@@ -108,6 +95,7 @@ export default function Capture() {
         invoke<[string, string[]]>("caption_languages")
           .then(([current, installed]) => {
             setSpeechPacks(installed);
+            setCurrentSpeechLang(current);
             setSpeaker((chosen) => chosen || current || "en-US");
           })
           .catch(() => {});
@@ -227,10 +215,15 @@ export default function Capture() {
           <label className="capture-speaker">
             {t.capture_speaker}
             <select value={speaker} onChange={(e) => setSpeaker(e.target.value)}>
-              {SPEAKER_LANGUAGES.map(([code, name]) => (
-                <option key={code} value={code}>
-                  {name}
-                  {speechPacks.some((p) => p.toLowerCase() === code.toLowerCase()) ? "" : ` (${t.capture_speaker_download})`}
+              {buildSpeakerOptions({
+                available: speechPacks,
+                current: currentSpeechLang || speaker,
+                isMac: IS_MAC,
+                appLang,
+                downloadLabel: t.capture_speaker_download,
+              }).map((opt) => (
+                <option key={opt.code} value={opt.code}>
+                  {opt.label}
                 </option>
               ))}
             </select>

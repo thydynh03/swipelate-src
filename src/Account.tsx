@@ -1,6 +1,6 @@
 // Settings → Account: sign in to Swipelate with an emailed code, see the plan,
 // upgrade to Pro. Translation stays free; Pro is only for AI rewriting.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Account as AccountInfo, Settings as Config } from "./types";
 import { useT } from "./i18n";
@@ -15,6 +15,7 @@ export default function Account({ config, t }: Props) {
   const [code, setCode] = useState("");
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const [account, setAccount] = useState<AccountInfo | null>(null);
@@ -36,6 +37,8 @@ export default function Account({ config, t }: Props) {
   }, [config.account_email]);
 
   const run = async (work: () => Promise<void>) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     setError("");
     try {
@@ -43,6 +46,7 @@ export default function Account({ config, t }: Props) {
     } catch (e) {
       setError(String(e));
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };
@@ -93,7 +97,12 @@ export default function Account({ config, t }: Props) {
         </ul>
         <label className="row">
           <span>Email</span>
-          <input type="email" value={email} disabled={sent} onChange={(e) => setEmail(e.target.value)} placeholder="ban@congty.com" />
+          <input type="email" value={email} disabled={sent || busy} onChange={(e) => { setEmail(e.target.value); setError(""); }} onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              if (!busy && !sent && email.includes("@")) void sendCode();
+            }
+          }} placeholder="ban@congty.com" />
         </label>
         {!sent ? (
           <button className="primary" disabled={busy || !email.includes("@")} onClick={sendCode}>
@@ -108,6 +117,13 @@ export default function Account({ config, t }: Props) {
                 inputMode="numeric"
                 autoComplete="one-time-code"
                 maxLength={6}
+                disabled={busy}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    if (!busy && code.length === 6) void verify();
+                  }
+                }}
                 value={code}
                 onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
               />
@@ -115,7 +131,11 @@ export default function Account({ config, t }: Props) {
             <button className="primary" disabled={busy || code.length !== 6} onClick={verify}>
               {t.account_sign_in}
             </button>
-            <button className="link" onClick={() => setSent(false)}>
+            <button className="link" disabled={busy} onClick={() => {
+              setSent(false);
+              setCode("");
+              setError("");
+            }}>
               {t.account_change_email}
             </button>
           </>
@@ -128,7 +148,11 @@ export default function Account({ config, t }: Props) {
   const pro = account?.plan === "pro";
   const grace = !pro && !!account?.grace_until;
   const locale = config.app_language === "en" ? "en-GB" : "vi-VN";
-  const day = (iso: string) => new Date(iso).toLocaleDateString(locale);
+  const day = (iso?: string | null) => {
+    if (!iso?.trim()) return "";
+    const date = new Date(iso);
+    return Number.isNaN(date.getTime()) ? "" : date.toLocaleDateString(locale);
+  };
   const count = (n: number) => n.toLocaleString(config.app_language === "en" ? "en-US" : "vi-VN");
   return (
     <div className="card-box">
@@ -138,13 +162,13 @@ export default function Account({ config, t }: Props) {
       </h3>
       {account && (
         <dl className="account-facts">
-          {pro && (
+          {pro && day(account.pro_until) && (
             <div>
               <dt>{t.account_until}</dt>
               <dd>{day(account.pro_until)}</dd>
             </div>
           )}
-          {grace && (
+          {grace && day(account.grace_until) && (
             <div>
               <dt>{t.account_grace_until}</dt>
               <dd>{day(account.grace_until!)}</dd>
@@ -160,7 +184,7 @@ export default function Account({ config, t }: Props) {
               <dd>{`${count(account.daily_left)} / ${count(account.daily_limit)}`}</dd>
             </div>
           )}
-          {pro && account.resets_at && (
+          {pro && day(account.resets_at) && (
             <div>
               <dt>{t.account_resets}</dt>
               <dd>{day(account.resets_at)}</dd>
