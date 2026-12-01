@@ -87,26 +87,46 @@ html[data-window="popup"] body {
   height: 100%;
   display: grid;
   place-items: center;
-  border: 1px solid rgba(0, 0, 0, 0.15);
+  border: 0;
   border-radius: 50%;
-  background: var(--accent);
-  color: var(--accent-text);
+  background: transparent;
+  appearance: none;
   cursor: pointer;
   padding: 0;
-  animation: subtle-bounce 2s ease-in-out infinite;
 }
 
-@keyframes subtle-bounce {
-  0%, 100% {
-    transform: translateY(0);
-  }
-  50% {
-    transform: translateY(-2.5px);
-  }
+/* Animate only the artwork; the native window and button keep their hit area. */
+.trigger-art {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  transition: filter 120ms ease, transform 120ms ease;
 }
 
-.trigger:hover {
-  filter: brightness(1.1);
+.trigger:hover .trigger-art {
+  filter: brightness(1.06) saturate(1.06);
+  transform: scale(1.025);
+}
+
+.trigger:active .trigger-art {
+  filter: brightness(.94);
+  transform: scale(.94);
+}
+
+.trigger:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: -3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .trigger-art {
+    transition: none;
+  }
+  .trigger:hover .trigger-art,
+  .trigger:active .trigger-art {
+    transform: none;
+  }
 }
 
 .card {
