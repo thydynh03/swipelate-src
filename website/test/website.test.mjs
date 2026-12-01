@@ -45,3 +45,17 @@ test("index.html download buttons keep data-i18n on inner spans separate from .s
   }
   assert.equal(assetLinks.filter((l) => l.includes('class="size"')).length, 2);
 });
+
+test("website copy matches server behavior on polish retention, /ping IP retention, and /contact hashing", () => {
+  for (const rel of ["index.html", "docs.html", "stats.html", "privacy.html", "assets/theme-i18n.js"]) {
+    const content = read(rel);
+    assert.doesNotMatch(content, /được lưu 7 ngày để chống lạm dụng|is kept for 7 days to prevent abuse/);
+    assert.doesNotMatch(content, /Ứng dụng không có máy chủ riêng|has no proprietary servers/);
+    assert.doesNotMatch(content, /máy chủ không lưu IP|Máy chủ không lưu IP|server stores no IP addresses|The server stores no IP addresses/);
+  }
+  const i18n = read("assets/theme-i18n.js");
+  const enFormMatch = i18n.match(/"privp-form-p":\s*"((?:[^"\\]|\\.)+)"/);
+  assert.ok(enFormMatch);
+  assert.match(enFormMatch[1], /without storing your IP address/);
+  assert.doesNotMatch(enFormMatch[1], /plus the IP address/);
+});

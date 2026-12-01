@@ -114,7 +114,7 @@
       { "@type": "Question", "name": "Swipelate dùng được trong những ứng dụng nào?",
         "acceptedAnswer": { "@type": "Answer", "text": "Mọi ứng dụng cho phép bôi đen và sao chép văn bản: trình duyệt, Word, PDF, Claude, Slack, Zalo, VS Code. Với ảnh hoặc PDF scan, dùng chế độ quét vùng màn hình." } },
       { "@type": "Question", "name": "Văn bản tôi bôi đen được gửi đi đâu?",
-        "acceptedAnswer": { "@type": "Answer", "text": "Khi dịch online, đoạn văn bản được gửi tới dịch vụ dịch bạn chọn (mặc định là Google Translate). Khi dịch offline, văn bản không rời khỏi máy. Ứng dụng không có máy chủ riêng và không thu thập dữ liệu." } },
+        "acceptedAnswer": { "@type": "Answer", "text": "Khi dịch online, đoạn văn bản được gửi tới dịch vụ dịch bạn chọn (mặc định là Google Translate). Khi dịch offline, văn bản không rời khỏi máy. Văn bản bạn dịch không đi qua máy chủ Swipelate và không được thu thập hay lưu lại." } },
       { "@type": "Question", "name": "Vì sao Windows hoặc macOS cảnh báo khi cài?",
         "acceptedAnswer": { "@type": "Answer", "text": "Bộ cài chưa được ký bằng chứng chỉ trả phí nên hệ điều hành hiện cảnh báo với nhà phát hành chưa xác định. Trang tài liệu có hướng dẫn từng bước và mã SHA-256 để bạn kiểm tra tệp tải về." } }
     ]
@@ -345,7 +345,7 @@
       <div class="wrap two">
         <div>
           <h2 data-i18n="priv-title">Biết rõ văn bản của mình đi đâu</h2>
-          <p data-i18n="priv-lead">Dịch không cần đăng nhập và không đi qua máy chủ riêng nào. Chỉ khi bạn tự chọn gói Pro, câu cần viết lại mới đi qua máy chủ Swipelate tới Anthropic, và được lưu 7 ngày để chống lạm dụng và sửa lỗi, rồi tự xoá.</p>
+          <p data-i18n="priv-lead">Dịch không cần đăng nhập và không đi qua máy chủ Swipelate. Chỉ khi bạn tự chọn gói Pro, câu cần viết lại mới đi qua máy chủ Swipelate tới Anthropic; máy chủ không lưu nội dung hay kết quả, chỉ giữ lượt dùng và số token trong 7 ngày để tính hạn mức rồi tự xoá.</p>
         </div>
         <ul class="facts">
           <li data-i18n="priv-f1"><strong>Dịch online:</strong> đoạn bạn bôi đen được gửi tới dịch vụ dịch đang chọn, mặc định là Google.</li>
@@ -398,7 +398,7 @@
         </details>
         <details>
           <summary data-i18n="faq-q5">Văn bản tôi bôi đen được gửi đi đâu?</summary>
-          <p data-i18n="faq-a5">Khi dịch online, đoạn văn bản được gửi tới dịch vụ dịch bạn chọn. Khi dịch offline, nó không rời khỏi máy. Ứng dụng không có máy chủ riêng và không thu thập dữ liệu.</p>
+          <p data-i18n="faq-a5">Khi dịch online, đoạn văn bản được gửi tới dịch vụ dịch bạn chọn. Khi dịch offline, nó không rời khỏi máy. Văn bản bạn dịch không đi qua máy chủ Swipelate; thống kê ẩn danh (tắt được) và gói Pro dùng máy chủ riêng nhưng không lưu nội dung dịch.</p>
         </details>
         <details>
           <summary data-i18n="faq-q6">Vì sao Windows hoặc macOS cảnh báo khi cài?</summary>
