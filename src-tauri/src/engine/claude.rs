@@ -120,9 +120,10 @@ pub async fn explain(key: &str, word: &str, sentence: &str, to: &str) -> anyhow:
                     "type": "object",
                     "properties": {
                         "meaning": { "type": "string" },
-                        "sentence": { "type": "string" }
+                        "sentence": { "type": "string" },
+                        "highlight": { "type": "string" }
                     },
-                    "required": ["meaning", "sentence"],
+                    "required": ["meaning", "sentence", "highlight"],
                     "additionalProperties": false
                 }
             }

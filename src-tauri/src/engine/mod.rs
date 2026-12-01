@@ -117,7 +117,7 @@ pub fn direction(settings: &Settings, text: &str) -> (String, String) {
     }
 }
 
-async fn run_offline(models: &Path, text: &str, from: &str, to: &str) -> anyhow::Result<Translation> {
+pub(crate) async fn run_offline(models: &Path, text: &str, from: &str, to: &str) -> anyhow::Result<Translation> {
     let (models, text, from, to) = (models.to_path_buf(), text.to_string(), from.to_string(), to.to_string());
     tauri::async_runtime::spawn_blocking(move || offline::translate(&models, &text, &from, &to))
         .await

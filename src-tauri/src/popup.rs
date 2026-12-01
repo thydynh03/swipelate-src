@@ -298,7 +298,7 @@ pub fn translate_in_context(app: &AppHandle, text: String, context: Option<Strin
                     }
                     engine::define(&settings, &text, &mut translation).await;
                     if let Some(sentence) = &context {
-                        match engine::context::explain(&settings, &models, &text, sentence, &translation.to).await {
+                        match engine::context::explain(&settings, &models, &text, sentence, &translation.to, Some(&translation.text)).await {
                             Ok(found) => translation.context = Some(found),
                             Err(error) => log(format!("context failed: {error:#}")),
                         }
