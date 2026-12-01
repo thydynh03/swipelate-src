@@ -254,6 +254,9 @@ export default function Popup() {
   const [state, setState] = useState<PopupState>({ mode: "hidden" });
   const [sourceSession, setSourceSession] = useState(0);
   const [pinned, setPinned] = useState(false);
+  const [imageCopied, setImageCopied] = useState(false);
+  const imageCopyRequest = useRef(0);
+  const imageCopyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [copied, setCopied] = useState(false);
   const [saved, setSaved] = useState(false);
   const [saveError, setSaveError] = useState("");
@@ -275,6 +278,9 @@ export default function Popup() {
       const next = event.payload;
       prevState.current = next;
       setState(next);
+      imageCopyRequest.current++;
+      setImageCopied(false);
+      clearTimeout(imageCopyTimer.current);
       if (["hidden", "icon", "loading"].includes(next.mode)) setSourceSession((n) => n + 1);
       // Partial-to-final updates for the same source/target keep user actions (copied, saved, polishing).
       const sameResult =
@@ -303,6 +309,8 @@ export default function Popup() {
       }
     });
     return () => {
+      clearTimeout(imageCopyTimer.current);
+      imageCopyRequest.current++;
       unlisten.then((off) => off());
     };
   }, []);
@@ -328,6 +336,8 @@ export default function Popup() {
     apply();
     const unlisten = listen("settings-changed", apply);
     return () => {
+      clearTimeout(imageCopyTimer.current);
+      imageCopyRequest.current++;
       unlisten.then((off) => off());
     };
   }, []);
@@ -489,10 +499,21 @@ export default function Popup() {
         <span className="tools">
           {state.mode === "result" && state.imageGeneration != null && (
             <button className="tool" title={t.popup_copy_image} aria-label={t.popup_copy_image}
-              onClick={() => invoke("popup_copy_image", { generation: state.imageGeneration }).catch((error) => setSaveError(String(error)))}>
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+              onClick={async () => {
+                const request = ++imageCopyRequest.current;
+                try {
+                  await invoke("popup_copy_image", { generation: state.imageGeneration });
+                  if (request !== imageCopyRequest.current) return;
+                  setImageCopied(true);
+                  clearTimeout(imageCopyTimer.current);
+                  imageCopyTimer.current = setTimeout(() => setImageCopied(false), 1500);
+                } catch (error) {
+                  if (request === imageCopyRequest.current) setSaveError(String(error));
+                }
+              }}>
+              {imageCopied ? <IconCheck size={16} /> : <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
                 <rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8" cy="8" r="1.5" /><path d="m3 17 5-5 4 4 4-6 5 7" />
-              </svg>
+              </svg>}
             </button>
           )}
           {result && (
