@@ -71,7 +71,12 @@
     showGate();
   }
 
-  window.SwipelateAdmin = { headers: () => (token ? { authorization: `Bearer ${token}` } : {}), signOut };
+  window.SwipelateAdmin = {
+    headers: () => (token ? { authorization: `Bearer ${token}` } : {}),
+    signOut,
+    refreshOverview: () => (token ? loadOverview() : Promise.resolve()),
+    refreshUsers: () => (token ? loadUsers() : Promise.resolve()),
+  };
 
   $("gate-form").addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -363,7 +368,7 @@
         el("td", { class: "num" }, fmt(u.trial_left)),
       ),
     );
-    $("users-table").replaceChildren(
+    $("accounts-table").replaceChildren(
       rows.length
         ? tableOf([["Email"], ["Đăng ký lúc"], ["Gói"], ["Lượt dùng thử còn", true]], rows)
         : el("p", { class: "state" }, "Chưa có tài khoản nào."),
@@ -418,7 +423,7 @@
     if (failed && token) $("promo-state").textContent = failed.reason.message;
   }
 
-  $("refresh")?.addEventListener("click", () => token && Promise.allSettled([loadOverview(), loadFeatures(), loadPromos(), loadInbox(), loadLogs(), loadVisitors()]));
+  $("refresh")?.addEventListener("click", () => token && Promise.allSettled([loadOverview(), loadFeatures(), loadPromos(), loadInbox(), loadLogs(), loadVisitors(), loadUsers()]));
 
   if (!API) {
     $("gate").hidden = false;

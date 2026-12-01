@@ -33,7 +33,7 @@
   <noscript>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap">
   </noscript>
-  <link rel="stylesheet" href="assets/site.css?v=0.1.27">
+  <link rel="stylesheet" href="assets/site.css?v=0.1.43">
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -64,7 +64,7 @@
       }
     })();
   </script>
-  <script src="assets/theme-i18n.js?v=0.1.39" defer></script>
+  <script src="assets/theme-i18n.js?v=0.1.43" defer></script>
 </head>
 <body data-page="privacy">
   <a class="skip" href="#main" data-i18n="nav-skip">Bỏ qua điều hướng</a>
@@ -111,7 +111,7 @@
       <ul>
         <li data-i18n="privp-polish-1">Khi bạn bấm Trau chuốt, câu cần sửa (và câu tiếng Việt gốc nếu đó là bản dịch) được gửi tới nguồn AI đang dùng: Anthropic Claude hoặc API tương thích OpenAI bằng key của bạn, hoặc máy chủ Swipelate nếu bạn dùng gói Pro. Giọng Sửa lỗi khi không có AI dùng LanguageTool (languagetool.org).</li>
         <li data-i18n="privp-polish-2">Bản đã sửa được gửi tới Google Translate để hiện nghĩa tiếng Việt.</li>
-        <li data-i18n="privp-polish-3">Với gói Pro, máy chủ Swipelate (Cloudflare Workers) chuyển câu tới Anthropic rồi trả kết quả về; máy chủ không ghi câu gửi lên, ngữ cảnh hay kết quả vào nhật ký hoặc cơ sở dữ liệu. Chỉ giữ tài khoản, thời gian, lượt dùng và số token để tính hạn mức. Chi tiết từng lượt giữ 7 ngày; các bản ghi cũ có nội dung được dọn theo lô khi quá hạn này, trên mỗi yêu cầu tới máy chủ. Anthropic xử lý dữ liệu qua API theo chính sách của họ.</li>
+        <li data-i18n="privp-polish-3">Với gói Pro, máy chủ Swipelate (Cloudflare Workers) chuyển câu tới Anthropic rồi trả kết quả về; máy chủ không ghi câu gửi lên, ngữ cảnh hay kết quả vào nhật ký hoặc cơ sở dữ liệu. Chỉ giữ tài khoản, thời gian, lượt dùng và số token để tính hạn mức. Chi tiết từng lượt giữ 7 ngày; các bản ghi cũ có nội dung được dọn theo lô khi quá hạn này, bằng tác vụ dọn dẹp theo lịch hằng ngày. Anthropic xử lý dữ liệu qua API theo chính sách của họ.</li>
         <li data-i18n="privp-polish-4">Nút Thay thế dán bản mới bằng clipboard rồi trả lại nội dung clipboard cũ; lần dán này không được ghi vào lịch sử clipboard.</li>
       </ul>
 
@@ -120,7 +120,7 @@
         <li data-i18n="privp-account-1">Tài khoản đăng nhập bằng mã gửi qua email, không có mật khẩu. Máy chủ lưu email, gói, ngày hết hạn, số lượt dùng theo tháng và số token, và bản băm của phiên đăng nhập. Mã đăng nhập chỉ lưu dạng băm và hết hạn sau 10 phút.</li>
         <li data-i18n="privp-account-2">Email đăng nhập được gửi qua dịch vụ gửi thư Resend.</li>
         <li data-i18n="privp-account-3">Thanh toán qua PayOS (chuyển khoản VietQR). Swipelate chỉ nhận mã đơn, số tiền và trạng thái; thông tin tài khoản ngân hàng của bạn do ngân hàng và PayOS xử lý.</li>
-        <li data-i18n="privp-account-4">Muốn xoá tài khoản và dữ liệu liên quan, mở issue hoặc gửi yêu cầu theo mục Liên hệ bên dưới; dữ liệu thanh toán được giữ theo thời hạn kế toán bắt buộc.</li>
+        <li data-i18n="privp-account-4">Muốn xoá tài khoản và dữ liệu liên quan, gửi yêu cầu qua <a href="contact.html">trang Liên hệ</a>; dữ liệu thanh toán được giữ theo thời hạn kế toán bắt buộc.</li>
       </ul>
 
       <h2 id="tren-may" data-i18n="privp-local-title">Dữ liệu lưu trên máy</h2>

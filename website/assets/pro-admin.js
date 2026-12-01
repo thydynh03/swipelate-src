@@ -12,9 +12,9 @@
       headers: {'content-type':'application/json', ...window.SwipelateAdmin.headers()},
       body: body ? JSON.stringify(body) : undefined,
     });
-    const data = await response.json();
+    const data = await response.json().catch(() => ({}));
     if (response.status === 401) window.SwipelateAdmin.signOut();
-    if (!response.ok) throw new Error(data.error || 'Không tải được dữ liệu');
+    if (!response.ok) throw new Error(data.error || `Lỗi ${response.status}`);
     return data;
   }
   const report = task => Promise.resolve().then(task).catch(error => { $('pro-admin-state').textContent = error.message; });
@@ -31,10 +31,18 @@
     t.append(body); $(id).replaceChildren(rows.length ? t : node('p','Chưa có dữ liệu'));
   }
   function button(label, handler) { const b = node('button',label); b.type='button'; b.className='link-btn'; b.addEventListener('click',handler); return b; }
+  function syncDaysField() {
+    const f = $('pro-change').elements;
+    const needsDays = f.action.value === 'grant' || f.action.value === 'extend';
+    f.days.required = needsDays;
+    f.days.min = needsDays ? '1' : '0';
+    f.days.disabled = !needsDays;
+  }
   function select(user, payment) {
     const f = $('pro-change').elements;
     f.user_id.value = user; f.payment_id.value = payment || '';
     f.action.value = payment ? 'refund_note' : 'grant';
+    syncDaysField();
     f.reason.focus(); $('pro-change').scrollIntoView({block:'center',behavior:'smooth'});
   }
   function pager(prefix, data) {
@@ -69,6 +77,8 @@
   for (const [id,delta,kind] of [['pro-prev',-1,'user'],['pro-next',1,'user'],['pay-prev',-1,'payment'],['pay-next',1,'payment']])
     $(id).addEventListener('click',() => { if(kind==='user'){userPage+=delta;report(users);}else{paymentPage+=delta;report(payments);} });
   $('pro-health-refresh').addEventListener('click',() => report(health));
+  $('pro-change').elements.action.addEventListener('change', syncDaysField);
+  syncDaysField();
   $('pro-change').addEventListener('submit',async e => {
     e.preventDefault();
     const body = Object.fromEntries(new FormData(e.target));
@@ -84,7 +94,16 @@
     try {
       await api(body.action === 'sign_out' ? 'sign-out-devices' : 'change',body); pending = null;
       $('pro-admin-state').textContent = body.action === 'refund_note' ? 'Đã lưu ghi chú. Không chuyển tiền.' : 'Đã cập nhật Pro.';
-      await Promise.all([users(),audit(),plans()]);
+      const refreshed = await Promise.allSettled([
+        users(),
+        audit(),
+        plans(),
+        window.SwipelateAdmin.refreshOverview?.(),
+        window.SwipelateAdmin.refreshUsers?.(),
+      ]);
+      if (refreshed.some(result => result.status === 'rejected')) {
+        $('pro-admin-state').textContent += ' Chưa tải lại được một số dữ liệu. Bấm Làm mới để tải lại.';
+      }
     } catch(error) { $('pro-admin-state').textContent = error.message + ' Có thể thử lại cùng thao tác an toàn.'; }
     finally { submit.disabled = false; }
   });

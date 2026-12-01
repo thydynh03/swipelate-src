@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import vm from 'node:vm';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { database } from './database.mjs';
@@ -100,10 +101,25 @@ test('fresh schema includes admin tables and immutable audit triggers; migration
   const migration = readFileSync(new URL('../pro-admin.sql',import.meta.url),'utf8');
   sqlite.exec(migration); sqlite.exec(migration);
 });
-test('admin bridge exists and ordered deferred scripts load it before Pro admin', () => {
+test('admin bridge exists and ordered deferred scripts load it before Pro admin', async () => {
   const admin = readFileSync(new URL('../../website/assets/admin.js',import.meta.url),'utf8');
   const html = readFileSync(new URL('../../website/stats.html',import.meta.url),'utf8');
-  assert.match(admin,/window\.SwipelateAdmin\s*=\s*\{\s*headers:[^\n]+signOut\s*\}/);
+  const declaration = admin.match(/window\.SwipelateAdmin\s*=\s*\{[\s\S]*?\n  \};/);
+  assert.ok(declaration, 'admin bridge declaration exists');
+  const calls = [];
+  const signOut = () => calls.push('signOut');
+  const context = {window:{}, token:'test-token', signOut,
+    loadOverview:async()=>calls.push('overview'), loadUsers:async()=>calls.push('users')};
+  vm.runInNewContext(declaration[0], context);
+  const bridge = context.window.SwipelateAdmin;
+  assert.equal(bridge.headers().authorization, 'Bearer test-token');
+  assert.equal(bridge.signOut, signOut);
+  await bridge.refreshOverview(); await bridge.refreshUsers();
+  assert.deepEqual(calls, ['overview','users']);
+  context.token = '';
+  assert.equal(Object.keys(bridge.headers()).length, 0);
+  await bridge.refreshOverview(); await bridge.refreshUsers();
+  assert.deepEqual(calls, ['overview','users'], 'signed-out refresh must not fetch');
   const scripts = [...html.matchAll(/<script src="([^"]+)" defer><\/script>/g)].map(m=>m[1]);
   const first = scripts.findIndex(s=>s.startsWith('assets/admin.js'));
   assert.ok(first >= 0 && first < scripts.findIndex(s=>s.startsWith('assets/pro-admin.js')));
