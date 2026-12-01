@@ -8,6 +8,7 @@
   --accent-text: #ffffff;
   --danger: #c0392b;
   --warn: #9a5b00;
+  --success: #047857;
   --added: #d6f5dd;
   font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
   font-size: 14px;
@@ -32,6 +33,7 @@
   --accent-text: #0e1116;
   --danger: #ff8a7a;
   --warn: #f2b45a;
+  --success: #34d399;
   --added: #1f4a2b;
 }
 
@@ -46,6 +48,7 @@
     --accent-text: #0e1116;
     --danger: #ff8a7a;
     --warn: #f2b45a;
+    --success: #34d399;
     --added: #1f4a2b;
   }
 }
@@ -619,8 +622,8 @@ html[data-window="popup"] body {
 }
 
 .badge-tag.success {
-  background: rgba(16, 185, 129, 0.15);
-  color: #10b981;
+  background: color-mix(in srgb, var(--success) 15%, transparent);
+  color: var(--success);
 }
 
 .card-banner {
@@ -1485,6 +1488,7 @@ html[data-window="clipboard"] body {
   --ink-2: rgba(60, 60, 67, 0.72);
   --ink-3: rgba(60, 60, 67, 0.5);
   --select: #0a6cff;
+  --url: #15803d;
   display: flex;
   flex-direction: column;
   height: 100vh;
@@ -1508,6 +1512,7 @@ html[data-window="clipboard"] body {
   --ink-2: rgba(235, 235, 245, 0.66);
   --ink-3: rgba(235, 235, 245, 0.42);
   --select: #0a84ff;
+  --url: #4ade80;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -1520,6 +1525,7 @@ html[data-window="clipboard"] body {
     --ink-2: rgba(235, 235, 245, 0.66);
     --ink-3: rgba(235, 235, 245, 0.42);
     --select: #0a84ff;
+    --url: #4ade80;
   }
 }
 
@@ -1803,8 +1809,8 @@ html[data-window="clipboard"] body {
   color: #fff;
 }
 .board-kind.kind-url {
-  background: color-mix(in srgb, #34c759 22%, var(--fill));
-  color: #34c759;
+  background: color-mix(in srgb, var(--url) 18%, var(--fill));
+  color: var(--url);
   font-size: 13px;
 }
 .board-item.active .board-kind.kind-url {
@@ -1836,7 +1842,7 @@ html[data-window="clipboard"] body {
   flex: none;
   width: 22px;
   height: 22px;
-  color: #34c759;
+  color: var(--url);
   margin-top: 1px;
 }
 .preview-url-text {
@@ -1844,7 +1850,7 @@ html[data-window="clipboard"] body {
   min-width: 0;
   overflow-wrap: anywhere;
   line-height: 1.55;
-  color: #34c759;
+  color: var(--url);
   font-size: 13px;
 }
 
@@ -2121,6 +2127,9 @@ html[data-window="clipboard"] body {
   font: inherit;
   padding: 4px 6px;
   border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
 }
 
 /* Source expansion uses real line measurements, with an inline native button. */
