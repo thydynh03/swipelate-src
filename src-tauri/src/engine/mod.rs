@@ -251,12 +251,23 @@ pub async fn define(settings: &Settings, text: &str, translation: &mut Translati
     }
 }
 
-async fn run_primary(settings: &Settings, models: &Path, text: &str, from: &str, to: &str) -> anyhow::Result<Translation> {
-    let mut result = run_engine(&settings.engine, settings, models, text, from, to).await?;
+async fn run_primary_with<F, Fut>(
+    secondary_lang: &str,
+    from: &mut String,
+    to: &mut String,
+    mut call: F,
+) -> anyhow::Result<Translation>
+where
+    F: FnMut(String, String) -> Fut,
+    Fut: std::future::Future<Output = anyhow::Result<Translation>>,
+{
+    let mut result = call(from.clone(), to.clone()).await?;
     // Text that is already in the primary language but was not recognised
     // locally (e.g. Vietnamese typed without diacritics): flip the direction.
-    if result.from == to && to != settings.secondary_lang {
-        result = run_engine(&settings.engine, settings, models, text, to, &settings.secondary_lang).await?;
+    if result.from == *to && *to != secondary_lang {
+        *from = to.clone();
+        *to = secondary_lang.to_string();
+        result = call(from.clone(), to.clone()).await?;
     }
     Ok(result)
 }
@@ -285,8 +296,12 @@ async fn run_fallbacks(
 
 /// `models` is the folder that holds the downloaded offline models.
 pub async fn translate_text(settings: &Settings, models: &Path, text: &str) -> anyhow::Result<Translation> {
-    let (from, to) = direction(settings, text);
-    match run_primary(settings, models, text, &from, &to).await {
+    let (mut from, mut to) = direction(settings, text);
+    match run_primary_with(&settings.secondary_lang, &mut from, &mut to, |from, to| async move {
+        run_engine(&settings.engine, settings, models, text, &from, &to).await
+    })
+    .await
+    {
         Ok(translation) => Ok(translation),
         Err(first_error) => run_fallbacks(settings, models, text, &from, &to, first_error).await,
     }
@@ -308,18 +323,31 @@ pub async fn translate_text_rich(
         return translate_text(settings, models, text).await;
     }
     let (from, to) = direction(settings, text);
-    let (from_ref, to_ref) = (from.as_str(), to.as_str());
+    let effective_dir = parking_lot::Mutex::new((from, to));
+    let dir_ref = &effective_dir;
     match rich::resolve_marked(
         text,
         valid_runs,
         true,
-        |marked| async move { run_primary(settings, models, &marked, from_ref, to_ref).await },
+        |marked| async move {
+            let (mut from, mut to) = dir_ref.lock().clone();
+            let marked_ref = &marked;
+            let res = run_primary_with(&settings.secondary_lang, &mut from, &mut to, |from, to| async move {
+                run_engine(&settings.engine, settings, models, marked_ref, &from, &to).await
+            })
+            .await;
+            *dir_ref.lock() = (from, to);
+            res
+        },
         || translate_text(settings, models, text),
     )
     .await
     {
         Ok(translation) => Ok(translation),
-        Err(first_error) => run_fallbacks(settings, models, text, &from, &to, first_error).await,
+        Err(first_error) => {
+            let (from, to) = effective_dir.lock().clone();
+            run_fallbacks(settings, models, text, &from, &to, first_error).await
+        }
     }
 }
 
@@ -524,5 +552,27 @@ mod tests {
         assert_eq!(calls_err.load(Ordering::SeqCst), 3);
         assert_eq!(res_err.text, "Full first translation");
         assert_eq!(res_err.note.as_deref(), Some("keep"));
+    }
+
+    #[test]
+    fn flipped_direction_persists_when_second_primary_call_fails() {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let mut from = "auto".to_string();
+        let mut to = "vi".to_string();
+        let mut seen = Vec::new();
+        let res = rt.block_on(run_primary_with("en", &mut from, &mut to, |f, t| {
+            seen.push((f.to_string(), t.to_string()));
+            let call_n = seen.len();
+            async move {
+                if call_n == 1 {
+                    Ok(Translation { text: "hom nay".into(), from: "vi".into(), to: "vi".into(), ..Default::default() })
+                } else {
+                    anyhow::bail!("flipped call failed")
+                }
+            }
+        }));
+        assert!(res.is_err());
+        assert_eq!(seen, vec![("auto".to_string(), "vi".to_string()), ("vi".to_string(), "en".to_string())]);
+        assert_eq!((from.as_str(), to.as_str()), ("vi", "en"));
     }
 }
