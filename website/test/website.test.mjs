@@ -59,3 +59,12 @@ test("website copy matches server behavior on polish retention, /ping IP retenti
   assert.match(enFormMatch[1], /without storing your IP address/);
   assert.doesNotMatch(enFormMatch[1], /plus the IP address/);
 });
+
+test("privacy.html and theme-i18n.js do not mention GitHub issues and link account deletion to contact.html", () => {
+  for (const rel of ["privacy.html", "index.html", "docs.html", "terms.html", "pricing.html", "license.html", "contact.html", "assets/theme-i18n.js"]) {
+    const content = read(rel);
+    assert.doesNotMatch(content, /mở issue|open an issue/i);
+  }
+  const privacy = read("privacy.html");
+  assert.match(privacy, /data-i18n="privp-account-4"[^>]*>[\s\S]*?<a href="contact\.html">/);
+});
