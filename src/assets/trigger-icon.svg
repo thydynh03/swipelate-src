@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="34" height="34" viewBox="0 0 34 34" fill="none">
+  <defs>
+    <linearGradient id="warm" x1="6" y1="5" x2="28" y2="29" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFAD62"/>
+      <stop offset=".48" stop-color="#FF855F"/>
+      <stop offset="1" stop-color="#F35F7A"/>
+    </linearGradient>
+    <!-- Keep the soft shadow inside the existing 34px transparent window. -->
+    <filter id="shadow" x="0" y="0" width="34" height="34" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="1" stdDeviation="1" flood-color="#572B35" flood-opacity=".25"/>
+    </filter>
+  </defs>
+  <circle cx="17" cy="16.5" r="14" fill="url(#warm)" filter="url(#shadow)"/>
+  <circle cx="17" cy="16.5" r="13.75" stroke="white" stroke-opacity=".18" stroke-width=".5"/>
+  <rect x="11" y="10" width="11" height="15" rx="1.6" transform="rotate(-12 16.5 17.5)" fill="white" fill-opacity=".78"/>
+  <g transform="rotate(12 20 16)">
+    <rect x="14" y="8" width="12" height="16" rx="1.7" fill="#C45159" fill-opacity=".16" transform="translate(0 .7)"/>
+    <rect x="14" y="8" width="12" height="16" rx="1.7" fill="white"/>
+    <path d="M16.8 12h6.4M16.8 15h6.4M16.8 18h4.2" stroke="#ED9A8A" stroke-width="1.1" stroke-linecap="round"/>
+  </g>
+  <path d="M8 12.2 8.65 14.05 10.5 14.7 8.65 15.35 8 17.2 7.35 15.35 5.5 14.7 7.35 14.05Z" fill="white"/>
+  <path d="M6.8 18.2 7.15 19.25 8.2 19.6 7.15 19.95 6.8 21 6.45 19.95 5.4 19.6 6.45 19.25Z" fill="white" fill-opacity=".9"/>
+</svg>

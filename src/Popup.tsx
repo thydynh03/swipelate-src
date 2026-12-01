@@ -5,6 +5,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { ENGINE_NAMES, PopupState } from "./types";
 import Polish from "./Polish";
 import { AppLanguage, useT } from "./i18n";
+import triggerIcon from "./assets/trigger-icon.svg";
 
 const MAX_HEIGHT = 460;
 
@@ -20,7 +21,7 @@ function tokens(text: string): string[] {
   return text.split(/(\s+)/).filter((t) => t.length > 0);
 }
 
-import { IconBack, IconBookmark, IconBrand, IconCheck, IconClose, IconCopy, IconPin, IconPolish, IconSpeak, IconTranslate } from "./icons";
+import { IconBack, IconBookmark, IconCheck, IconClose, IconCopy, IconPin, IconPolish, IconSpeak, IconTranslate } from "./icons";
 
 /** The sentence with every occurrence of the word marked. */
 function Highlight({ text, word }: { text: string; word: string }) {
@@ -114,7 +115,7 @@ export default function Popup() {
   if (state.mode === "icon") {
     return (
       <button className="trigger" onClick={() => invoke("popup_activate")} aria-label={t.popup_drag_hint}>
-        <IconBrand size={18} />
+        <img className="trigger-art" src={triggerIcon} alt="" draggable={false} />
       </button>
     );
   }
