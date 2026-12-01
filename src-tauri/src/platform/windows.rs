@@ -811,23 +811,6 @@ pub fn clipboard_has_image() -> bool {
     }
 }
 
-/// Copies a screen rectangle to the system clipboard as an image.
-pub fn copy_screenshot(rect: Rect) -> anyhow::Result<()> {
-    let (mut pixels, width, height) = grab(rect)?;
-    for pixel in pixels.chunks_exact_mut(4) {
-        pixel.swap(0, 2);
-        pixel[3] = 255;
-    }
-    let img_data = arboard::ImageData {
-        width: width as usize,
-        height: height as usize,
-        bytes: std::borrow::Cow::Borrowed(&pixels),
-    };
-    let mut cb = arboard::Clipboard::new()?;
-    cb.set_image(img_data)?;
-    Ok(())
-}
-
 /// Reads rich text (HTML) from the clipboard if available.
 pub fn clipboard_html() -> Option<String> {
     use windows::Win32::System::DataExchange::{

@@ -386,6 +386,11 @@ pub fn double_click_ms() -> u64 {
 
 /// Name of the application in front, lower-case, for example "safari".
 pub fn foreground_app() -> Option<String> {
+    // front_window deliberately skips our overlays; use the actual active PID first.
+    if foreground_handle() == std::process::id() as isize {
+        return std::env::current_exe().ok()
+            .and_then(|path| path.file_name().map(|name| name.to_string_lossy().to_lowercase()));
+    }
     front_window().map(|(name, _)| name).filter(|name| !name.is_empty())
 }
 
@@ -922,35 +927,6 @@ pub fn clipboard_has_image() -> bool {
             found
         })
     })
-}
-
-/// Copies a screen rectangle to the system clipboard as an image.
-pub fn copy_screenshot(rect: Rect) -> anyhow::Result<()> {
-    unsafe {
-        let image = screenshot(rect)?;
-        autoreleasepool(|_| {
-            let rep: *mut AnyObject = msg_send![class!(NSBitmapImageRep), alloc];
-            let rep: *mut AnyObject = msg_send![rep, initWithCGImage: image];
-            if !rep.is_null() {
-                // 4 = NSBitmapImageFileTypePNG
-                let data: *mut AnyObject = msg_send![rep, representationUsingType: 4usize, properties: ptr::null_mut::<AnyObject>()];
-                let board: *mut AnyObject = msg_send![class!(NSPasteboard), generalPasteboard];
-                if !board.is_null() && !data.is_null() {
-                    let _: isize = msg_send![board, clearContents];
-                    let png_type = CFString::new("public.png");
-                    let _: bool = msg_send![board, setData: data, forType: png_type.as_concrete_TypeRef() as *mut AnyObject];
-                    let tiff_data: *mut AnyObject = msg_send![rep, TIFFRepresentation];
-                    if !tiff_data.is_null() {
-                        let tiff_type = CFString::new("public.tiff");
-                        let _: bool = msg_send![board, setData: tiff_data, forType: tiff_type.as_concrete_TypeRef() as *mut AnyObject];
-                    }
-                }
-                let _: () = msg_send![rep, release];
-            }
-        });
-        CGImageRelease(image);
-        Ok(())
-    }
 }
 
 /// Reads rich text (HTML) from the clipboard if available.

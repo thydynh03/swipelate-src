@@ -487,6 +487,14 @@ export default function Popup() {
           )}
         </span>
         <span className="tools">
+          {state.mode === "result" && state.imageGeneration != null && (
+            <button className="tool" title={t.popup_copy_image} aria-label={t.popup_copy_image}
+              onClick={() => invoke("popup_copy_image", { generation: state.imageGeneration }).catch((error) => setSaveError(String(error)))}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                <rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8" cy="8" r="1.5" /><path d="m3 17 5-5 4 4 4-6 5 7" />
+              </svg>
+            </button>
+          )}
           {result && (
             <>
               <button className="tool" onClick={() => speak(source, result.from)} title={t.popup_speak} aria-label={t.popup_speak}>

@@ -74,16 +74,14 @@ pub fn capture_region(app: AppHandle, x: i32, y: i32, width: i32, height: i32) {
     std::thread::spawn(move || {
         // Let the overlay disappear from the screen before grabbing pixels.
         std::thread::sleep(std::time::Duration::from_millis(180));
-        // Save the captured screenshot into the system clipboard so the user can paste it.
-        if let Err(error) = platform::copy_screenshot(rect) {
-            log(format!("copy_screenshot error: {}", crate::safe_error(error.as_ref())));
-        }
+        // Capture only into memory. The popup owns these pixels until replaced/closed.
+        let image = platform::pixels(rect).and_then(|(pixels, width, height)| ocr_image(pixels, width, height));
         let models = crate::engine::offline::models_dir(&app);
         let vietnamese = crate::engine::ocr_vi::installed(&models).then_some(models.as_path());
         match platform::ocr_lines(rect, vietnamese).map(join_lines) {
             Ok(text) if !text.trim().is_empty() => {
                 log(format!("ocr: {} chars", text.chars().count()));
-                popup::translate_text(&app, text, Some(rect));
+                popup::translate_ocr(&app, text, rect, image);
             }
             Ok(_) => popup::show_error(&app, "Không nhận ra chữ trong vùng đã chọn.", Some(rect)),
             Err(error) => {
@@ -92,6 +90,32 @@ pub fn capture_region(app: AppHandle, x: i32, y: i32, width: i32, height: i32) {
             }
         }
     });
+}
+
+fn ocr_image(mut pixels: Vec<u8>, width: i32, height: i32) -> Option<arboard::ImageData<'static>> {
+    let width = usize::try_from(width).ok()?;
+    let height = usize::try_from(height).ok()?;
+    if width == 0 || height == 0 || width.checked_mul(height)?.checked_mul(4)? != pixels.len() {
+        return None;
+    }
+    for pixel in pixels.chunks_exact_mut(4) {
+        pixel.swap(0, 2);
+        pixel[3] = 255;
+    }
+    Some(arboard::ImageData { width, height, bytes: std::borrow::Cow::Owned(pixels) })
+}
+
+#[cfg(test)]
+mod image_tests {
+    use super::*;
+    #[test]
+    fn captured_bgra_becomes_owned_rgba_without_clipboard_access() {
+        let image = ocr_image(vec![10, 20, 30, 0], 1, 1).unwrap();
+        assert_eq!(image.bytes.as_ref(), &[30, 20, 10, 255]);
+        assert!(ocr_image(vec![0; 3], 1, 1).is_none());
+        assert!(ocr_image(vec![], -1, 1).is_none());
+        assert!(ocr_image(vec![], 0, 1).is_none());
+    }
 }
 
 /// OCR lines of one paragraph are wrapped sentences: join them for translation.
