@@ -12,7 +12,7 @@ pub async fn translate(key: &str, text: &str, from: &str, to: &str) -> anyhow::R
     // Free-plan keys end in ":fx" and live on a separate host.
     let host = if key.ends_with(":fx") { "api-free.deepl.com" } else { "api.deepl.com" };
 
-    let mut body = json!({ "text": [text], "target_lang": to.to_uppercase() });
+    let mut body = json!({ "text": [text], "target_lang": to.to_uppercase(), "preserve_formatting": true });
     if from != "auto" {
         body["source_lang"] = json!(from.to_uppercase());
     }

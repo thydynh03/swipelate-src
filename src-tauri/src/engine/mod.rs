@@ -16,6 +16,7 @@ pub mod deepl;
 pub mod dictionary;
 pub mod google;
 pub mod lang;
+pub mod layout;
 pub mod languagetool;
 pub mod ocr_vi;
 pub mod offline;
@@ -123,7 +124,7 @@ async fn run_offline(models: &Path, text: &str, from: &str, to: &str) -> anyhow:
         .map_err(|e| anyhow::anyhow!("offline: {e}"))?
 }
 
-async fn run_engine(
+async fn run_engine_raw(
     name: &str,
     settings: &Settings,
     models: &Path,
@@ -141,6 +142,24 @@ async fn run_engine(
         }
         other => anyhow::bail!("Engine \"{other}\" chưa được hỗ trợ"),
     }
+}
+
+async fn run_engine(name: &str, settings: &Settings, models: &Path, text: &str, from: &str, to: &str) -> anyhow::Result<Translation> {
+    let mut result = run_engine_raw(name, settings, models, text, from, to).await?;
+    if let Some(restored) = layout::restore(text, &result.text) {
+        result.text = restored;
+    } else {
+        let mut lines = Vec::new();
+        for line in text.split('\n') {
+            let (prefix, body) = layout::prefix(line);
+            if body.trim().is_empty() { lines.push(line.to_string()); continue; }
+            let translated = run_engine_raw(name, settings, models, body.trim(), from, to).await?;
+            let trailing = &line[line.trim_end_matches([' ', '\t']).len()..];
+            lines.push(format!("{prefix}{}{trailing}", translated.text.split_whitespace().collect::<Vec<_>>().join(" ")));
+        }
+        result.text = lines.join("\n");
+    }
+    Ok(result)
 }
 
 /// Translates, then adds English definitions for a single English word.
