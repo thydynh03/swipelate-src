@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Swipelate sử dụng nhận dạng giọng nói để chuyển âm thanh hệ thống thành phụ đề và dịch thời gian thực.</string>
+</dict>
+</plist>

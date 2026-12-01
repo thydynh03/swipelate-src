@@ -5,8 +5,9 @@
 //! Reading the screen (OCR through the Vision framework) needs the Screen
 //! Recording permission.
 //!
-//! Not yet implemented here: a non-activating panel for the popup — showing
-//! it briefly activates Swipelate.
+//! Overlay windows are shown with `orderFrontRegardless` and configured to
+//! join all Spaces without hiding on deactivate, so showing the icon or card
+//! does not steal focus from the active app.
 
 use std::ffi::{c_char, c_void, CStr};
 use std::ptr;
@@ -45,6 +46,7 @@ use objc2::{class, msg_send, sel};
 
 use super::{MouseEvent, Rect, Selection};
 
+mod live_audio;
 mod screen_capture;
 
 /// Backing scale factor, stored as f64 bits. macOS APIs speak points; the
@@ -389,14 +391,42 @@ pub fn prepare_overlay(window: &tauri::WebviewWindow) {
     if let Ok(factor) = window.scale_factor() {
         SCALE.store(factor.to_bits(), Ordering::Relaxed);
     }
+    let configured = window.clone();
+    let _ = window.run_on_main_thread(move || {
+        if let Ok(handle) = configured.ns_window() {
+            if !handle.is_null() {
+                // NSWindowCollectionBehaviorCanJoinAllSpaces (1 << 0)
+                // | NSWindowCollectionBehaviorFullScreenAuxiliary (1 << 8)
+                const COLLECTION_BEHAVIOR: usize = (1 << 0) | (1 << 8);
+                // NSFloatingWindowLevel
+                const FLOATING_LEVEL: isize = 3;
+                unsafe {
+                    let ns_window = handle as *mut AnyObject;
+                    let _: () = msg_send![ns_window, setHidesOnDeactivate: false];
+                    let _: () = msg_send![ns_window, setCollectionBehavior: COLLECTION_BEHAVIOR];
+                    let _: () = msg_send![ns_window, setLevel: FLOATING_LEVEL];
+                }
+            }
+        }
+    });
 }
 
 pub fn show_overlay(window: &tauri::WebviewWindow) {
-    let _ = window.show();
+    show_passive(window);
 }
 
 pub fn hide_overlay(window: &tauri::WebviewWindow) {
     let _ = window.hide();
+    let hidden = window.clone();
+    let _ = window.run_on_main_thread(move || {
+        if let Ok(handle) = hidden.ns_window() {
+            if !handle.is_null() {
+                unsafe {
+                    let _: () = msg_send![handle as *mut AnyObject, orderOut: ptr::null_mut::<AnyObject>()];
+                }
+            }
+        }
+    });
 }
 
 // ------------------------------------------------------------------ screen
@@ -433,6 +463,8 @@ unsafe impl Encode for VisionRect {
 const WINDOWS_ON_SCREEN: u32 = 1 << 0;
 const WINDOWS_BELOW: u32 = 1 << 2;
 const WINDOWS_NO_DESKTOP: u32 = 1 << 4;
+const CG_IMAGE_ALPHA_PREMULTIPLIED_FIRST: u32 = 2;
+const CG_BITMAP_BYTE_ORDER_32_LITTLE: u32 = 2 << 12;
 
 #[link(name = "CoreGraphics", kind = "framework")]
 unsafe extern "C" {
@@ -444,6 +476,19 @@ unsafe extern "C" {
     fn CGImageGetDataProvider(image: *mut CGImageOpaque) -> *mut c_void;
     fn CGDataProviderCopyData(provider: *mut c_void) -> CFDataRef;
     fn CGImageRelease(image: *mut CGImageOpaque);
+    fn CGColorSpaceCreateDeviceRGB() -> *mut c_void;
+    fn CGColorSpaceRelease(space: *mut c_void);
+    fn CGBitmapContextCreate(
+        data: *mut c_void,
+        width: usize,
+        height: usize,
+        bits_per_component: usize,
+        bytes_per_row: usize,
+        space: *mut c_void,
+        bitmap_info: u32,
+    ) -> *mut c_void;
+    fn CGContextDrawImage(context: *mut c_void, rect: CGRect, image: *mut CGImageOpaque);
+    fn CGContextRelease(context: *mut c_void);
     fn CGRectMakeWithDictionaryRepresentation(dictionary: CFDictionaryRef, rect: *mut CGRect) -> bool;
     fn CGPreflightScreenCaptureAccess() -> bool;
     fn CGRequestScreenCaptureAccess() -> bool;
@@ -569,10 +614,40 @@ unsafe fn recognise(image: *mut CGImageOpaque, width: f64, height: f64) -> anyho
     }
 }
 
+/// Renders `image` into a tight top-down BGRA buffer at `width` × `height`.
+unsafe fn image_to_bgra(image: *mut CGImageOpaque, width: usize, height: usize) -> Option<(Vec<u8>, i32, i32)> {
+    if image.is_null() || width == 0 || height == 0 || width > 16384 || height > 16384 {
+        return None;
+    }
+    let stride = width.checked_mul(4)?;
+    let total = stride.checked_mul(height)?;
+    let mut pixels = vec![0u8; total];
+    let space = CGColorSpaceCreateDeviceRGB();
+    if space.is_null() {
+        return None;
+    }
+    let bitmap_info = CG_IMAGE_ALPHA_PREMULTIPLIED_FIRST | CG_BITMAP_BYTE_ORDER_32_LITTLE;
+    let ctx = CGBitmapContextCreate(pixels.as_mut_ptr().cast(), width, height, 8, stride, space, bitmap_info);
+    CGColorSpaceRelease(space);
+    if ctx.is_null() {
+        return None;
+    }
+    let dest = CGRect::new(&CGPoint::new(0.0, 0.0), &CGSize::new(width as f64, height as f64));
+    CGContextDrawImage(ctx, dest, image);
+    CGContextRelease(ctx);
+    Some((pixels, width as i32, height as i32))
+}
+
 /// The pixels of a screen rectangle (top-down BGRA), for a blurred backdrop.
-/// Not yet on macOS: live translations get a plain dark backdrop there.
-pub fn pixels(_rect: Rect) -> Option<(Vec<u8>, i32, i32)> {
-    None
+pub fn pixels(rect: Rect) -> Option<(Vec<u8>, i32, i32)> {
+    let width = usize::try_from(rect.right - rect.left).ok()?;
+    let height = usize::try_from(rect.bottom - rect.top).ok()?;
+    unsafe {
+        let image = screenshot(rect).ok()?;
+        let bgra = image_to_bgra(image, width, height);
+        CGImageRelease(image);
+        bgra
+    }
 }
 
 /// A cheap summary of what a screen rectangle shows, to tell whether it changed.
@@ -692,27 +767,30 @@ pub fn hover_modifier_down() -> bool {
 
 // ---------------------------------------------------------- live captions
 
-/// Speech recognised in the sound the computer plays. Not available here.
+/// Speech recognised in the sound the computer plays (macOS 13+ via
+/// ScreenCaptureKit audio + SFSpeechRecognizer).
 pub fn live_captions() -> Option<super::Caption> {
-    None
+    live_audio::live_captions()
 }
 
 pub fn hide_live_captions(_hide: bool) -> bool {
     false
 }
 
-pub fn close_live_captions() {}
-
-pub fn caption_languages() -> (String, Vec<String>) {
-    (String::new(), Vec::new())
+pub fn close_live_captions() {
+    live_audio::close();
 }
 
-pub fn set_caption_language(_language: &str) -> bool {
-    false
+pub fn caption_languages() -> (String, Vec<String>) {
+    live_audio::caption_languages()
+}
+
+pub fn set_caption_language(language: &str) -> bool {
+    live_audio::set_caption_language(language)
 }
 
 pub fn start_live_captions() -> anyhow::Result<bool> {
-    anyhow::bail!("Dịch theo tiếng hiện chỉ chạy trên Windows 11")
+    live_audio::start()
 }
 
 // --------------------------------------------------------------- clipboard
@@ -942,5 +1020,41 @@ mod tests {
         assert!(lines[0].0.top < lines[1].0.top && lines[0].0.left < 60 && lines[0].0.bottom < 90, "{lines:?}");
         // Vietnamese needs macOS 13 or later; without it the accents are lost.
         assert!(lines[1].1.contains("họp") && lines[1].1.contains("thứ"), "{lines:?}");
+    }
+
+    #[link(name = "CoreGraphics", kind = "framework")]
+    unsafe extern "C" {
+        fn CGBitmapContextCreateImage(context: *mut c_void) -> *mut CGImageOpaque;
+        fn CGContextSetRGBFillColor(context: *mut c_void, r: f64, g: f64, b: f64, a: f64);
+        fn CGContextFillRect(context: *mut c_void, rect: CGRect);
+    }
+
+    #[test]
+    fn image_to_bgra_outputs_top_down_bgra() {
+        unsafe {
+            let space = CGColorSpaceCreateDeviceRGB();
+            assert!(!space.is_null());
+            let bitmap_info = CG_IMAGE_ALPHA_PREMULTIPLIED_FIRST | CG_BITMAP_BYTE_ORDER_32_LITTLE;
+            let ctx = CGBitmapContextCreate(ptr::null_mut(), 2, 2, 8, 8, space, bitmap_info);
+            CGColorSpaceRelease(space);
+            assert!(!ctx.is_null());
+            // CoreGraphics origin (0, 0) is bottom-left: y=1 is top row, y=0 is bottom row.
+            CGContextSetRGBFillColor(ctx, 1.0, 0.0, 0.0, 1.0);
+            CGContextFillRect(ctx, CGRect::new(&CGPoint::new(0.0, 1.0), &CGSize::new(2.0, 1.0)));
+            CGContextSetRGBFillColor(ctx, 0.0, 0.0, 1.0, 1.0);
+            CGContextFillRect(ctx, CGRect::new(&CGPoint::new(0.0, 0.0), &CGSize::new(2.0, 1.0)));
+            let image = CGBitmapContextCreateImage(ctx);
+            CGContextRelease(ctx);
+            assert!(!image.is_null());
+
+            let (bgra, width, height) = image_to_bgra(image, 2, 2).expect("bgra");
+            CGImageRelease(image);
+            assert_eq!((width, height), (2, 2));
+            assert_eq!(bgra.len(), 16);
+            // Row 0 (top): red in BGRA = [0, 0, 255, 255]
+            assert_eq!(&bgra[0..4], &[0, 0, 255, 255]);
+            // Row 1 (bottom): blue in BGRA = [255, 0, 0, 255]
+            assert_eq!(&bgra[8..12], &[255, 0, 0, 255]);
+        }
     }
 }
