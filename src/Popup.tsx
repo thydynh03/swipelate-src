@@ -36,8 +36,63 @@ function Highlight({ text, word }: { text: string; word: string }) {
   );
 }
 
+/** Measure the actual rendered source, including the inline toggle. */
+function CollapsibleSource({ text, clickable, lookup, more, less, onResize }: {
+  text: string; clickable: boolean; lookup: (word: string) => void;
+  more: string; less: string; onResize: () => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const [limit, setLimit] = useState(text.length);
+  const measure = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => {
+    const node = measure.current;
+    if (!node) return;
+    const update = () => {
+      const height = parseFloat(getComputedStyle(node).lineHeight) * 3;
+      node.textContent = text;
+      if (node.getBoundingClientRect().height <= height + 1) {
+        setLimit(text.length);
+        return;
+      }
+      let low = 0, high = text.length;
+      const button = document.createElement('span');
+      button.className = 'source-toggle';
+      button.textContent = more;
+      while (low < high) {
+        const mid = Math.ceil((low + high) / 2);
+        node.textContent = text.slice(0, mid);
+        node.append(button);
+        if (node.getBoundingClientRect().height <= height + 1) low = mid;
+        else high = mid - 1;
+      }
+      // Avoid offering lookup for a truncated word.
+      const boundary = text.slice(0, low).search(/\s+\S*$/u);
+      setLimit(boundary > 0 ? boundary : low);
+      node.textContent = text;
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(node.parentElement!);
+    document.fonts.ready.then(update);
+    return () => observer.disconnect();
+  }, [text, more]);
+  useLayoutEffect(onResize, [expanded, limit]);
+  const overflow = limit < text.length;
+  const visible = expanded ? text : text.slice(0, limit);
+  return <div className="source-wrap">
+    <p className="source source-measure" ref={measure} aria-hidden="true" />
+    <p className="source">
+      {tokens(visible).map((word, i) => clickable && word.trim()
+        ? <span key={i} className="word" onClick={() => lookup(word)}>{word}</span> : word)}
+      {overflow && <button className="source-toggle" aria-expanded={expanded}
+        onClick={() => setExpanded(!expanded)}>{expanded ? less : more}</button>}
+    </p>
+  </div>;
+}
+
 export default function Popup() {
   const [state, setState] = useState<PopupState>({ mode: "hidden" });
+  const [sourceSession, setSourceSession] = useState(0);
   const [pinned, setPinned] = useState(false);
   const [copied, setCopied] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -53,6 +108,7 @@ export default function Popup() {
     invoke<PopupState>("popup_state").then(setState);
     const unlisten = listen<PopupState>("popup-state", (event) => {
       setState(event.payload);
+      if (["hidden", "icon", "loading"].includes(event.payload.mode)) setSourceSession((n) => n + 1);
       setCopied(false);
       setSaved(false);
       setSaveError("");
@@ -258,22 +314,9 @@ export default function Popup() {
         </span>
       </header>
 
-      {source && (
-        <p className="source">
-          {clickable
-            ? words.map((word, i) =>
-                word.trim() ? (
-                  <span key={i} className="word" onClick={() => lookup(word)}>
-                    {word}
-                  </span>
-                ) : (
-                  word
-                ),
-              )
-            : source}
-          {result?.phonetic && <span className="phonetic"> /{result.phonetic}/</span>}
-        </p>
-      )}
+      {source && <CollapsibleSource key={`${sourceSession}|${source}`} text={source}
+        clickable={clickable} lookup={lookup} more={t.popup_see_more} less={t.popup_see_less} onResize={fit} />}
+      {result?.phonetic && <span className="phonetic"> /{result.phonetic}/</span>}
 
       {(state.mode === "loading" || (state.mode === "result" && state.partial)) && <div className="loading" />}
       {state.mode === "error" && <p className="error">{state.message}</p>}

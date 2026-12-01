@@ -216,8 +216,7 @@ html[data-window="popup"] body {
   color: var(--muted);
   font-size: 13px;
   line-height: 1.45;
-  max-height: 5.8em;
-  overflow-y: auto;
+  max-height: none;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -2072,3 +2071,9 @@ html[data-window="clipboard"] body {
   padding: 4px 6px;
   border-radius: 6px;
 }
+
+/* Source expansion uses real line measurements, with an inline native button. */
+.source-wrap { position: relative; }
+.source-measure { position: absolute; top: 0; left: 0; width: 100%; visibility: hidden; pointer-events: none; }
+.source-toggle { display: inline; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; white-space: nowrap; }
+.source-toggle:focus-visible, .word:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
