@@ -29,3 +29,22 @@ test('plans migration reruns, edits validate and append audit; old orders retain
  sqlite.exec('DROP TABLE plans');assert.equal((await readPlans(env)).plans.month.amount,39000);
  assert.equal((await savePlan(req(edit),env)).status,503);
 });
+
+import {signOutDevices} from '../src/plans.js';
+test('device signout requires admin, reason and confirmation; atomic audit and idempotent retries',async()=>{
+ const {sqlite,DB}=await setup(),env={DB};
+ sqlite.exec("INSERT INTO users(id,email,created_at) VALUES(1,'a@example.com',1),(2,'b@example.com',1); INSERT INTO sessions VALUES('a',1,'a',1,1),('b',1,'b',1,1),('c',2,'c',1,1)");
+ const b={user_id:1,reason:'lost laptop',confirm:true,request_id:crypto.randomUUID()};
+ assert.equal((await signOutDevices(new Request('http://local/',{method:'POST'}),env)).status,401);
+ assert.equal((await signOutDevices(req({...b,confirm:false}),env)).status,400);
+ assert.equal((await signOutDevices(req({...b,reason:' '}),env)).status,400);
+ assert.equal((await signOutDevices(req(b),env)).status,200);
+ assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM sessions').get().n,1);
+ sqlite.exec("INSERT INTO sessions VALUES('new',1,'new',1,1)");
+ assert.equal((await signOutDevices(req(b),env)).status,200);
+ assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM sessions').get().n,2);
+ assert.equal((await signOutDevices(req({...b,reason:'different'}),env)).status,409);
+ assert.throws(()=>sqlite.exec('DELETE FROM extras_audit'),/append-only/);
+ assert.throws(()=>sqlite.exec("UPDATE extras_audit SET reason='changed'"),/append-only/);
+ sqlite.exec('DROP TABLE extras_audit');assert.equal((await signOutDevices(req(b),env)).status,503);
+});

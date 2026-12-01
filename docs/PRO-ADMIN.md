@@ -111,3 +111,5 @@ local D1, local Anthropic/PayOS mocks and dummy keys. Requires Node 22.13+ for
 
 ## Pro extras
 Apply `server/pro-extras.sql` (additive, rerunnable) before enabling extras. Fresh databases include it in schema.sql. Admin prices use `/admin/pro/plans`, public prices `/billing/plans`; amounts are VND integers 1,000?100,000,000, durations 1?36 months (top-up 0). Orders capture amount and months atomically; legacy orders retain original durations. Missing migration keeps static checkout prices and disables admin edits (503). Price audit is separate and append-only.
+
+Select a user and ???ng xu?t m?i thi?t b??, enter a reason and confirm. `POST /admin/pro/sign-out-devices` requires `{user_id, reason, confirm:true, request_id}`. An append-only extras audit trigger deletes sessions atomically. Retrying the same request never signs out newly created sessions. Pro, credits, login addresses and other users remain unchanged.

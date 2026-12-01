@@ -26,3 +26,6 @@ CREATE TRIGGER IF NOT EXISTS extras_audit_no_delete BEFORE DELETE ON extras_audi
 BEGIN SELECT RAISE(ABORT,'extras audit is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS extras_price_apply AFTER INSERT ON extras_audit WHEN NEW.action='price'
 BEGIN UPDATE plans SET amount=json_extract(NEW.after_value,'$.amount'), months=json_extract(NEW.after_value,'$.months') WHERE name=NEW.target; END;
+
+CREATE TRIGGER IF NOT EXISTS extras_signout_apply AFTER INSERT ON extras_audit WHEN NEW.action='sign_out'
+BEGIN DELETE FROM sessions WHERE user_id=CAST(NEW.target AS INTEGER); END;

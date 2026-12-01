@@ -27,3 +27,17 @@ export const savePlan = adminOnly(async (request,env) => {
     return json({ok:true,audit:row});
   } catch(e) { if(!missingTable(e)) throw e; return json({error:'Apply pro-extras.sql first'},503); }
 });
+
+export const signOutDevices = adminOnly(async(request,env)=>{
+ const b=await readJson(request,2048),id=Number(b?.user_id),reason=typeof b?.reason==='string'?b.reason.trim():'';
+ if(!Number.isSafeInteger(id)||id<1||b?.confirm!==true||!reason||reason.length>500||!/^[a-zA-Z0-9_-]{16,100}$/.test(b?.request_id||'')) return json({error:'User, reason and confirmation required'},400);
+ try {
+   await env.DB.prepare(`INSERT INTO extras_audit(request_id,actor,action,target,reason,before_value,after_value,at)
+     SELECT ?,?,'sign_out',CAST(id AS TEXT),?,CAST((SELECT COUNT(*) FROM sessions WHERE user_id=users.id) AS TEXT),'0',? FROM users WHERE id=? ON CONFLICT(request_id) DO NOTHING`)
+     .bind(b.request_id,await sha256(request.headers.get('authorization').slice(7).trim()),reason,Date.now(),id).run();
+   const row=await env.DB.prepare('SELECT * FROM extras_audit WHERE request_id=?').bind(b.request_id).first();
+   if(!row)return json({error:'User not found'},404);
+   if(row.action!=='sign_out'||row.target!==String(id)||row.reason!==reason)return json({error:'Request ID conflict'},409);
+   return json({ok:true,audit:row});
+ }catch(e){if(!missingTable(e))throw e;return json({error:'Apply pro-extras.sql first'},503);}
+});

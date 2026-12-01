@@ -73,14 +73,18 @@
     e.preventDefault();
     const body = Object.fromEntries(new FormData(e.target));
     if (body.action === 'revoke' && !confirm(`Thu hồi Pro của tài khoản ${body.user_id}?`)) return;
+    if (body.action === 'sign_out') {
+      if(!confirm(`??ng xu?t m?i thi?t b? c?a t?i kho?n ${body.user_id}?`)) return;
+      body.confirm=true;
+    }
     const signature = JSON.stringify(body);
     if (!pending || pending.signature !== signature) pending = {signature,id:crypto.randomUUID()};
     body.request_id = pending.id;
     const submit = e.target.querySelector('[type=submit]'); submit.disabled = true;
     try {
-      await api('change',body); pending = null;
+      await api(body.action === 'sign_out' ? 'sign-out-devices' : 'change',body); pending = null;
       $('pro-admin-state').textContent = body.action === 'refund_note' ? 'Đã lưu ghi chú. Không chuyển tiền.' : 'Đã cập nhật Pro.';
-      await Promise.all([users(),audit()]);
+      await Promise.all([users(),audit(),plans()]);
     } catch(error) { $('pro-admin-state').textContent = error.message + ' Có thể thử lại cùng thao tác an toàn.'; }
     finally { submit.disabled = false; }
   });
