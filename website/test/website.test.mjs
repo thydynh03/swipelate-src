@@ -34,3 +34,14 @@ test("learn.html keeps #import file input outside the data-i18n='learn-import' e
   const html = read("learn.html");
   assert.match(html, /<label[^>]*>\s*<span data-i18n="learn-import">[^<]*<\/span>\s*<input[^>]*id="import"/);
 });
+
+test("index.html download buttons keep data-i18n on inner spans separate from .size and .version", () => {
+  const html = read("index.html");
+  const assetLinks = [...html.matchAll(/<a\b[^>]*data-asset="[^"]+"[^>]*>[\s\S]*?<\/a>/g)].map((m) => m[0]);
+  assert.equal(assetLinks.length, 4);
+  for (const link of assetLinks) {
+    assert.doesNotMatch(link, /^<a\b[^>]*\bdata-i18n=/);
+    assert.match(link, /<span data-i18n="(?:hero|dl)-(?:win|mac)(?:-btn)?">/);
+  }
+  assert.equal(assetLinks.filter((l) => l.includes('class="size"')).length, 2);
+});
