@@ -367,8 +367,9 @@ class _ReaderViewState extends State<ReaderView> {
         final png = await frame.image.toByteData(
           format: ui.ImageByteFormat.png,
         );
-        if (png == null)
+        if (png == null) {
           throw const ApiError('Không giải mã được ảnh. Hãy thử lại.');
+        }
         final image = await tempImage(png.buffer.asUint8List());
         try {
           final regions = await recognize(
