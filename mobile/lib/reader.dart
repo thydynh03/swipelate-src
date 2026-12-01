@@ -355,7 +355,7 @@ class _ReaderViewState extends State<ReaderView> {
     OcrScript script,
   ) async {
     final bytes = await _imageBytes(chapter, url);
-    if (bytes == null) return {'regions': []};
+    if (bytes == null) throw const ApiError('Không tải được ảnh. Hãy thử lại.');
     final codec = await ui.instantiateImageCodec(
       bytes,
       targetWidth: 1280,
@@ -367,7 +367,7 @@ class _ReaderViewState extends State<ReaderView> {
         final png = await frame.image.toByteData(
           format: ui.ImageByteFormat.png,
         );
-        if (png == null) return {'regions': []};
+        if (png == null) throw const ApiError('Không giải mã được ảnh. Hãy thử lại.');
         final image = await tempImage(png.buffer.asUint8List());
         try {
           final regions = await recognize(
