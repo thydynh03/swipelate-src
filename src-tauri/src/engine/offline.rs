@@ -375,9 +375,7 @@ fn try_begin_download(id: &str) -> bool {
 
 fn record_download_progress(progress: &Progress) {
     let mut active = DOWNLOADS.lock();
-    if progress.finished {
-        active.remove(&progress.id);
-    } else {
+    if !progress.finished {
         active.insert(progress.id.clone(), progress.clone());
     }
 }
@@ -486,7 +484,7 @@ pub fn offline_download(app: AppHandle, id: String) -> Result<(), String> {
     }
     let dir = model_dir(&models_dir(&app), from, to);
     tauri::async_runtime::spawn(async move {
-        let _guard = DownloadGuard(id.clone());
+        let guard = DownloadGuard(id.clone());
         let emit = |done: u64, error: Option<String>, finished: bool| {
             let progress = Progress { id: id.clone(), done, total: 1000, error, finished };
             record_download_progress(&progress);
@@ -504,6 +502,8 @@ pub fn offline_download(app: AppHandle, id: String) -> Result<(), String> {
         } else {
             download(&dir, from, to, report).await
         };
+        // Release before notifying: an immediate retry must not be removed by an old guard.
+        drop(guard);
         match result {
             Ok(()) => emit(1000, None, true),
             Err(error) => {
@@ -578,6 +578,22 @@ mod tests {
         assert_eq!(route(&root, "ja", "vi").unwrap().len(), 2);
         assert_eq!(route(&root, "en", "vi").unwrap().len(), 1);
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn failed_download_releases_slot_and_terminal_event_keeps_retry() {
+        let id = "test-failed-download";
+        assert!(try_begin_download(id));
+        let guard = DownloadGuard(id.into());
+        drop(guard);
+        assert!(!offline_downloads().iter().any(|p| p.id == id));
+        assert!(try_begin_download(id));
+        record_download_progress(&Progress {
+            id: id.into(), done: 0, total: 1000,
+            error: Some("download failed".into()), finished: true,
+        });
+        assert!(!try_begin_download(id));
+        finish_download(id);
     }
 
     #[test]

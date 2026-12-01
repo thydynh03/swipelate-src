@@ -48,3 +48,5 @@
 - 2026-12-02: Release gate regression checks must follow the normalized updater public key used by signing and publishing. After integrating whitespace-aware signing, assert key normalization and the conditional signature requirement together.
 
 - 2026-12-02 (refs #76): Debounced fields must cancel stale drafts when external values change; blur/unmount must not replay a partial API key. Serialize whole-settings saves and discard reads started before newer edits. Save failures use a generic message so IPC error text cannot expose credentials. Regression tests cover delayed acknowledgements, stale reads, queued writes and failure recovery.
+
+- 2026-12-02 (refs #83): An offline terminal event must not clear the slot of an immediate retry. Release the old download guard before emitting completion, and never mutate active slots from terminal progress. Subscribe before starting downloads; a late active-download snapshot must not resurrect a completed/failed transfer or discard newer progress.
