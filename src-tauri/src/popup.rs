@@ -577,6 +577,24 @@ pub fn popup_default_tone(app: AppHandle) -> Value {
     json!({ "tone": tone, "fixed": tone != general })
 }
 
+fn is_script_guessed(code: &str) -> bool {
+    matches!(code, "vi" | "ja" | "ko" | "zh" | "ru" | "th")
+}
+
+/// Picks the language to polish `text` in when `lang::guess` cannot identify its script.
+fn polish_language(settings: &crate::settings::Settings, text: &str, has_source: bool) -> String {
+    if let Some(code) = engine::lang::guess(text) {
+        return code;
+    }
+    if has_source || !is_script_guessed(&settings.secondary_lang) {
+        return settings.secondary_lang.clone();
+    }
+    if !is_script_guessed(&settings.primary_lang) {
+        return settings.primary_lang.clone();
+    }
+    "en".into()
+}
+
 /// Fixes or rewrites `text` in `tone`. `source` is the user's original when
 /// `text` is the translation the popup just showed.
 #[tauri::command]
@@ -588,7 +606,8 @@ pub async fn popup_polish(
     previous: Option<String>,
 ) -> Result<engine::writing::Polished, String> {
     let settings = crate::effective(&app);
-    let lang = engine::lang::guess(&text).unwrap_or_else(|| settings.secondary_lang.clone());
+    let has_source = source.as_deref().is_some_and(|s| !s.trim().is_empty());
+    let lang = polish_language(&settings, &text, has_source);
     match engine::writing::polish(&settings, &text, source.as_deref(), &tone, &lang, previous.as_deref()).await {
         Ok(polished) => {
             log(format!("polished by {}: {} in, {} out tokens", polished.engine, polished.usage.0, polished.usage.1));
@@ -693,5 +712,22 @@ mod tests {
         assert_eq!(resolve_target(TargetAction::Keep, || 42), None);
         assert_eq!(resolve_target(TargetAction::Clear, || 42), Some(0));
         assert_eq!(resolve_target(TargetAction::Foreground, || 42), Some(42));
+    }
+
+    #[test]
+    fn polish_language_avoids_script_guessed_secondary_for_latin_text() {
+        let mut settings = crate::settings::Settings {
+            primary_lang: "en".into(),
+            secondary_lang: "vi".into(),
+            ..Default::default()
+        };
+        assert_eq!(polish_language(&settings, "I am go to school", false), "en");
+        assert_eq!(polish_language(&settings, "Tôi đi học", false), "vi");
+        assert_eq!(polish_language(&settings, "OK", true), "vi");
+
+        settings.primary_lang = "vi".into();
+        settings.secondary_lang = "ja".into();
+        assert_eq!(polish_language(&settings, "Hello team", false), "en");
+        assert_eq!(polish_language(&settings, "こんにちは", false), "ja");
     }
 }
