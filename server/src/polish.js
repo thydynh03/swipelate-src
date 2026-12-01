@@ -22,12 +22,22 @@ const LANGUAGES = {
   ja: "Japanese",
   ko: "Korean",
   zh: "Chinese",
+  "zh-CN": "Simplified Chinese",
+  "zh-TW": "Traditional Chinese",
+  th: "Thai", pt: "Portuguese", it: "Italian", id: "Indonesian",
+  ms: "Malay", hi: "Hindi", ar: "Arabic", tr: "Turkish", nl: "Dutch",
+  pl: "Polish", uk: "Ukrainian",
   fr: "French",
   de: "German",
   es: "Spanish",
   ru: "Russian",
 };
-const language = (code) => LANGUAGES[code] ?? code;
+export const language = (code) => {
+  if (Object.hasOwn(LANGUAGES, code)) return LANGUAGES[code];
+  // Cloud Translation can offer languages beyond the desktop picker.
+  try { return new Intl.DisplayNames(["en"], { type: "language" }).of(code); }
+  catch { return code; }
+};
 
 const perUser = minuteCounter(10);
 

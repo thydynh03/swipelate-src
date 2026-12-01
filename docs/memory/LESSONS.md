@@ -46,3 +46,7 @@
 - 2026-12-01: Rebuilding clipboard HTML with a CSS allowlist also removed font-family/font-size. Permit plain bounded family lists and absolute sizes up to 96px/72pt, retaining rejection of active markup, URLs and CSS functions. node:test with dev-only jsdom covers these boundaries.
 
 - 2026-12-02: Release gate regression checks must follow the normalized updater public key used by signing and publishing. After integrating whitespace-aware signing, assert key normalization and the conditional signature requirement together.
+
+- 2026-12-02 (refs #101): Optional topup_credits migration must not gate quota reads or payment settlement. Catch only missingTable failures, retain legacy paid_at-month counting, and settle top-ups with a guarded standalone UPDATE when the credit batch cannot run. A durable marker is needed for inactive purchases; reconstructing eligibility from the current Pro expiry after renewal loses history.
+
+- 2026-12-02 (refs #117): Contact per-minute throttles must run before readJson, including malformed requests. Localize that early refusal from uiOf(request)/Accept-Language; body.lang is available only for later validation and daily-limit messages. Regression tests assert rejected requests never read the body.

@@ -1,0 +1,115 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { database } from "./database.mjs";
+import { mobileTranslate } from "../src/mobile.js";
+const request = body => new Request("https://test.local/", {method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)});
+test("fresh visitors schema accepts and returns a name", () => {
+  const {sqlite} = database();
+  sqlite.exec("INSERT INTO visitors(day,kind,id,at,name) VALUES('2026-12-01','app','one',0,'Alice')");
+  assert.equal(sqlite.prepare("SELECT name FROM visitors").get().name,"Alice");
+});
+
+test("mobile refunds both buckets on upstream failures and network on total refusal", async t => {
+  for (const status of [429,503]) {
+    const {sqlite,DB}=database();
+    t.mock.method(globalThis,"fetch",async()=>new Response("",{status}));
+    const result=await mobileTranslate(request({items:["Hello"],target:"vi"}),{DB,MOBILE_TRANSLATION_PROVIDER:"desktop-google",MOBILE_TRANSLATION_DAILY_CHARS:"100"});
+    assert.equal(result.status,status);
+    assert.equal(sqlite.prepare("SELECT SUM(chars) AS n FROM mobile_translation_usage").get().n,0);
+  }
+  const {sqlite,DB}=database();
+  sqlite.prepare("INSERT INTO mobile_translation_usage VALUES(?, 'total',100)").run(new Date().toISOString().slice(0,10));
+  assert.equal((await mobileTranslate(request({items:["Hi"],target:"vi"}),{DB,MOBILE_TRANSLATION_PROVIDER:"desktop-google",MOBILE_TRANSLATION_DAILY_CHARS:"100"})).status,429);
+  assert.equal(sqlite.prepare("SELECT SUM(chars) AS n FROM mobile_translation_usage WHERE bucket!='total'").get().n,0);
+});
+
+import { webhook, sign } from "../src/billing.js";
+import { quota } from "../src/quota.js";
+test("expired Pro top-up waits until next active month and duplicate webhook never credits twice", async t => {
+ const {sqlite,DB}=database();
+ let now=Date.UTC(2026,0,31); t.mock.method(Date,"now",()=>now);
+ sqlite.exec("INSERT INTO users(id,email,created_at) VALUES(1,'topup@example.test',0)");
+ sqlite.exec("INSERT INTO payments(user_id,provider,provider_ref,plan,amount,currency,status,created_at) VALUES(1,'payos','123','topup',15000,'VND','pending',0)");
+ const data={orderCode:123,amount:15000,code:"00"};
+ const callback=async()=>webhook(request({code:"00",success:true,data,signature:await sign("test",data)}),{DB,PAYOS_CHECKSUM_KEY:"test"});
+ await callback(); await callback();
+ assert.equal(sqlite.prepare("SELECT month FROM topup_credits").get().month,null);
+ now=Date.UTC(2026,2,1);
+ sqlite.prepare("UPDATE users SET pro_until=?").run(now+86400000);
+ const user=sqlite.prepare("SELECT * FROM users").get();
+ assert.equal((await quota({DB},user,now)).extra,1000);
+ await callback();
+ assert.equal((await quota({DB},user,now)).extra,1000);
+ assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM topup_credits").get().n,1);
+});
+
+import { checkout } from "../src/billing.js";
+import { sha256 } from "../src/util.js";
+test("checkout retries collisions, marks provider failures, limits requests and accepts late payment", async t => {
+ const {sqlite,DB}=database(), token="checkout-regression-token", now=Date.now();
+ sqlite.exec("INSERT INTO users(id,email,created_at) VALUES(105,'checkout@example.test',0)");
+ sqlite.prepare("INSERT INTO sessions VALUES(?,105,'test',?,?)").run(await sha256(token),now,now);
+ const env={DB,PAYOS_CLIENT_ID:"test",PAYOS_API_KEY:"test",PAYOS_CHECKSUM_KEY:"test"};
+ const req=()=>new Request("https://test.local/",{method:"POST",headers:{authorization:`Bearer ${token}`},body:JSON.stringify({plan:"month"})});
+ sqlite.exec("INSERT INTO payments(user_id,provider,provider_ref,plan,amount,created_at) VALUES(105,'payos','2','month',39000,0)");
+ let random=0; t.mock.method(crypto,"getRandomValues", array=>{array[0]=0;array[1]=++random;return array;});
+ t.mock.method(globalThis,"fetch",async()=>{throw new TypeError("timeout");});
+ assert.equal((await checkout(req(),env)).status,502);
+ assert.equal(sqlite.prepare("SELECT status FROM payments WHERE provider_ref='3'").get().status,"failed");
+ const data={orderCode:3,amount:39000,code:"00"};
+ const cb=async()=>webhook(request({code:"00",data,signature:await sign("test",data)}),env);
+ await cb(); const until=sqlite.prepare("SELECT pro_until FROM users").get().pro_until;
+ assert.ok(until>now); await cb(); assert.equal(sqlite.prepare("SELECT pro_until FROM users").get().pro_until,until);
+ for(let i=0;i<4;i++) assert.equal((await checkout(req(),env)).status,502);
+ assert.equal((await checkout(req(),env)).status,429);
+ assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM payments WHERE status='failed'").get().n,4);
+});
+
+import { language } from "../src/polish.js";
+import { desktopLanguages } from "../src/desktop-google.js";
+test("polish uses readable names for every offered desktop language and Cloud additions", () => {
+ for(const {language:code} of desktopLanguages) assert.notEqual(language(code),code);
+ assert.equal(language("zh-CN"),"Simplified Chinese");
+ assert.equal(language("zh-TW"),"Traditional Chinese");
+ assert.equal(language("th"),"Thai");
+ assert.equal(language("sv"),"Swedish");
+});
+
+test("Cloud translation omits und source without failing mixed batches", async t => {
+ const {DB}=database();
+ t.mock.method(globalThis,"fetch",async(url,init)=>{
+   const body=JSON.parse(init.body);
+   if(url.pathname.endsWith("/detect")) return Response.json({data:{detections:[[{language:"en"}],[{language:"und"}],[{language:""}]]}});
+   assert.notEqual(body.source,"und"); assert.notEqual(body.source,"");
+   if(body.q.includes("12345")) assert.equal(Object.hasOwn(body,"source"),false);
+   return Response.json({data:{translations:body.q.map(text=>({translatedText:text,detectedSourceLanguage:"en"}))}});
+ });
+ const result=await mobileTranslate(request({items:["Hello","12345","---"]}),{DB,GOOGLE_TRANSLATION_KEY:"test",MOBILE_TRANSLATION_DAILY_CHARS:"100"});
+ assert.equal(result.status,200); assert.equal((await result.json()).translations.length,3);
+});
+
+import { contact, validate } from "../src/contact.js";
+test("contact localizes validation, per-minute and daily refusals", async t => {
+ for(const body of [{message:"x"},{message:"x".repeat(4001)},{message:"http://a http://b http://c http://d"},{message:"Long enough message",email:"bad"}]) {
+  assert.match(validate({...body,lang:"en"}).error,/Message|Invalid/);
+ }
+ const req=(ip,body,lang="vi")=>new Request("https://test.local/contact",{method:"POST",headers:{"cf-connecting-ip":ip,"accept-language":lang},body:JSON.stringify(body)});
+ const body={lang:"en",elapsed:4000,message:"Long enough message"};
+ let r=await contact(req("192.0.2.117",body,"en"),{CONTACT_LIMITER:{limit:async()=>({success:false})}});
+ assert.match((await r.json()).error,/Try again/);
+ r=await contact(req("192.0.2.118",{elapsed:4000,message:"x"},"en"),{});
+ assert.match((await r.json()).error,/at least/);
+ const {sqlite,DB}=database();
+ // Daily total limit, without persisting any translated text.
+ sqlite.exec("INSERT INTO contact_messages(at,topic,name,email,message,version,lang,sender) SELECT 0,'other','','','','','en','test'");
+ const guarded={...DB,prepare(sql){if(sql.startsWith("SELECT COUNT(*) AS total"))return {bind:()=>({first:async()=>({total:200,mine:0})})};return DB.prepare(sql);}};
+ r=await contact(req("192.0.2.119",body),{DB:guarded});
+ assert.match((await r.json()).error,/inbox is full/);
+});
+
+test("mobile network refusal does not submit an empty D1 batch", async () => {
+ const {DB}=database();
+ const guarded={...DB,batch:async statements=>{assert.ok(statements.length>0);return DB.batch(statements);}};
+ const result=await mobileTranslate(request({items:["Hello"],target:"vi"}),{DB:guarded,MOBILE_TRANSLATION_PROVIDER:"desktop-google",MOBILE_TRANSLATION_DAILY_CHARS:"1"});
+ assert.equal(result.status,429);
+});

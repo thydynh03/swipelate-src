@@ -182,6 +182,7 @@ CREATE TABLE IF NOT EXISTS owner_ids (
 );
 
 CREATE TABLE IF NOT EXISTS visitors (
+  name TEXT NOT NULL DEFAULT '',
   day TEXT NOT NULL,
   kind TEXT NOT NULL,
   id TEXT NOT NULL,
@@ -289,4 +290,11 @@ CREATE TABLE IF NOT EXISTS trial_networks (
 CREATE TABLE IF NOT EXISTS otp_daily (
   day TEXT PRIMARY KEY,
   count INTEGER NOT NULL DEFAULT 0
+);
+
+-- Owner-run before deploying the top-up credit fix; safe to run repeatedly.
+-- Existing paid orders retain their original UTC payment month.
+CREATE TABLE IF NOT EXISTS topup_credits (
+  payment_id INTEGER PRIMARY KEY REFERENCES payments(id),
+  month TEXT
 );
