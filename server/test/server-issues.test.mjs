@@ -64,3 +64,13 @@ test("checkout retries collisions, marks provider failures, limits requests and 
  assert.equal((await checkout(req(),env)).status,429);
  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM payments WHERE status='failed'").get().n,4);
 });
+
+import { language } from "../src/polish.js";
+import { desktopLanguages } from "../src/desktop-google.js";
+test("polish uses readable names for every offered desktop language and Cloud additions", () => {
+ for(const {language:code} of desktopLanguages) assert.notEqual(language(code),code);
+ assert.equal(language("zh-CN"),"Simplified Chinese");
+ assert.equal(language("zh-TW"),"Traditional Chinese");
+ assert.equal(language("th"),"Thai");
+ assert.equal(language("sv"),"Swedish");
+});
