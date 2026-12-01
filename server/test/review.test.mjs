@@ -111,5 +111,7 @@ test('admin bridge exists and ordered deferred scripts load it before Pro admin'
 test('release passes repository public key and gates publishing on signature presence', () => {
   const workflow = readFileSync(new URL('../../.github/workflows/release.yml',import.meta.url),'utf8');
   assert.match(workflow,/SWIPELATE_UPDATER_PUBLIC_KEY: \$\{\{ vars\.SWIPELATE_UPDATER_PUBLIC_KEY \}\}/);
-  assert.match(workflow,/if \[ -n "\$SWIPELATE_UPDATER_PUBLIC_KEY" \]; then\s+test -s out\/SHA256SUMS.txt.sig/);
+  const publish = workflow.slice(workflow.indexOf('      - name: Publish release'));
+  assert.match(publish,/trimmed_pub=\$\(printf '%s' "\$SWIPELATE_UPDATER_PUBLIC_KEY" \| tr -d '\[:space:\]'\)/);
+  assert.match(publish,/if \[ -n "\$trimmed_pub" \]; then\s+test -s out\/SHA256SUMS\.txt\.sig/);
 });
