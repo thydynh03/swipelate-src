@@ -1,6 +1,6 @@
 # Owner guide: Pro administration
 
-This guide lives under `server/docs/` to respect the server/stats-only change scope.
+Fresh databases use `server/schema.sql`; existing databases use the additive `server/pro-admin.sql` migration.
 
 ## One-time setup (owner runs manually)
 
@@ -49,7 +49,7 @@ Handle actual money movement separately through the owner's established process.
 **Trạng thái AI** reports whether the secret exists and the most recent provider
 result: `ok`, `auth_failed` (401/403), `rate_limited` (429), or `other`, with a
 completion timestamp. It makes no diagnostic AI request. A set secret does not
-prove validity; the last result can be stale. Failures return a clear temporary
+prove validity; the last result can be stale. Provider/network failures return a clear temporary
 unavailability message, restoring any trial credits reserved for that call.
 Only category and timestamp are stored by this health feature, never user text,
 provider response bodies or a key. There is no key read/write endpoint.
@@ -67,7 +67,7 @@ Anthropic's `x-api-key` header. `server/wrangler.toml` sets the Worker name to
 **quick-translate-stats** and lists that secret in its secret-setup comment.
 This is the backend Worker, not the website Worker.
 
-Owner: open a terminal in `E:\Templates\swipelate-pro\server` and run:
+Owner: open a terminal in `E:\Templates\quick-translate\server` and run:
 
 ```sh
 npx wrangler secret put ANTHROPIC_KEY --name quick-translate-stats --config wrangler.toml
