@@ -195,3 +195,10 @@ CREATE TABLE IF NOT EXISTS visitors (
   PRIMARY KEY (day, kind, id)
 );
 CREATE INDEX IF NOT EXISTS visitors_at ON visitors (at);
+
+CREATE TABLE IF NOT EXISTS mobile_translation_usage (
+  day TEXT NOT NULL,
+  bucket TEXT NOT NULL,
+  chars INTEGER NOT NULL,
+  PRIMARY KEY(day, bucket)
+);

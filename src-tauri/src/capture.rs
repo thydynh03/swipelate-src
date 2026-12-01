@@ -349,6 +349,15 @@ fn end_live(app: &AppHandle) {
 
 /// The live shortcut: switches live translation off when it runs, otherwise
 /// asks whether to follow the whole screen or a region the user drags.
+/// Ends live translation, or the chooser before it, when either is on.
+pub fn stop(app: &AppHandle) {
+    if LIVE.load(Ordering::SeqCst) {
+        end_live(app);
+    } else if CHOOSING.load(Ordering::SeqCst) {
+        capture_cancel(app.clone());
+    }
+}
+
 pub fn toggle_live(app: &AppHandle) {
     if LIVE.load(Ordering::SeqCst) {
         end_live(app);

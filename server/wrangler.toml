@@ -51,7 +51,17 @@ namespace_id = "1004"
 
 # Biến không bí mật. Bí mật đặt bằng `npx wrangler secret put <TÊN>`:
 #   ANTHROPIC_KEY, RESEND_KEY, PAYOS_CLIENT_ID, PAYOS_API_KEY, PAYOS_CHECKSUM_KEY, ADMIN_PIN
+[[ratelimits]]
+name = "MOBILE_TRANSLATION_LIMITER"
+namespace_id = "1005"
+
+  [ratelimits.simple]
+  limit = 30
+  period = 60
+
 [vars]
+# Set a daily character ceiling explicitly before enabling the mobile beta.
+MOBILE_TRANSLATION_DAILY_CHARS = "0"
 MAIL_PROVIDER = "resend"
 MAIL_FROM = "Swipelate <no-reply@swipelate.com>"
 PUBLIC_SITE = "https://swipelate.com"

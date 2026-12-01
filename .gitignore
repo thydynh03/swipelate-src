@@ -37,3 +37,4 @@ docs/store/package/
 server/.dev.vars
 .env
 .env.*
+out-store/

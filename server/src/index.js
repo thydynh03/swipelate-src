@@ -4,7 +4,8 @@
 // - form liên hệ trên web: POST /contact, đọc trong trang quản trị.
 import { CORS, dailySender, json, network } from "./util.js";
 import { logout, me, redeem, start, verify } from "./account.js";
-import { polish } from "./polish.js";
+import { mobilePolish, polish } from "./polish.js";
+import { mobileLanguages, mobileTranslate } from "./mobile.js";
 import { checkout, webhook } from "./billing.js";
 import * as admin from "./admin.js";
 import { contact } from "./contact.js";
@@ -43,6 +44,9 @@ const ROUTES = {
   "POST /redeem": redeem,
   "GET /features": features.list,
   "POST /polish": polish,
+  "POST /v1/mobile/polish": mobilePolish,
+  "GET /v1/mobile/languages": mobileLanguages,
+  "POST /v1/mobile/translate": mobileTranslate,
   "POST /billing/checkout": checkout,
   "POST /billing/webhook": webhook,
   "POST /contact": contact,
@@ -73,7 +77,8 @@ export default {
         return await route(request, env);
       } catch (error) {
         // Only the message: request bodies may hold the user's text.
-        console.log(`${url.pathname} failed: ${error.message}`);
+        if (url.pathname.startsWith("/v1/mobile/")) console.log("Mobile request failed:", url.pathname);
+        else console.log(`${url.pathname} failed: ${error.message}`);
         return json({ error: "Lỗi máy chủ" }, 500);
       }
     }

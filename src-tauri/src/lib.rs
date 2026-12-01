@@ -118,12 +118,42 @@ fn show_settings(app: &AppHandle) {
 
 /// (Re)registers the global shortcuts from the current settings. Returns the
 /// shortcuts that could not be registered.
+/// Set by the pause shortcut: every shortcut but that one and the selection icon stay off
+/// until it is pressed again. The app keeps running, so the shortcut can bring it back.
+pub static PAUSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn toggle_pause(app: &AppHandle) {
+    let paused = !PAUSED.fetch_xor(true, std::sync::atomic::Ordering::SeqCst);
+    if paused {
+        capture::stop(app);
+        popup::dismiss(app);
+    }
+    log(format!("pause shortcut: {}", if paused { "paused" } else { "resumed" }));
+    register_hotkeys(app);
+    sync_tray(app);
+}
+
 fn register_hotkeys(app: &AppHandle) -> Vec<String> {
     let shortcuts = app.global_shortcut();
     let _ = shortcuts.unregister_all();
+    let mut failed = Vec::new();
+    let quit_hotkey = app.state::<AppState>().settings.read().quit_hotkey.clone();
+    if !quit_hotkey.trim().is_empty() {
+        let result = shortcuts.on_shortcut(quit_hotkey.as_str(), |app, _shortcut, event| {
+            if event.state() == ShortcutState::Pressed {
+                toggle_pause(app);
+            }
+        });
+        if let Err(error) = result {
+            log(format!("hotkey {quit_hotkey}: {error}"));
+            failed.push(quit_hotkey);
+        }
+    }
+    if PAUSED.load(std::sync::atomic::Ordering::SeqCst) {
+        return failed;
+    }
     let hotkey = app.state::<AppState>().settings.read().hotkey.clone();
 
-    let mut failed = Vec::new();
     if !hotkey.trim().is_empty() {
         let result = shortcuts.on_shortcut(hotkey.as_str(), |app, _shortcut, event| {
             if event.state() == ShortcutState::Pressed {
@@ -198,19 +228,6 @@ fn register_hotkeys(app: &AppHandle) -> Vec<String> {
             failed.push(clipboard_hotkey);
         }
     }
-    let quit_hotkey = app.state::<AppState>().settings.read().quit_hotkey.clone();
-    if !quit_hotkey.trim().is_empty() {
-        let result = shortcuts.on_shortcut(quit_hotkey.as_str(), |app, _shortcut, event| {
-            if event.state() == ShortcutState::Pressed {
-                capture::leave_captions();
-                app.exit(0);
-            }
-        });
-        if let Err(error) = result {
-            log(format!("hotkey {quit_hotkey}: {error}"));
-            failed.push(quit_hotkey);
-        }
-    }
     failed
 }
 
@@ -266,14 +283,15 @@ pub fn show_update_in_tray(app: &AppHandle, latest: &str) {
 
 /// Makes the tray icon, tooltip and menu reflect whether the app is on.
 fn sync_tray(app: &AppHandle) {
-    let on = app.state::<AppState>().settings.read().auto_trigger;
+    let paused = PAUSED.load(std::sync::atomic::Ordering::SeqCst);
+    let on = app.state::<AppState>().settings.read().auto_trigger && !paused;
     if let Some(items) = app.try_state::<TrayItems>() {
         let _ = items.auto.set_checked(on);
     }
     let Some(tray) = app.tray_by_id("main") else { return };
     let icon = if on { app.default_window_icon().cloned() } else { Some(tauri::include_image!("icons/tray-off.png")) };
     let _ = tray.set_icon(icon);
-    let state = if on { "đang bật" } else { "đang tắt" };
+    let state = if paused { "tạm dừng, bấm lại phím tắt để bật" } else if on { "đang bật" } else { "đang tắt" };
     let _ = tray.set_tooltip(Some(format!("Swipelate: {state} (bấm để đổi)")));
 }
 

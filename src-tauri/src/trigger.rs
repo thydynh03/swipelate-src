@@ -94,7 +94,7 @@ pub fn run_hover(app: AppHandle) {
             let settings = state.settings.read();
             (settings.hover_translate, settings.hover_sentence)
         };
-        if !enabled || !platform::hover_modifier_down() {
+        if !enabled || crate::PAUSED.load(std::sync::atomic::Ordering::SeqCst) || !platform::hover_modifier_down() {
             handled = false;
             continue;
         }
@@ -130,7 +130,7 @@ fn on_selection_gesture(app: &AppHandle, x: i32, y: i32) {
     let instant;
     {
         let settings = state.settings.read();
-        if !settings.auto_trigger {
+        if !settings.auto_trigger || crate::PAUSED.load(std::sync::atomic::Ordering::SeqCst) {
             return;
         }
         instant = settings.instant_translate;
