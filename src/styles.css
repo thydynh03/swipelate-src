@@ -2128,6 +2128,6 @@ html[data-window="clipboard"] body {
 .source-toggle:focus-visible, .word:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .card > .bar { flex-shrink: 0; }
-.popup-body { min-height: 0; padding-top: 8px; overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; }
+.popup-body { min-height: 0; padding-top: 8px; overflow-y: auto; overflow-x: hidden; }
 .card .source, .card .result { font-family: inherit; font-size: 1rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .sample { white-space: pre-wrap; overflow-wrap: anywhere; }
