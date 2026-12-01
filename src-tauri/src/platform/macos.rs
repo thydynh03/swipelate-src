@@ -308,10 +308,65 @@ pub fn cursor_pos() -> (i32, i32) {
         .unwrap_or((0, 0))
 }
 
-/// The pointer shape is not readable across apps on macOS, so the icon is
-/// only offered when the Accessibility API reports a selection.
+static CURSOR_APP: std::sync::OnceLock<tauri::AppHandle> = std::sync::OnceLock::new();
+
+/// Best-effort global cursor recognition. Never use currentCursor: it describes
+/// our app, not the foreground app. Unavailable/placeholder images fail closed.
 pub fn cursor_is_text() -> bool {
-    false
+    if unsafe { msg_send![class!(NSThread), isMainThread] } {
+        return system_cursor_is_ibeam();
+    }
+    let Some(app) = CURSOR_APP.get() else { return false };
+    let position = cursor_pos();
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    if app.run_on_main_thread(move || {
+        let matched = cursor_pos() == position && system_cursor_is_ibeam();
+        let _ = tx.send(matched);
+    }).is_err() {
+        return false;
+    }
+    // Do not block the event consumer indefinitely if the UI is busy. Late
+    // results are discarded; only a bool ever crosses the thread boundary.
+    rx.recv_timeout(Duration::from_millis(100)).unwrap_or(false)
+        && cursor_pos() == position
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, PartialEq)]
+struct CursorPoint { x: f64, y: f64 }
+
+unsafe impl Encode for CursorPoint {
+    const ENCODING: Encoding = Encoding::Struct("CGPoint", &[Encoding::Double, Encoding::Double]);
+}
+
+fn system_cursor_is_ibeam() -> bool {
+    autoreleasepool(|_| unsafe {
+        let supported: bool = msg_send![class!(NSCursor), respondsToSelector: sel!(currentSystemCursor)];
+        if !supported { return false; }
+        // Public AppKit API, deprecated but still the only global NSCursor
+        // query. Modern macOS may return a 1x1 placeholder: reject it.
+        let current: *mut AnyObject = msg_send![class!(NSCursor), currentSystemCursor];
+        if current.is_null() { return false; }
+        let standard: *mut AnyObject = msg_send![class!(NSCursor), IBeamCursor];
+        if standard.is_null() { return false; }
+        let current_hotspot: CursorPoint = msg_send![current, hotSpot];
+        let standard_hotspot: CursorPoint = msg_send![standard, hotSpot];
+        if current_hotspot != standard_hotspot { return false; }
+        let image: *mut AnyObject = msg_send![current, image];
+        let reference: *mut AnyObject = msg_send![standard, image];
+        if image.is_null() || reference.is_null() { return false; }
+        let data: *mut AnyObject = msg_send![image, TIFFRepresentation];
+        let expected: *mut AnyObject = msg_send![reference, TIFFRepresentation];
+        if data.is_null() || expected.is_null() { return false; }
+        let bitmap: *mut AnyObject = msg_send![class!(NSBitmapImageRep), imageRepWithData: data];
+        if bitmap.is_null() { return false; }
+        let width: isize = msg_send![bitmap, pixelsWide];
+        let height: isize = msg_send![bitmap, pixelsHigh];
+        if !(2..=512).contains(&width) || !(2..=512).contains(&height) { return false; }
+        // Exact image + hotspot equality avoids guessing from a narrow shape.
+        let equal: bool = msg_send![data, isEqualToData: expected];
+        equal
+    })
 }
 
 pub fn double_click_ms() -> u64 {
@@ -388,6 +443,8 @@ pub fn start_mouse_hook(tx: Sender<MouseEvent>) {
 // ----------------------------------------------------------------- overlay
 
 pub fn prepare_overlay(window: &tauri::WebviewWindow) {
+    use tauri::Manager;
+    let _ = CURSOR_APP.set(window.app_handle().clone());
     if let Ok(factor) = window.scale_factor() {
         SCALE.store(factor.to_bits(), Ordering::Relaxed);
     }
