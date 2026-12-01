@@ -17,10 +17,12 @@ python3 -c "import base64; b=open('updater-public.der','rb').read(); assert len(
 ```
 
 Set the printed base64 public value as the repository Actions **variable**
-`SWIPELATE_UPDATER_PUBLIC_KEY`. The release workflow passes it to every
-Windows/macOS build before compiling Rust. It is embedded in the binary;
-release metadata and runtime environment cannot replace it. Keep the private
-PEM offline, or have the owner provision a protected CI signing secret.
+`SWIPELATE_UPDATER_PUBLIC_KEY`, and set the contents of `updater-private.pem`
+as the repository Actions **secret** `SWIPELATE_UPDATER_PRIVATE_KEY` (with no
+private key stored in the repository). The release workflow passes
+`SWIPELATE_UPDATER_PUBLIC_KEY` to every Windows/macOS build before compiling
+Rust. It is embedded in the binary; release metadata and runtime environment
+cannot replace it.
 
 After collecting all final installer assets, produce the exact checksum file
 using the stable release asset names, then sign its bytes without rewriting it:
@@ -31,14 +33,21 @@ openssl pkeyutl -sign -rawin -inkey updater-private.pem -in SHA256SUMS.txt -out 
 openssl pkeyutl -verify -rawin -pubin -inkey updater-public.pem -in SHA256SUMS.txt -sigfile SHA256SUMS.txt.sig
 ```
 
-CI should run signing only for protected release tags, materialize the secret
-in a restricted temporary file with shell tracing disabled, remove it in an
-always-run cleanup step, and upload both checksum files alongside installers.
-The `.sig` is the raw 64-byte detached Ed25519 signature, not base64 or a
-signature of a separately calculated hash. Publish only after verification.
-The release workflow refuses publication when the variable is nonempty and
-`SHA256SUMS.txt.sig` is missing or empty. Signing still needs an owner-provisioned
-step before publication; no private signing secret is configured by this change.
+When `SWIPELATE_UPDATER_PUBLIC_KEY` is non-empty, `.github/workflows/release.yml`
+signs `SHA256SUMS.txt` on `publish` (triggered only by release tags or manual
+maintainer dispatch) using `SWIPELATE_UPDATER_PRIVATE_KEY`: it disables shell
+tracing (`set +x`), writes the PEM to a `0600` temporary file under
+`RUNNER_TEMP`, signs `SHA256SUMS.txt` to `SHA256SUMS.txt.sig`, checks that the
+detached Ed25519 signature is 64 raw bytes, verifies it against
+`SWIPELATE_UPDATER_PUBLIC_KEY` (reconstructed into SPKI DER/PEM), removes the
+temporary key files on exit and in an `if: always()` cleanup step, and uploads
+`SHA256SUMS.txt.sig` alongside `SHA256SUMS.txt` and the installers. The
+release workflow refuses publication when `SWIPELATE_UPDATER_PUBLIC_KEY` is
+non-empty and `SWIPELATE_UPDATER_PRIVATE_KEY` or `SHA256SUMS.txt.sig` is
+missing or empty. No private key is configured in the repository itself; the
+owner must provision `SWIPELATE_UPDATER_PRIVATE_KEY` and
+`SWIPELATE_UPDATER_PUBLIC_KEY` in repository settings before enabling signed
+updates.
 
 Rollout: configure the public key in a release before relying on enforcement
 in installed clients; keep signing all subsequent releases with that key.
