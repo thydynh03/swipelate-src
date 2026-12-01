@@ -49,7 +49,7 @@ pub async fn translate(base: &str, key: &str, model: &str, text: &str, from: &st
     let source = if from == "auto" { "the language it is written in" } else { language(from) };
     let system = format!(
         "You are a translation engine. Translate the user's text from {source} into {}. \
-         Reply with the translation only: no quotes, no notes, no explanations.",
+         Preserve all newlines, blank lines, indentation, bullets and inline markers exactly. Reply with the translation only: no quotes, no notes, no explanations.",
         language(to)
     );
     let body = json!({

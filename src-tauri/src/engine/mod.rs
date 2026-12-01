@@ -16,11 +16,13 @@ pub mod deepl;
 pub mod dictionary;
 pub mod google;
 pub mod lang;
+pub mod layout;
 pub mod languagetool;
 pub mod ocr_vi;
 pub mod offline;
 pub mod openai;
 pub mod pro;
+pub mod rich;
 pub mod wordbook;
 pub mod writing;
 
@@ -86,6 +88,20 @@ pub struct DictEntry {
     pub terms: Vec<String>,
 }
 
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Run {
+    pub text: String,
+    pub bold: bool,
+    pub italic: bool,
+    pub underline: bool,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct RichTranslation {
+    pub source: Vec<Run>,
+    pub result: Vec<Run>,
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Translation {
     pub text: String,
@@ -103,6 +119,9 @@ pub struct Translation {
     /// The word explained through the sentence it was selected in.
     #[serde(default)]
     pub context: Option<context::Context>,
+    /// Inline formatting runs when source had formatting and markers survived cleanly.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rich: Option<RichTranslation>,
 }
 
 /// Source and target language for `text` under the user's language pair.
@@ -116,14 +135,14 @@ pub fn direction(settings: &Settings, text: &str) -> (String, String) {
     }
 }
 
-async fn run_offline(models: &Path, text: &str, from: &str, to: &str) -> anyhow::Result<Translation> {
+pub(crate) async fn run_offline(models: &Path, text: &str, from: &str, to: &str) -> anyhow::Result<Translation> {
     let (models, text, from, to) = (models.to_path_buf(), text.to_string(), from.to_string(), to.to_string());
     tauri::async_runtime::spawn_blocking(move || offline::translate(&models, &text, &from, &to))
         .await
         .map_err(|e| anyhow::anyhow!("offline: {e}"))?
 }
 
-async fn run_engine(
+async fn run_engine_raw(
     name: &str,
     settings: &Settings,
     models: &Path,
@@ -141,6 +160,61 @@ async fn run_engine(
         }
         other => anyhow::bail!("Engine \"{other}\" chưa được hỗ trợ"),
     }
+}
+
+fn is_free_engine(name: &str) -> bool {
+    matches!(name, "google" | "offline")
+}
+
+async fn run_engine_with<F, Fut>(name: &str, text: &str, mut translate_fn: F) -> anyhow::Result<Translation>
+where
+    F: FnMut(String) -> Fut,
+    Fut: std::future::Future<Output = anyhow::Result<Translation>>,
+{
+    const MAX_PER_LINE_FALLBACK: usize = 12;
+
+    let mut result = translate_fn(text.to_string()).await?;
+    if let Some(restored) = layout::restore(text, &result.text) {
+        result.text = restored;
+        return Ok(result);
+    }
+    if !is_free_engine(name) {
+        return Ok(result);
+    }
+    let non_empty = text
+        .split('\n')
+        .filter(|line| !layout::prefix(line).1.trim().is_empty())
+        .count();
+    if non_empty == 0 || non_empty > MAX_PER_LINE_FALLBACK {
+        return Ok(result);
+    }
+
+    let mut lines = Vec::new();
+    for line in text.split('\n') {
+        let (prefix, body) = layout::prefix(line);
+        if body.trim().is_empty() {
+            lines.push(line.to_string());
+            continue;
+        }
+        let Ok(translated) = translate_fn(body.trim().to_string()).await else {
+            return Ok(result);
+        };
+        let trailing = &line[line.trim_end_matches([' ', '\t']).len()..];
+        let joined = translated.text.split_whitespace().collect::<Vec<_>>().join(" ");
+        if joined.is_empty() {
+            return Ok(result);
+        }
+        lines.push(format!("{prefix}{joined}{trailing}"));
+    }
+    result.text = lines.join("\n");
+    Ok(result)
+}
+
+async fn run_engine(name: &str, settings: &Settings, models: &Path, text: &str, from: &str, to: &str) -> anyhow::Result<Translation> {
+    run_engine_with(name, text, |chunk| async move {
+        run_engine_raw(name, settings, models, &chunk, from, to).await
+    })
+    .await
 }
 
 /// Translates, then adds English definitions for a single English word.
@@ -177,33 +251,76 @@ pub async fn define(settings: &Settings, text: &str, translation: &mut Translati
     }
 }
 
-/// `models` is the folder that holds the downloaded offline models.
-pub async fn translate_text(settings: &Settings, models: &Path, text: &str) -> anyhow::Result<Translation> {
-    let (from, to) = direction(settings, text);
-    let mut result = run_engine(&settings.engine, settings, models, text, &from, &to).await;
-
+async fn run_primary(settings: &Settings, models: &Path, text: &str, from: &str, to: &str) -> anyhow::Result<Translation> {
+    let mut result = run_engine(&settings.engine, settings, models, text, from, to).await?;
     // Text that is already in the primary language but was not recognised
     // locally (e.g. Vietnamese typed without diacritics): flip the direction.
-    if let Ok(first) = &result {
-        if first.from == to && to != settings.secondary_lang {
-            result = run_engine(&settings.engine, settings, models, text, &to, &settings.secondary_lang).await;
-        }
+    if result.from == to && to != settings.secondary_lang {
+        result = run_engine(&settings.engine, settings, models, text, to, &settings.secondary_lang).await?;
     }
+    Ok(result)
+}
 
-    let first_error = match result {
-        Ok(translation) => return Ok(translation),
-        Err(error) if !settings.fallback_offline => return Err(error),
-        Err(error) => error,
-    };
+async fn run_fallbacks(
+    settings: &Settings,
+    models: &Path,
+    text: &str,
+    from: &str,
+    to: &str,
+    first_error: anyhow::Error,
+) -> anyhow::Result<Translation> {
+    if !settings.fallback_offline {
+        return Err(first_error);
+    }
     crate::log(format!("engine {} failed: {first_error:#}", settings.engine));
     for name in fallbacks(settings) {
-        if let Ok(mut translation) = run_engine(name, settings, models, text, &from, &to).await {
+        if let Ok(mut translation) = run_engine(name, settings, models, text, from, to).await {
             translation.note = Some("Nguồn dịch chính không dịch được; đã dùng nguồn dự phòng.".to_string());
             return Ok(translation);
         }
     }
     // Why the chosen engine failed is the most useful thing to show.
     Err(first_error)
+}
+
+/// `models` is the folder that holds the downloaded offline models.
+pub async fn translate_text(settings: &Settings, models: &Path, text: &str) -> anyhow::Result<Translation> {
+    let (from, to) = direction(settings, text);
+    match run_primary(settings, models, text, &from, &to).await {
+        Ok(translation) => Ok(translation),
+        Err(first_error) => run_fallbacks(settings, models, text, &from, &to, first_error).await,
+    }
+}
+
+/// Translates `text`, preserving `source_runs` via neutral inline markers when
+/// the active engine supports them; falls back to plain translation on failure.
+pub async fn translate_text_rich(
+    settings: &Settings,
+    models: &Path,
+    text: &str,
+    source_runs: Option<&[Run]>,
+) -> anyhow::Result<Translation> {
+    let valid_runs = source_runs.filter(|runs| {
+        !runs.is_empty() && rich::joined_text(runs) == text && rich::has_formatting(runs)
+    });
+    let supports_markers = settings.engine != "offline";
+    if !supports_markers || valid_runs.and_then(rich::encode_markers).is_none() {
+        return translate_text(settings, models, text).await;
+    }
+    let (from, to) = direction(settings, text);
+    let (from_ref, to_ref) = (from.as_str(), to.as_str());
+    match rich::resolve_marked(
+        text,
+        valid_runs,
+        true,
+        |marked| async move { run_primary(settings, models, &marked, from_ref, to_ref).await },
+        || translate_text(settings, models, text),
+    )
+    .await
+    {
+        Ok(translation) => Ok(translation),
+        Err(first_error) => run_fallbacks(settings, models, text, &from, &to, first_error).await,
+    }
 }
 
 /// Engines to try, in order, after the chosen one fails: the on-device model
@@ -287,5 +404,125 @@ mod tests {
         assert_eq!(direction(&settings, "Hello world"), ("auto".to_string(), "vi".to_string()));
         assert_eq!(direction(&settings, "Xin chào thế giới, tôi đang học"), ("vi".to_string(), "en".to_string()));
         assert_eq!(direction(&settings, "こんにちは"), ("ja".to_string(), "vi".to_string()));
+    }
+
+    #[test]
+    fn translation_serializes_rich_only_when_present() {
+        let plain = Translation { text: "Xin chào".into(), from: "en".into(), to: "vi".into(), engine: "google".into(), ..Default::default() };
+        let plain_json = serde_json::to_string(&plain).unwrap();
+        assert!(!plain_json.contains("rich"));
+
+        let with_rich = Translation {
+            rich: Some(RichTranslation {
+                source: vec![Run { text: "Hello".into(), bold: true, italic: false, underline: false }],
+                result: vec![Run { text: "Xin chào".into(), bold: true, italic: false, underline: false }],
+            }),
+            ..plain
+        };
+        let rich_json = serde_json::to_value(&with_rich).unwrap();
+        assert_eq!(rich_json["rich"]["source"][0]["bold"], true);
+        assert_eq!(rich_json["rich"]["result"][0]["text"], "Xin chào");
+    }
+
+    #[test]
+    fn run_engine_fallback_respects_engine_cap_error_and_metadata() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+
+        let make_tr = |text: &str, engine: &str, from: &str, note: Option<&str>| Translation {
+            text: text.to_string(),
+            from: from.to_string(),
+            to: "vi".to_string(),
+            engine: engine.to_string(),
+            phonetic: Some("first-phonetic".to_string()),
+            note: note.map(str::to_string),
+            ..Default::default()
+        };
+
+        // 1. Paid/AI engines (including "pro") never issue extra per-line requests even on line-count mismatch.
+        for paid in ["pro", "claude", "deepl", "openai"] {
+            let calls = AtomicUsize::new(0);
+            let res = rt.block_on(run_engine_with(paid, "  - One\nTwo", |_| {
+                let n = calls.fetch_add(1, Ordering::SeqCst);
+                async move {
+                    if n == 0 {
+                        Ok(make_tr("Mot Hai", paid, "en", Some("meta")))
+                    } else {
+                        panic!("paid engine must not issue extra requests")
+                    }
+                }
+            })).unwrap();
+            assert_eq!(calls.load(Ordering::SeqCst), 1);
+            assert_eq!(res.text, "Mot Hai");
+            assert_eq!(res.engine, paid);
+            assert_eq!(res.note.as_deref(), Some("meta"));
+        }
+
+        // 2. Free engine caps at 12 non-empty lines: 12 non-empty + blank lines runs per-line and keeps first metadata.
+        let twelve = (1..=12).map(|i| format!("  - Line {i}")).collect::<Vec<_>>().join("\n\n");
+        let calls_12 = AtomicUsize::new(0);
+        let res_12 = rt.block_on(run_engine_with("google", &twelve, |chunk| {
+            let n = calls_12.fetch_add(1, Ordering::SeqCst);
+            async move {
+                if n == 0 {
+                    Ok(Translation {
+                        text: "collapsed".into(),
+                        from: "en".into(),
+                        to: "vi".into(),
+                        engine: "google".into(),
+                        phonetic: Some("keep-me".into()),
+                        dict: vec![DictEntry { pos: "n".into(), terms: vec!["t".into()] }],
+                        note: Some("first-note".into()),
+                        ..Default::default()
+                    })
+                } else {
+                    // Per-line response has different metadata that must not overwrite the first result's metadata.
+                    Ok(Translation {
+                        text: format!("D\u{00f2}ng {chunk}"),
+                        from: "fr".into(),
+                        to: "ja".into(),
+                        engine: "other".into(),
+                        phonetic: Some("wrong".into()),
+                        note: Some("wrong-note".into()),
+                        ..Default::default()
+                    })
+                }
+            }
+        })).unwrap();
+        assert_eq!(calls_12.load(Ordering::SeqCst), 13);
+        assert_eq!(res_12.from, "en");
+        assert_eq!(res_12.to, "vi");
+        assert_eq!(res_12.engine, "google");
+        assert_eq!(res_12.phonetic.as_deref(), Some("keep-me"));
+        assert_eq!(res_12.dict.len(), 1);
+        assert_eq!(res_12.note.as_deref(), Some("first-note"));
+        assert!(res_12.text.starts_with("  - D\u{00f2}ng Line 1\n\n  - D\u{00f2}ng Line 2"));
+
+        // 3. Free engine with 13 non-empty lines exceeds cap: only 1 request, original full translation kept.
+        let thirteen = (1..=13).map(|i| format!("Line {i}")).collect::<Vec<_>>().join("\n");
+        let calls_13 = AtomicUsize::new(0);
+        let res_13 = rt.block_on(run_engine_with("google", &thirteen, |_| {
+            calls_13.fetch_add(1, Ordering::SeqCst);
+            async { Ok(make_tr("full translation", "google", "en", Some("orig"))) }
+        })).unwrap();
+        assert_eq!(calls_13.load(Ordering::SeqCst), 1);
+        assert_eq!(res_13.text, "full translation");
+        assert_eq!(res_13.note.as_deref(), Some("orig"));
+
+        // 4. Error on a per-line request keeps the original full translation and its metadata.
+        let calls_err = AtomicUsize::new(0);
+        let res_err = rt.block_on(run_engine_with("google", "First\nSecond\nThird", |_| {
+            let n = calls_err.fetch_add(1, Ordering::SeqCst);
+            async move {
+                match n {
+                    0 => Ok(make_tr("Full first translation", "google", "en", Some("keep"))),
+                    1 => Ok(make_tr("Dau", "google", "en", None)),
+                    _ => anyhow::bail!("network blip"),
+                }
+            }
+        })).unwrap();
+        assert_eq!(calls_err.load(Ordering::SeqCst), 3);
+        assert_eq!(res_err.text, "Full first translation");
+        assert_eq!(res_err.note.as_deref(), Some("keep"));
     }
 }

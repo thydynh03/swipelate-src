@@ -44,7 +44,7 @@ use objc2::rc::autoreleasepool;
 use objc2::runtime::AnyObject;
 use objc2::{class, msg_send, sel};
 
-use super::{MouseEvent, Rect, Selection};
+use super::{Copied, MouseEvent, Rect, Selection};
 
 mod live_audio;
 mod screen_capture;
@@ -96,7 +96,8 @@ pub fn selection_via_accessibility() -> Option<Selection> {
             rect = bounds_for_value(element, range);
             // A word or short phrase: also read the sentence it sits in.
             if let (Some(selected), Some(r)) = (&text, range_of(range)) {
-                if selected.split_whitespace().count() <= 4 {
+                let words = selected.split_whitespace().count();
+                if (1..=4).contains(&words) {
                     context = sentence_in_value(element, r.location).filter(|s| s.trim() != selected.trim());
                 }
             }
@@ -104,8 +105,7 @@ pub fn selection_via_accessibility() -> Option<Selection> {
         }
         CFRelease(focused);
 
-        let text = text?.trim().to_string();
-        (!text.is_empty()).then_some(Selection { text, rect, context })
+        super::non_empty_selection(text?, rect, context)
     }
 }
 
@@ -265,8 +265,9 @@ fn read_at(x: i32, y: i32, sentence: bool) -> Option<Selection> {
 
 const KEY_C: u16 = 8;
 
-/// Fallback: press Cmd+C, read the clipboard, then restore its previous text.
-pub fn selection_via_copy() -> Option<String> {
+/// Fallback: press Cmd+C, read the clipboard (including HTML before restoring),
+/// then restore its previous text.
+pub fn selection_via_copy() -> Option<Copied> {
     let mut clipboard = arboard::Clipboard::new().ok()?;
     let saved = clipboard.get_text().ok();
     // An empty clipboard makes the copy easy to detect.
@@ -290,10 +291,12 @@ pub fn selection_via_copy() -> Option<String> {
             }
         }
     }
+    let text = text.filter(|t| !t.trim().is_empty());
+    let html = text.as_ref().and_then(|_| clipboard_html());
     if let Some(previous) = saved {
         let _ = clipboard.set_text(previous);
     }
-    text.map(|t| t.trim().to_string()).filter(|t| !t.is_empty())
+    text.map(|text| Copied { text, html })
 }
 
 // ------------------------------------------------------------------ cursor

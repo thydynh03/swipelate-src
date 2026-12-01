@@ -93,7 +93,7 @@ pub(crate) fn parse_spare(json: &Value, from: &str, to: &str) -> anyhow::Result<
     let first = json.get(0);
     let text = first.and_then(Value::as_str).or_else(|| first.and_then(|pair| pair.get(0)).and_then(Value::as_str));
     let detected = first.and_then(|pair| pair.get(1)).and_then(Value::as_str).unwrap_or(from);
-    match text.map(str::trim).filter(|text| !text.is_empty()) {
+    match text.filter(|text| !text.trim().is_empty()) {
         Some(text) => Ok(Translation {
             text: text.to_string(),
             from: detected.to_string(),
@@ -153,6 +153,7 @@ pub(crate) fn parse(json: &Value, from: &str, to: &str) -> anyhow::Result<Transl
         definitions: Vec::new(),
         note: None,
         context: None,
+        rich: None,
     })
 }
 

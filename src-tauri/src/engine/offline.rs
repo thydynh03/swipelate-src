@@ -277,14 +277,14 @@ fn translate_with(dir: &Path, text: &str) -> anyhow::Result<String> {
     let (model, _guard) = acquire_model(dir)?;
     let mut model = model.lock();
     let mut lines = Vec::new();
-    for line in text.lines() {
+    for line in text.split('\n') {
         if line.trim().is_empty() {
-            lines.push(String::new());
+            lines.push(line.to_string());
             continue;
         }
         let parts: Result<Vec<String>, _> =
-            sentences(line).iter().map(|sentence| model.translate_sentence(sentence)).collect();
-        lines.push(parts?.join(" "));
+            sentences(super::layout::prefix(line).1).iter().map(|sentence| model.translate_sentence(sentence)).collect();
+        lines.push(super::layout::restore(line, &parts?.join(" ")).unwrap_or_else(|| line.to_string()));
     }
     Ok(lines.join("\n"))
 }
