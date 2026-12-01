@@ -155,7 +155,7 @@
         <div class="tile"><span class="label">Chi phí AI tháng này</span><b class="value" data-k="cost"></b><span class="meta" data-k="cost-meta"></span></div>
       </div>
       <figure class="card">
-        <figcaption><span class="card-title">Lượt Trau chuốt mỗi ngày, 30 ngày gần nhất</span></figcaption>
+        <figcaption><span class="card-title">Lượt Trau chuốt mỗi ngày, 7 ngày gần nhất</span></figcaption>
         <div class="table-wrap" id="pro-daily"></div>
       </figure>
       <figure class="card">
@@ -176,7 +176,7 @@
       <form class="card promo-form" id="pro-change">
         <label>ID tài khoản <input name="user_id" type="number" min="1" required readonly></label>
         <label>Thao tác <select name="action"><option value="grant">Cấp Pro</option><option value="extend">Gia hạn Pro</option><option value="sign_out">??ng xu?t m?i thi?t b?</option><option value="revoke">Thu hồi Pro</option><option value="refund_note">Ghi chú hoàn tiền (không chuyển tiền)</option></select></label>
-        <label>Số ngày <input name="days" type="number" min="1" max="3650" value="30" required></label>
+        <label>Số ngày <input name="days" type="number" min="0" max="3650" value="30"></label>
         <label>ID thanh toán (ghi chú hoàn tiền) <input name="payment_id" type="number" min="1"></label>
         <label class="wide">Lý do bắt buộc <input name="reason" maxlength="500" required></label>
         <div class="wide row-actions"><button class="ghost-btn" type="submit">Áp dụng</button><span class="meta">Cấp / gia hạn cộng ngày từ hạn hiện tại hoặc hôm nay. Hoàn tiền chỉ lưu ghi chú.</span></div>

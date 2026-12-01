@@ -71,7 +71,12 @@
     showGate();
   }
 
-  window.SwipelateAdmin = { headers: () => (token ? { authorization: `Bearer ${token}` } : {}), signOut };
+  window.SwipelateAdmin = {
+    headers: () => (token ? { authorization: `Bearer ${token}` } : {}),
+    signOut,
+    refreshOverview: () => (token ? loadOverview() : Promise.resolve()),
+    refreshUsers: () => (token ? loadUsers() : Promise.resolve()),
+  };
 
   $("gate-form").addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -418,7 +423,7 @@
     if (failed && token) $("promo-state").textContent = failed.reason.message;
   }
 
-  $("refresh")?.addEventListener("click", () => token && Promise.allSettled([loadOverview(), loadFeatures(), loadPromos(), loadInbox(), loadLogs(), loadVisitors()]));
+  $("refresh")?.addEventListener("click", () => token && Promise.allSettled([loadOverview(), loadFeatures(), loadPromos(), loadInbox(), loadLogs(), loadVisitors(), loadUsers()]));
 
   if (!API) {
     $("gate").hidden = false;
