@@ -239,8 +239,13 @@ function CollapsibleSource({ text, runs, clickable, lookup, more, less, onResize
         ) : (
           <Fragment key={i}>{tok.runs.map((run, j) => renderRun(run, j))}</Fragment>
         ))}
-      {overflow && <button type="button" className="source-toggle" aria-expanded={expanded}
-        onClick={() => setExpanded(!expanded)}>{expanded ? less : more}</button>}
+      {overflow && (
+        <>
+          {expanded ? " " : ""}
+          <button type="button" className="source-toggle" aria-expanded={expanded}
+            onClick={() => setExpanded(!expanded)}>{expanded ? less.trim() : more}</button>
+        </>
+      )}
     </p>
   </div>;
 }
@@ -428,8 +433,11 @@ export default function Popup() {
     setPinned(!pinned);
   };
 
+  const isLoading = state.mode === "loading";
+  const isPartial = state.mode === "result" && !!state.partial;
+
   return (
-    <div className="card" ref={card}>
+    <div className="card" ref={card} aria-busy={isLoading || isPartial}>
       <header className="bar">
         {trail.length > 0 && (
           <button className="tool" onClick={back} title={t.popup_back}>
@@ -442,7 +450,7 @@ export default function Popup() {
               {result.from.toUpperCase()} <span className="arrow">→</span> {result.to.toUpperCase()}
               <span className="engine">{ENGINE_NAMES[result.engine] ?? result.engine}</span>
             </>
-          ) : state.mode === "loading" ? (
+          ) : isLoading ? (
             t.popup_loading
           ) : state.mode === "polish" ? (
             t.polish_button
@@ -481,6 +489,7 @@ export default function Popup() {
             <IconClose size={16} />
           </button>
         </span>
+        {isPartial && <div className="loading loading-bar" aria-hidden="true" />}
       </header>
 
       <div className="popup-body">
@@ -488,7 +497,7 @@ export default function Popup() {
         clickable={clickable} lookup={lookup} more={t.popup_see_more} less={t.popup_see_less} onResize={fit} />}
       {result?.phonetic && <span className="phonetic">/{stripObj(result.phonetic)}/</span>}
 
-      {(state.mode === "loading" || (state.mode === "result" && state.partial)) && <div className="loading" />}
+      {isLoading && <div className="loading" role="status" aria-label={t.popup_loading} />}
       {state.mode === "error" && <p className="error">{stripObj(state.message)}</p>}
       {state.mode === "polish" && <Polish key={source} text={cleanSource} source={null} replaceable={replaceable} t={t} onResize={fit} />}
 
