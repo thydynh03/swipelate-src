@@ -37,7 +37,7 @@ export type PopupState =
   | { mode: "hidden" }
   | { mode: "icon" }
   | { mode: "loading"; source: string }
-  | { mode: "result"; source: string; result: Translation; partial?: boolean; replaceable?: boolean }
+  | { mode: "result"; source: string; result: Translation; partial?: boolean; imageGeneration?: number | null; replaceable?: boolean }
   | { mode: "error"; source: string; message: string }
   | { mode: "polish"; source: string; replaceable?: boolean };
 

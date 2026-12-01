@@ -41,6 +41,8 @@ pub struct PopupState {
     /// The window the shown text was selected in, for "Replace"; 0 when the
     /// text did not come from a selection (hover, OCR, clipboard list).
     pub target: isize,
+    /// OCR pixels stay in memory and never enter the serialized payload.
+    pub image: Option<arboard::ImageData<'static>>,
 }
 
 impl Default for PopupState {
@@ -53,8 +55,20 @@ impl Default for PopupState {
             payload: json!({ "mode": "hidden" }),
             generation: 0,
             target: 0,
+            image: None,
         }
     }
+}
+
+impl PopupState {
+    fn next_result(&mut self) {
+        self.generation += 1;
+        self.image = None;
+    }
+}
+
+pub fn translate_ocr(app: &AppHandle, text: String, anchor: Rect, image: Option<arboard::ImageData<'static>>) {
+    translate_with_html(app, text, None, None, Some(anchor), false, TargetAction::Clear, image);
 }
 
 /// Creates the hidden popup window. Done in code, after the settings window,
@@ -119,7 +133,7 @@ pub fn hide(app: &AppHandle) {
         popup.mode = Mode::Hidden;
         popup.pending = None;
         popup.pinned = false;
-        popup.generation += 1;
+        popup.next_result();
         popup.payload = json!({ "mode": "hidden" });
     }
     if let Some(window) = window(app) {
@@ -215,7 +229,7 @@ pub fn show_icon(app: &AppHandle, pending: Pending, x: i32, y: i32, rect: Option
             Some(r) if r.left - 40 <= x && x <= r.right + 40 && r.top - 40 <= y && y <= r.bottom + 40 => r,
             _ => Rect { left: x, top: y - 10, right: x, bottom: y + 12 },
         };
-        popup.generation += 1;
+        popup.next_result();
         popup.payload = json!({ "mode": "icon" });
     }
     let icon_anchor = Rect { left: x + 10, top: y, right: x + 10, bottom: y + 6 };
@@ -260,22 +274,22 @@ fn resolve_target(action: TargetAction, foreground: impl FnOnce() -> isize) -> O
 /// Translates text that was not selected by the user (hover, OCR, clipboard
 /// list), so there is nothing to replace.
 pub fn translate_text(app: &AppHandle, text: String, anchor: Option<Rect>) {
-    translate_with_html(app, text, None, None, anchor, false, TargetAction::Clear);
+    translate_with_html(app, text, None, None, anchor, false, TargetAction::Clear, None);
 }
 
 /// Translates the user's selection in the window in front, which "Replace" can paste into.
 pub fn translate_selected(app: &AppHandle, text: String, context: Option<String>, anchor: Rect) {
-    translate_with_html(app, text, None, context, Some(anchor), false, TargetAction::Foreground);
+    translate_with_html(app, text, None, context, Some(anchor), false, TargetAction::Foreground, None);
 }
 
 fn translate_selected_rich(app: &AppHandle, text: String, html: Option<String>, context: Option<String>, anchor: Rect) {
-    translate_with_html(app, text, html, context, Some(anchor), true, TargetAction::Foreground);
+    translate_with_html(app, text, html, context, Some(anchor), true, TargetAction::Foreground, None);
 }
 
 /// Like `translate_text`; a short `text` is also explained through `context`,
 /// the sentence it was selected in.
 pub fn translate_in_context(app: &AppHandle, text: String, context: Option<String>, anchor: Option<Rect>) {
-    translate_with_html(app, text, None, context, anchor, false, TargetAction::Clear);
+    translate_with_html(app, text, None, context, anchor, false, TargetAction::Clear, None);
 }
 
 fn translate_with_html(
@@ -286,6 +300,7 @@ fn translate_with_html(
     anchor: Option<Rect>,
     explicit: bool,
     target_action: TargetAction,
+    image: Option<arboard::ImageData<'static>>,
 ) {
     let text = crate::text::clean(&text);
     if text.is_empty() {
@@ -313,7 +328,8 @@ fn translate_with_html(
         if let Some(anchor) = anchor {
             popup.anchor = anchor;
         }
-        popup.generation += 1;
+        popup.next_result();
+        popup.image = image;
         popup.payload = json!({ "mode": "loading", "source": text });
         (popup.generation, popup.anchor)
     };
@@ -407,6 +423,7 @@ fn publish(app: &AppHandle, generation: u64, payload: Value) -> bool {
         }
         let mut payload = payload;
         if let Some(fields) = payload.as_object_mut() {
+            fields.insert("imageGeneration".into(), json!(popup.image.as_ref().map(|_| generation)));
             fields.insert("replaceable".into(), json!(popup.target != 0));
         }
         popup.payload = payload;
@@ -423,7 +440,7 @@ pub fn show_error(app: &AppHandle, message: &str, anchor: Option<Rect>) {
         if let Some(anchor) = anchor {
             popup.anchor = anchor;
         }
-        popup.generation += 1;
+        popup.next_result();
         popup.payload = json!({ "mode": "error", "source": "", "message": message });
         popup.anchor
     };
@@ -492,7 +509,7 @@ fn show_polish(app: &AppHandle, text: String, anchor: Option<Rect>) {
         if let Some(anchor) = anchor {
             popup.anchor = anchor;
         }
-        popup.generation += 1;
+        popup.next_result();
         (popup.generation, popup.anchor)
     };
     publish(app, generation, json!({ "mode": "polish", "source": text }));
@@ -512,10 +529,10 @@ pub fn popup_state(app: AppHandle) -> Value {
 pub fn popup_activate(app: AppHandle) {
     let pending = state(&app).popup.lock().pending.take();
     match pending {
-        Some(Pending::Text(text, context)) => translate_with_html(&app, text, None, context, None, true, TargetAction::Keep),
+        Some(Pending::Text(text, context)) => translate_with_html(&app, text, None, context, None, true, TargetAction::Keep, None),
         Some(Pending::NeedCopy) => {
             std::thread::spawn(move || match crate::clipboard::own(platform::selection_via_copy) {
-                Some(copied) => translate_with_html(&app, copied.text, copied.html, None, None, true, TargetAction::Keep),
+                Some(copied) => translate_with_html(&app, copied.text, copied.html, None, None, true, TargetAction::Keep, None),
                 None => show_error(&app, "Không lấy được văn bản ở ứng dụng này.", None),
             });
         }
@@ -640,6 +657,19 @@ pub async fn popup_replace(app: AppHandle, text: String) -> Result<&'static str,
     }
 }
 
+/// Only an explicit click for the current OCR result may copy its image.
+#[tauri::command]
+pub fn popup_copy_image(app: AppHandle, generation: u64) -> Result<(), String> {
+    let popup = state(&app).popup.lock();
+    if popup.generation != generation || popup.mode != Mode::Card {
+        return Err("OCR image is no longer available".into());
+    }
+    let image = popup.image.as_ref().ok_or("OCR image is no longer available")?;
+    crate::clipboard::own(|| {
+        arboard::Clipboard::new().and_then(|mut clipboard| clipboard.set_image(image.clone()))
+    }).map_err(|_| "Could not copy image".into())
+}
+
 #[tauri::command]
 pub fn copy_text(text: String) -> Result<(), String> {
     arboard::Clipboard::new()
@@ -650,6 +680,19 @@ pub fn copy_text(text: String) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn replacing_or_closing_result_releases_ocr_image() {
+        let mut popup = PopupState::default();
+        popup.image = Some(arboard::ImageData {
+            width: 1, height: 1, bytes: std::borrow::Cow::Owned(vec![1, 2, 3, 255]),
+        });
+        let old = popup.generation;
+        popup.next_result();
+        assert!(popup.image.is_none());
+        assert_ne!(popup.generation, old);
+        assert!(!popup.payload.to_string().contains("bytes"));
+    }
 
     const AREA: Rect = Rect { left: 0, top: 0, right: 1920, bottom: 1040 };
 

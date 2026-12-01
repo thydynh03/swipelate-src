@@ -485,6 +485,7 @@ pub fn run() {
             popup::popup_activate,
             popup::popup_resize,
             popup::popup_close,
+            popup::popup_copy_image,
             popup::popup_pin,
             popup::popup_lookup,
             popup::popup_polish,
