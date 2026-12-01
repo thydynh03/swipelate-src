@@ -142,6 +142,7 @@ unsafe fn bounding_rect(range: &IUIAutomationTextRange) -> Option<Rect> {
 pub fn selection_via_copy() -> Option<Copied> {
     let mut clipboard = arboard::Clipboard::new().ok()?;
     let saved_text = clipboard.get_text().ok();
+    let saved_html = clipboard_html();
     let saved_image = if saved_text.is_none() { clipboard.get_image().ok() } else { None };
     let before = unsafe { GetClipboardSequenceNumber() };
 
@@ -166,7 +167,11 @@ pub fn selection_via_copy() -> Option<Copied> {
     let html = text.as_ref().and_then(|_| clipboard_html());
 
     if let Some(previous) = saved_text {
-        let _ = clipboard.set_text(previous);
+        if let Some(html) = saved_html {
+            let _ = set_clipboard_html(&html, &previous);
+        } else {
+            let _ = clipboard.set_text(previous);
+        }
     } else if let Some(image) = saved_image {
         let _ = clipboard.set_image(image);
     }
