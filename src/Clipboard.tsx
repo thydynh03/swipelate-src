@@ -332,11 +332,9 @@ export default function Clipboard() {
   // 4 corners and 4 edges resize handlers
   const handleEdgeResize = (direction: "North" | "South" | "East" | "West" | "NorthEast" | "NorthWest" | "SouthEast" | "SouthWest") => (e: React.MouseEvent) => {
     e.preventDefault();
-    try {
-      getCurrentWindow().startResizeDragging(direction);
-    } catch {
-      // Fallback if not supported
-    }
+    void getCurrentWindow().startResizeDragging(direction).catch(() => {
+      console.error("Clipboard window resize failed");
+    });
   };
 
   const load = () => invoke<Item[]>("clipboard_list").then(setItems);
