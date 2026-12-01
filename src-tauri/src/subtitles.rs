@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 
 use crate::engine;
 use crate::settings::Settings;
@@ -157,7 +157,7 @@ struct Progress {
 /// Translates the subtitle file at `path` into the user's language and
 /// returns where the translation was written.
 pub async fn translate_file(app: &AppHandle, path: &Path) -> anyhow::Result<PathBuf> {
-    let settings = crate::effective(app);
+    let settings = app.state::<crate::AppState>().settings.read().clone();
     let output = output_path(path, &settings.primary_lang);
     // "film.vi.srt" would be written over itself.
     anyhow::ensure!(output != path, "File này đã mang tên của bản dịch ({})", settings.primary_lang);
