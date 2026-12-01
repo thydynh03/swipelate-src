@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -38,6 +39,7 @@ class WritingView extends StatefulWidget {
 }
 
 class _WritingViewState extends State<WritingView> {
+  bool get _ios => defaultTargetPlatform == TargetPlatform.iOS;
   final _storage = const FlutterSecureStorage();
   final _email = TextEditingController();
   final _otp = TextEditingController();
@@ -107,8 +109,10 @@ class _WritingViewState extends State<WritingView> {
       }
       if (mounted) {
         setState(() {
-          _error = failure.message;
-          _upgradeNeeded = failure.status == 402;
+          _error = _ios && failure.status == 402
+              ? 'Bạn đã dùng hết lượt hiện có.'
+              : failure.message;
+          _upgradeNeeded = !_ios && failure.status == 402;
         });
       }
     } on Exception {
@@ -178,6 +182,7 @@ class _WritingViewState extends State<WritingView> {
   }
 
   void _openUpgrade() {
+    if (_ios) return;
     final controller = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..loadRequest(Uri.parse('https://swipelate.com/pricing.html'));
@@ -408,6 +413,7 @@ class _WritingViewState extends State<WritingView> {
           '${field == 'pro_until' ? 'Pro đến' : 'Gia hạn đến'}: '
           '${date.toLocal().day}/${date.toLocal().month}/${date.toLocal().year}',
         ),
+    if (!_ios) ...[
     TextButton(
       onPressed: _openUpgrade,
       child: const Text('Nâng cấp Swipelate Pro'),
@@ -422,6 +428,7 @@ class _WritingViewState extends State<WritingView> {
       onPressed: _busy ? null : () => _working(_redeem),
       child: const Text('Áp dụng mã'),
     ),
+    ],
     const SizedBox(height: 6),
     LanguageButton(
       value: _language,
