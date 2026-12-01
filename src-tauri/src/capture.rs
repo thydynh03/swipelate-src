@@ -83,10 +83,10 @@ pub fn capture_region(app: AppHandle, x: i32, y: i32, width: i32, height: i32) {
                 log(format!("ocr: {} chars", text.chars().count()));
                 popup::translate_ocr(&app, text, rect, image);
             }
-            Ok(_) => popup::show_error(&app, "Không nhận ra chữ trong vùng đã chọn.", Some(rect)),
+            Ok(_) => popup::show_error(&app, crate::i18n::text("Không nhận ra chữ trong vùng đã chọn.", "No text was recognized in the selected region."), Some(rect)),
             Err(error) => {
                 log(format!("ocr failed: {}", crate::safe_error(error.as_ref())));
-                popup::show_error(&app, &format!("OCR lỗi: {error}"), Some(rect));
+                popup::show_error(&app, &crate::ui_format!("OCR lỗi: {error}", "OCR error: {error}"), Some(rect));
             }
         }
     });

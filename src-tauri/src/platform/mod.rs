@@ -12,7 +12,7 @@ pub(crate) struct CaptureUnavailable;
 
 impl std::fmt::Display for CaptureUnavailable {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("không chụp được màn hình")
+        f.write_str(crate::i18n::text("không chụp được màn hình", "could not capture the screen"))
     }
 }
 

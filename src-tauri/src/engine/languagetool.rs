@@ -77,7 +77,7 @@ pub fn apply(text: &str, json: &Value) -> (String, Vec<Change>) {
 }
 
 pub async fn check(text: &str, lang: &str) -> anyhow::Result<(String, Vec<Change>)> {
-    anyhow::ensure!(text.len() <= MAX_BYTES, "Văn bản quá dài cho LanguageTool (tối đa 20 KB)");
+    anyhow::ensure!(text.len() <= MAX_BYTES, "{}", crate::ui_format!("Văn bản quá dài cho LanguageTool (tối đa 20 KB)", "The text is too long for LanguageTool (maximum 20 KB)"));
     let response = super::http()
         .post(ENDPOINT)
         .timeout(Duration::from_secs(15))
@@ -87,9 +87,9 @@ pub async fn check(text: &str, lang: &str) -> anyhow::Result<(String, Vec<Change
         .await?;
     let status = response.status();
     if status.as_u16() == 429 {
-        anyhow::bail!("LanguageTool đang giới hạn số lần gọi, thử lại sau một phút");
+        anyhow::bail!("{}", crate::ui_format!("LanguageTool đang giới hạn số lần gọi, thử lại sau một phút", "LanguageTool is rate limiting requests; try again in a minute"));
     }
-    anyhow::ensure!(status.is_success(), "LanguageTool trả về lỗi {}", status.as_u16());
+    anyhow::ensure!(status.is_success(), "{}", crate::ui_format!("LanguageTool trả về lỗi {}", "LanguageTool returned error {}", status.as_u16()));
     Ok(apply(text, &response.json().await?))
 }
 

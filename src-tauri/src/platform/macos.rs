@@ -587,13 +587,13 @@ fn screen_access() -> anyhow::Result<()> {
         CGRequestScreenCaptureAccess();
     }
     anyhow::bail!(
-        "hãy cấp quyền Ghi màn hình (Screen Recording) cho Swipelate trong System Settings → Privacy & Security, rồi mở lại ứng dụng"
-    )
+        "{}", crate::ui_format!("hãy cấp quyền Ghi màn hình (Screen Recording) cho Swipelate trong System Settings → Privacy & Security, rồi mở lại ứng dụng", "Allow Screen Recording for Swipelate in System Settings → Privacy & Security, then reopen the app"
+    ))
 }
 
 /// A picture of a screen rectangle (physical pixels). Release it with `CGImageRelease`.
 unsafe fn screenshot(rect: Rect) -> anyhow::Result<*mut CGImageOpaque> {
-    anyhow::ensure!(rect.right > rect.left && rect.bottom > rect.top, "vùng chọn rỗng");
+    anyhow::ensure!(rect.right > rect.left && rect.bottom > rect.top, "{}", crate::ui_format!("vùng chọn rỗng", "empty selection"));
     screen_access()?;
     let factor = scale();
     let bounds = CGRect::new(
@@ -681,7 +681,7 @@ unsafe fn recognise(image: *mut CGImageOpaque, width: f64, height: f64) -> anyho
             let _: () = msg_send![handler, release];
             done.then_some(lines)
         });
-        let mut lines = lines.ok_or_else(|| anyhow::anyhow!("Vision không đọc được ảnh"))?;
+        let mut lines = lines.ok_or_else(|| anyhow::anyhow!("{}", crate::ui_format!("Vision không đọc được ảnh", "Vision could not read the image")))?;
         lines.sort_by_key(|(line, _)| (line.top, line.left));
         Ok(lines)
     }

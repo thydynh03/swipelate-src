@@ -63,7 +63,7 @@ fn load(dir: &Path) -> anyhow::Result<Model> {
         Session::builder(&env)
             .map_err(|e| anyhow!("{e}"))?
             .commit_from_file(dir.join(file))
-            .map_err(|e| anyhow!("Không nạp được {file}: {e}"))
+            .map_err(|e| anyhow!("{}", crate::ui_format!("Không nạp được {file}: {e}", "Could not load {file}: {e}")))
     };
     let vocab: String = serde_json::from_str(&std::fs::read_to_string(dir.join("vocab.json"))?)?;
     Ok(Model { encoder: session("vgg_encoder.onnx")?, decoder: session("vgg_decoder.onnx")?, chars: vocab.chars().collect() })
@@ -128,7 +128,7 @@ impl Model {
                 .map_err(|e| anyhow!("{e}"))?;
             let (_, scores) = owned(&outputs[0])?;
             if scores.len() < classes {
-                bail!("model OCR tiếng Việt có đầu ra không như mong đợi");
+                bail!("{}", crate::ui_format!("model OCR tiếng Việt có đầu ra không như mong đợi", "The Vietnamese OCR model returned unexpected output"));
             }
             let last = &scores[scores.len() - classes..];
             let token = last

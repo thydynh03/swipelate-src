@@ -175,12 +175,12 @@ pub async fn translate_file(app: &AppHandle, path: &Path) -> anyhow::Result<Path
     let settings = app.state::<crate::AppState>().settings.read().clone();
     let output = output_path(path, &settings.primary_lang);
     // "film.vi.srt" would be written over itself.
-    anyhow::ensure!(output != path, "File này đã mang tên của bản dịch ({})", settings.primary_lang);
+    anyhow::ensure!(output != path, "{}", crate::ui_format!("File này đã mang tên của bản dịch ({})", "This file already has the translated filename ({})", settings.primary_lang));
     let bytes = tokio::fs::read(path).await?;
     let parts = parse(&decode(&bytes));
     let texts: Vec<String> =
         parts.iter().filter_map(|part| if let Part::Cue { text, .. } = part { Some(text.clone()) } else { None }).collect();
-    anyhow::ensure!(!texts.is_empty(), "Không tìm thấy dòng phụ đề nào trong file");
+    anyhow::ensure!(!texts.is_empty(), "{}", crate::ui_format!("Không tìm thấy dòng phụ đề nào trong file", "No subtitle lines were found in the file"));
 
     let models = engine::offline::models_dir(app);
     let shown = path.display().to_string();

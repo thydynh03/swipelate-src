@@ -17,9 +17,9 @@ pub async fn lookup(word: &str) -> anyhow::Result<Lookup> {
     let url = format!("https://api.dictionaryapi.dev/api/v2/entries/en/{}", urlencoding::encode(word.trim()));
     let response = super::http().get(url).timeout(Duration::from_secs(4)).send().await?;
     if !response.status().is_success() {
-        anyhow::bail!("không có mục từ");
+        anyhow::bail!("{}", crate::ui_format!("không có mục từ", "no dictionary entry"));
     }
-    parse(&response.json().await?).ok_or_else(|| anyhow::anyhow!("không có mục từ"))
+    parse(&response.json().await?).ok_or_else(|| anyhow::anyhow!("{}", crate::ui_format!("không có mục từ", "no dictionary entry")))
 }
 
 /// Oxford Dictionaries API v2. Needs the user's own `app_id` and `app_key`.
@@ -36,9 +36,9 @@ pub async fn lookup_oxford(app_id: &str, app_key: &str, word: &str) -> anyhow::R
         .send()
         .await?;
     if !response.status().is_success() {
-        anyhow::bail!("Oxford trả về lỗi {}", response.status());
+        anyhow::bail!("{}", crate::ui_format!("Oxford trả về lỗi {}", "Oxford returned error {}", response.status()));
     }
-    parse_oxford(&response.json().await?).ok_or_else(|| anyhow::anyhow!("không có mục từ"))
+    parse_oxford(&response.json().await?).ok_or_else(|| anyhow::anyhow!("{}", crate::ui_format!("không có mục từ", "no dictionary entry")))
 }
 
 pub(crate) fn parse_oxford(json: &Value) -> Option<Lookup> {

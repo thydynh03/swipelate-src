@@ -385,7 +385,7 @@ fn grab(rect: Rect) -> anyhow::Result<(Vec<u8>, i32, i32)> {
         ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, SRCCOPY,
     };
     let (width, height) = (rect.right - rect.left, rect.bottom - rect.top);
-    anyhow::ensure!(width > 0 && height > 0, "vùng chọn rỗng");
+    anyhow::ensure!(width > 0 && height > 0, "{}", crate::ui_format!("vùng chọn rỗng", "empty selection"));
     unsafe {
         let screen = GetDC(None);
         let memory = CreateCompatibleDC(Some(screen));
@@ -409,7 +409,7 @@ fn grab(rect: Rect) -> anyhow::Result<(Vec<u8>, i32, i32)> {
         let _ = DeleteObject(bitmap.into());
         let _ = DeleteDC(memory);
         ReleaseDC(None, screen);
-        anyhow::ensure!(copied.is_ok() && rows > 0, "không chụp được màn hình");
+        anyhow::ensure!(copied.is_ok() && rows > 0, "{}", crate::ui_format!("không chụp được màn hình", "could not capture the screen"));
         Ok((pixels, width, height))
     }
 }
@@ -494,7 +494,7 @@ pub fn ocr_lines(rect: Rect, vietnamese: Option<&std::path::Path>) -> anyhow::Re
         BitmapAlphaMode::Premultiplied,
     )?;
     let engine = OcrEngine::TryCreateFromUserProfileLanguages()
-        .map_err(|_| anyhow::anyhow!("máy chưa cài gói ngôn ngữ OCR nào của Windows"))?;
+        .map_err(|_| anyhow::anyhow!("{}", crate::ui_format!("máy chưa cài gói ngôn ngữ OCR nào của Windows", "No Windows OCR language pack is installed")))?;
     let tag = engine.RecognizerLanguage().and_then(|l| l.LanguageTag()).map(|t| t.to_string()).unwrap_or_default();
     let latin = !["ja", "zh", "ko"].iter().any(|prefix| tag.starts_with(prefix));
     let result = engine.RecognizeAsync(&bitmap)?.join()?;
@@ -769,7 +769,7 @@ pub fn start_live_captions() -> anyhow::Result<bool> {
     let system = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into());
     std::process::Command::new(format!("{system}\\System32\\LiveCaptions.exe"))
         .spawn()
-        .map_err(|_| anyhow::anyhow!("Máy này không có Live Captions (cần Windows 11 22H2 trở lên)"))?;
+        .map_err(|_| anyhow::anyhow!("{}", crate::ui_format!("Máy này không có Live Captions (cần Windows 11 22H2 trở lên)", "Live Captions is unavailable (requires Windows 11 22H2 or later)")))?;
     Ok(true)
 }
 

@@ -108,9 +108,9 @@ impl Store {
     /// Puts an image placeholder on top with preview image data.
     pub fn add_image(&mut self, data_url: Option<String>, width: usize, height: usize, app: Option<String>) -> bool {
         let label = if width > 0 && height > 0 {
-            format!("[Ảnh {width}×{height}]")
+            crate::ui_format!("[Ảnh {width}×{height}]", "[Image {width}×{height}]")
         } else {
-            "[Ảnh]".to_string()
+            crate::i18n::text("[Ảnh]", "[Image]").to_string()
         };
         self.add_item(&label, None, true, data_url, app)
     }

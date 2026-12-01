@@ -45,7 +45,7 @@ pub async fn translate(text: &str, from: &str, to: &str) -> anyhow::Result<Trans
         super::google_used();
         if !response.status().is_success() {
             refused.store(true, Ordering::Relaxed);
-            anyhow::bail!("Google Translate trả về lỗi {}", response.status());
+            anyhow::bail!("{}", crate::ui_format!("Google Translate trả về lỗi {}", "Google Translate returned error {}", response.status()));
         }
         parse(&response.json().await?, from, to)
     };
@@ -59,7 +59,7 @@ pub async fn translate(text: &str, from: &str, to: &str) -> anyhow::Result<Trans
             .send()
             .await?;
         if !response.status().is_success() {
-            anyhow::bail!("Google Translate trả về lỗi {}", response.status());
+            anyhow::bail!("{}", crate::ui_format!("Google Translate trả về lỗi {}", "Google Translate returned error {}", response.status()));
         }
         parse_spare(&response.json().await?, from, to)
     };
@@ -101,7 +101,7 @@ pub(crate) fn parse_spare(json: &Value, from: &str, to: &str) -> anyhow::Result<
             engine: "google".into(),
             ..Default::default()
         }),
-        None => anyhow::bail!("Google Translate không trả về bản dịch"),
+        None => anyhow::bail!("{}", crate::ui_format!("Google Translate không trả về bản dịch", "Google Translate returned no translation")),
     }
 }
 
@@ -118,7 +118,7 @@ pub(crate) fn parse(json: &Value, from: &str, to: &str) -> anyhow::Result<Transl
         }
     }
     if text.trim().is_empty() {
-        anyhow::bail!("Google Translate không trả về bản dịch");
+        anyhow::bail!("{}", crate::ui_format!("Google Translate không trả về bản dịch", "Google Translate returned no translation"));
     }
 
     let dict = json

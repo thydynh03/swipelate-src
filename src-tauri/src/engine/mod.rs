@@ -163,7 +163,7 @@ async fn run_engine_raw(
         "openai" => {
             openai::translate(&settings.openai_base, &settings.openai_key, &settings.openai_model, text, from, to).await
         }
-        other => anyhow::bail!("Engine \"{other}\" chưa được hỗ trợ"),
+        other => anyhow::bail!("{}", crate::ui_format!("Engine \"{other}\" chưa được hỗ trợ", "Engine \"{other}\" is not supported")),
     }
 }
 
@@ -291,7 +291,7 @@ async fn run_fallbacks(
     crate::log(format!("engine {} failed: {}", settings.engine, crate::safe_error(first_error.as_ref())));
     for name in fallbacks(settings) {
         if let Ok(mut translation) = run_engine(name, settings, models, text, from, to).await {
-            translation.note = Some("Nguồn dịch chính không dịch được; đã dùng nguồn dự phòng.".to_string());
+            translation.note = Some(crate::i18n::text("Nguồn dịch chính không dịch được; đã dùng nguồn dự phòng.", "The primary translation engine failed; a fallback was used.").to_string());
             return Ok(translation);
         }
     }

@@ -23,6 +23,7 @@ mod popup;
 mod qa;
 mod sentence;
 mod settings;
+mod i18n;
 mod store;
 mod subtitles;
 mod telemetry;
@@ -295,6 +296,7 @@ fn save_settings(app: AppHandle, window: tauri::WebviewWindow, mut settings: Set
         settings.account_email = current.account_email.clone();
     }
     settings::save(&app, &settings).map_err(|e| e.to_string())?;
+    i18n::set_language(&settings.app_language);
     *app.state::<AppState>().settings.write() = settings;
     app.state::<AppState>().cache.lock().clear();
     let failed = register_hotkeys(&app);
@@ -553,6 +555,7 @@ pub fn run() {
             let updated = noted && !first_run && previous.as_deref() != Some(current.as_str());
             app.manage(UpdatedFrom(Mutex::new(updated.then(|| previous.unwrap_or_default()))));
             let loaded = settings::load(&handle);
+            i18n::set_language(&loaded.app_language);
             if first_run {
                 let _ = settings::save(&handle, &loaded);
                 // Runs in the background from sign-in by default; the settings can turn it off.

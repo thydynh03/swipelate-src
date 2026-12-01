@@ -130,13 +130,13 @@ fn acquire_model(dir: &Path) -> anyhow::Result<(Arc<Mutex<Model>>, ModelGuard)> 
 
     prune_idle_models(Duration::from_secs(300));
     let config: Value = serde_json::from_str(&fs::read_to_string(dir.join("config.json"))?)?;
-    let id = |key: &str| config.get(key).and_then(Value::as_i64).ok_or_else(|| anyhow!("config.json thiếu {key}"));
+    let id = |key: &str| config.get(key).and_then(Value::as_i64).ok_or_else(|| anyhow!("{}", crate::ui_format!("config.json thiếu {key}", "config.json is missing {key}")));
     let env = super::ort_env()?;
     let session = |file: &str| -> anyhow::Result<Session> {
         Session::builder(&env)
             .map_err(|e| anyhow!("{e}"))?
             .commit_from_file(dir.join(file))
-            .map_err(|e| anyhow!("Không nạp được {file}: {e}"))
+            .map_err(|e| anyhow!("{}", crate::ui_format!("Không nạp được {file}: {e}", "Could not load {file}: {e}")))
     };
     let model = Model {
         encoder: session("encoder_model_quantized.onnx")?,
@@ -305,7 +305,7 @@ pub fn translate(root: &Path, text: &str, from: &str, to: &str) -> anyhow::Resul
     // Without a network detector, unmarked Latin text is taken as English.
     let from = if from == "auto" { lang::guess(text).unwrap_or_else(|| "en".into()) } else { from.to_string() };
     if from == to {
-        bail!("Văn bản đã ở ngôn ngữ đích");
+        bail!("{}", crate::ui_format!("Văn bản đã ở ngôn ngữ đích", "The text is already in the target language"));
     }
     // Bare words: the bundled word list beats the sentence model.
     if let Some(found) = from_wordbook(text, &from, to) {
@@ -315,10 +315,10 @@ pub fn translate(root: &Path, text: &str, from: &str, to: &str) -> anyhow::Resul
     // out as one word repeated twenty times). Failing here lets an online
     // engine answer when there is a network.
     if lang::is_single_word(text) && [from.as_str(), to].iter().all(|code| ["en", "vi"].contains(code)) {
-        bail!("Từ này không có trong từ điển offline; cần mạng để tra");
+        bail!("{}", crate::ui_format!("Từ này không có trong từ điển offline; cần mạng để tra", "This word is not in the offline dictionary; an internet connection is required"));
     }
     let steps = route(root, &from, to)
-        .ok_or_else(|| anyhow!("Chưa tải model offline {} → {}", from.to_uppercase(), to.to_uppercase()))?;
+        .ok_or_else(|| anyhow!("{}", crate::ui_format!("Chưa tải model offline {} → {}", "The offline model {} → {} has not been downloaded", from.to_uppercase(), to.to_uppercase())))?;
     let mut current = text.to_string();
     for dir in &steps {
         current = translate_with(dir, &current).with_context(|| format!("model {}", dir.display()))?;
@@ -328,7 +328,7 @@ pub fn translate(root: &Path, text: &str, from: &str, to: &str) -> anyhow::Resul
         from,
         to: to.to_string(),
         engine: "offline".into(),
-        note: (steps.len() > 1).then(|| "Dịch qua trung gian tiếng Anh.".to_string()),
+        note: (steps.len() > 1).then(|| crate::i18n::text("Dịch qua trung gian tiếng Anh.", "Translated via English.").to_string()),
         ..Default::default()
     })
 }
@@ -427,7 +427,7 @@ fn pair_of(id: &str) -> Result<(&'static str, &'static str), String> {
         .iter()
         .copied()
         .find(|(from, to)| format!("{from}-{to}") == id)
-        .ok_or_else(|| format!("Không có model {id}"))
+        .ok_or_else(|| crate::ui_format!("Không có model {id}", "No model named {id}"))
 }
 
 /// Downloads one model's files into `dir`, reporting progress in permille.
@@ -450,7 +450,7 @@ pub async fn download_files(
         let url = format!("{base_url}/{file}");
         let response = client.get(&url).send().await?;
         if !response.status().is_success() {
-            bail!("Tải {file} lỗi {}", response.status());
+            bail!("{}", crate::ui_format!("Tải {file} lỗi {}", "Downloading {file} failed: {}", response.status()));
         }
         let length = response.content_length().unwrap_or(0);
         let name = file.rsplit('/').next().unwrap_or(file);
@@ -468,7 +468,7 @@ pub async fn download_files(
         }
         drop(out);
         if length > 0 && received != length {
-            bail!("Tải {file} bị ngắt giữa chừng");
+            bail!("{}", crate::ui_format!("Tải {file} bị ngắt giữa chừng", "Downloading {file} was interrupted"));
         }
         crate::file_move::replace(&partial, &dir.join(name))?;
         base += share;
@@ -539,7 +539,7 @@ pub fn from_wordbook(text: &str, from: &str, to: &str) -> Option<Translation> {
         to: to.to_string(),
         engine: "offline".into(),
         phonetic: found.phonetic,
-        note: found.stem.map(|stem| format!("Nghĩa của từ gốc “{stem}”.")),
+        note: found.stem.map(|stem| crate::ui_format!("Nghĩa của từ gốc “{stem}”.", "Meaning of the root word “{stem}”.")),
         dict: found.senses,
         ..Default::default()
     })

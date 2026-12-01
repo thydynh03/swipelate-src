@@ -310,7 +310,7 @@ fn translate_with_html(
         };
         match action {
             EmptyTextAction::KeepPinned => {}
-            EmptyTextAction::ShowError => show_error(app, "Không tìm thấy văn bản đang bôi đen.", anchor),
+            EmptyTextAction::ShowError => show_error(app, crate::i18n::text("Không tìm thấy văn bản đang bôi đen.", "No selected text found."), anchor),
             EmptyTextAction::Dismiss => dismiss(app),
         }
         return;
@@ -471,7 +471,7 @@ pub fn translate_selection(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || match read_selection() {
         (Some(text), html, context, anchor, _) => translate_selected_rich(&app, text, html, context, anchor),
-        (None, _, _, _, pointer) => show_error(&app, "Không tìm thấy văn bản đang bôi đen.", Some(pointer)),
+        (None, _, _, _, pointer) => show_error(&app, crate::i18n::text("Không tìm thấy văn bản đang bôi đen.", "No selected text found."), Some(pointer)),
     });
 }
 
@@ -487,14 +487,14 @@ pub fn polish_selection(app: &AppHandle) {
                     popup.mode == Mode::Card && popup.pinned
                 };
                 if !pinned {
-                    show_error(&app, "Không tìm thấy văn bản đang bôi đen.", Some(anchor));
+                    show_error(&app, crate::i18n::text("Không tìm thấy văn bản đang bôi đen.", "No selected text found."), Some(anchor));
                 }
                 return;
             }
             state(&app).popup.lock().target = platform::foreground_handle();
             show_polish(&app, cleaned, Some(anchor));
         }
-        (None, _, _, _, pointer) => show_error(&app, "Không tìm thấy văn bản đang bôi đen.", Some(pointer)),
+        (None, _, _, _, pointer) => show_error(&app, crate::i18n::text("Không tìm thấy văn bản đang bôi đen.", "No selected text found."), Some(pointer)),
     });
 }
 
@@ -533,7 +533,7 @@ pub fn popup_activate(app: AppHandle) {
         Some(Pending::NeedCopy) => {
             std::thread::spawn(move || match crate::clipboard::own(platform::selection_via_copy) {
                 Some(copied) => translate_with_html(&app, copied.text, copied.html, None, None, true, TargetAction::Keep, None),
-                None => show_error(&app, "Không lấy được văn bản ở ứng dụng này.", None),
+                None => show_error(&app, crate::i18n::text("Không lấy được văn bản ở ứng dụng này.", "Could not get text from this application."), None),
             });
         }
         None => hide(&app),
@@ -643,7 +643,7 @@ pub async fn popup_polish(
 pub async fn popup_replace(app: AppHandle, text: String) -> Result<&'static str, String> {
     let target = state(&app).popup.lock().target;
     if target == 0 {
-        return Err("Không biết văn bản này được bôi đen ở đâu".into());
+        return Err(crate::i18n::text("Không biết văn bản này được bôi đen ở đâu", "The source of this text selection is unknown").into());
     }
     let pasted = tauri::async_runtime::spawn_blocking(move || crate::clipboard::replace_in(target, &text))
         .await
@@ -662,9 +662,9 @@ pub async fn popup_replace(app: AppHandle, text: String) -> Result<&'static str,
 pub fn popup_copy_image(app: AppHandle, generation: u64) -> Result<(), String> {
     let popup = state(&app).popup.lock();
     if popup.generation != generation || popup.mode != Mode::Card {
-        return Err("OCR image is no longer available".into());
+        return Err(crate::i18n::text("Ảnh OCR không còn khả dụng", "OCR image is no longer available").into());
     }
-    let image = popup.image.as_ref().ok_or("OCR image is no longer available")?;
+    let image = popup.image.as_ref().ok_or(crate::i18n::text("Ảnh OCR không còn khả dụng", "OCR image is no longer available"))?;
     crate::clipboard::own(|| {
         arboard::Clipboard::new().and_then(|mut clipboard| clipboard.set_image(image.clone()))
     }).map_err(|_| "Could not copy image".into())

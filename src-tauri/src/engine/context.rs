@@ -56,11 +56,11 @@ pub fn parse_answer(raw: &str) -> anyhow::Result<Explained> {
         (Some(start), Some(end)) if start < end => &raw[start..=end],
         _ => raw.trim(),
     };
-    let json: Value = serde_json::from_str(trimmed).map_err(|_| anyhow::anyhow!("AI trả về dữ liệu không đúng định dạng"))?;
+    let json: Value = serde_json::from_str(trimmed).map_err(|_| anyhow::anyhow!("{}", crate::ui_format!("AI trả về dữ liệu không đúng định dạng", "AI returned malformed data")))?;
     let field = |name: &str| json.get(name).and_then(Value::as_str).unwrap_or_default().trim().to_string();
     let highlight = Some(field("highlight")).filter(|s| !s.is_empty());
     let explained = Explained { meaning: field("meaning"), sentence: field("sentence"), highlight };
-    anyhow::ensure!(!explained.meaning.is_empty() && !explained.sentence.is_empty(), "AI không trả lời");
+    anyhow::ensure!(!explained.meaning.is_empty() && !explained.sentence.is_empty(), "{}", crate::ui_format!("AI không trả lời", "AI returned no answer"));
     Ok(explained)
 }
 

@@ -39,13 +39,13 @@ pub fn parse(json: &Value) -> anyhow::Result<String> {
         .and_then(Value::as_str)
         .map(str::trim)
         .unwrap_or_default();
-    anyhow::ensure!(!text.is_empty(), "API không trả về bản dịch");
+    anyhow::ensure!(!text.is_empty(), "{}", crate::ui_format!("API không trả về bản dịch", "The API returned no translation"));
     Ok(text.to_string())
 }
 
 pub async fn translate(base: &str, key: &str, model: &str, text: &str, from: &str, to: &str) -> anyhow::Result<Translation> {
     let (base, key, model) = (base.trim().trim_end_matches('/'), key.trim(), model.trim());
-    anyhow::ensure!(!base.is_empty() && !model.is_empty(), "Chưa nhập địa chỉ API và tên model trong Cài đặt");
+    anyhow::ensure!(!base.is_empty() && !model.is_empty(), "{}", crate::ui_format!("Chưa nhập địa chỉ API và tên model trong Cài đặt", "Enter an API address and model name in Settings"));
     let source = if from == "auto" { "the language it is written in" } else { language(from) };
     let system = format!(
         "You are a translation engine. Translate the user's text from {source} into {}. \
@@ -65,7 +65,7 @@ pub async fn translate(base: &str, key: &str, model: &str, text: &str, from: &st
     }
     let response = request.send().await?;
     if !response.status().is_success() {
-        anyhow::bail!("API trả về lỗi {}", response.status());
+        anyhow::bail!("{}", crate::ui_format!("API trả về lỗi {}", "The API returned error {}", response.status()));
     }
     Ok(Translation {
         text: parse(&response.json().await?)?,
@@ -99,7 +99,7 @@ pub(crate) async fn chat(settings: &Settings, messages: Value) -> anyhow::Result
         request = request.bearer_auth(key);
     }
     let response = request.send().await?;
-    anyhow::ensure!(response.status().is_success(), "API trả về lỗi {}", response.status());
+    anyhow::ensure!(response.status().is_success(), "{}", crate::ui_format!("API trả về lỗi {}", "The API returned error {}", response.status()));
     Ok(response.json().await?)
 }
 
