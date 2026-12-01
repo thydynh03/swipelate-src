@@ -565,6 +565,7 @@ export default function Settings() {
                       value={formatHotkey(config.window_hotkey)}
                       onKeyDown={(e) => {
                         e.preventDefault();
+                        if (e.key === "Backspace" || e.key === "Delete") return update({ window_hotkey: "" });
                         const shortcut = shortcutFrom(e);
                         if (shortcut) update({ window_hotkey: shortcut });
                       }}
@@ -579,6 +580,7 @@ export default function Settings() {
                       value={formatHotkey(config.live_hotkey)}
                       onKeyDown={(e) => {
                         e.preventDefault();
+                        if (e.key === "Backspace" || e.key === "Delete") return update({ live_hotkey: "" });
                         const shortcut = shortcutFrom(e);
                         if (shortcut) update({ live_hotkey: shortcut });
                       }}
@@ -933,20 +935,31 @@ export default function Settings() {
             ) : (
               <>
                 <div className="row-buttons">
-                  <button
-                    onClick={async () => {
-                      const count = await invoke<number>("history_clear_older_than", { days: 30 });
-                      setStatus(appLang === "en" ? `Cleaned ${count} entries older than 30 days.` : `Đã dọn dẹp ${count} mục cũ hơn 30 ngày.`);
-                      setHistory(await invoke<HistoryEntry[]>("history_list"));
-                    }}
-                  >
-                    {t.clear_older_30}
-                  </button>
+                  {(() => {
+                    const retentionDays = config.history_retention_days > 0 ? config.history_retention_days : 30;
+                    return (
+                      <button
+                        onClick={async () => {
+                          const count = await invoke<number>("history_clear_older_than", { days: retentionDays });
+                          setStatus(
+                            appLang === "en"
+                              ? `Cleaned ${count} entries older than ${retentionDays} days.`
+                              : `Đã dọn dẹp ${count} mục cũ hơn ${retentionDays} ngày.`,
+                          );
+                          setHistory(await invoke<HistoryEntry[]>("history_list"));
+                        }}
+                      >
+                        {t.clear_older_days(retentionDays)}
+                      </button>
+                    );
+                  })()}
                   {historyNeedle && (
                     <button
                       className="danger"
                       onClick={async () => {
                         const count = await invoke<number>("history_clear_matches", { query: historyQuery.trim() });
+                        setHistoryQuery("");
+                        setHistoryVisibleCount(40);
                         setStatus(appLang === "en" ? `Deleted ${count} search matches.` : `Đã xoá ${count} mục tìm kiếm.`);
                         setHistory(await invoke<HistoryEntry[]>("history_list"));
                       }}
