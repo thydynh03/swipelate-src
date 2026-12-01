@@ -1,5 +1,17 @@
 export type DictEntry = { pos: string; terms: string[] };
 
+export type RichRun = {
+  text: string;
+  bold: boolean;
+  italic: boolean;
+  underline: boolean;
+};
+
+export type RichText = {
+  source: RichRun[];
+  result: RichRun[];
+};
+
 export type Translation = {
   text: string;
   from: string;
@@ -10,6 +22,7 @@ export type Translation = {
   definitions: DictEntry[];
   note: string | null;
   context?: TranslationContext | null;
+  rich?: RichText | null;
 };
 
 export type TranslationContext = {

@@ -1,8 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { ENGINE_NAMES, PopupState } from "./types";
+import { ENGINE_NAMES, PopupState, RichRun } from "./types";
 import Polish from "./Polish";
 import { AppLanguage, useT } from "./i18n";
 import triggerIcon from "./assets/trigger-icon.svg";
@@ -21,6 +21,107 @@ function tokens(text: string): string[] {
   return text.split(/(\s+)/).filter((t) => t.length > 0);
 }
 
+/** Validates rich runs against the expected plain string. */
+function validRuns(runs: RichRun[] | null | undefined, plain: string): RichRun[] | null {
+  if (!Array.isArray(runs) || runs.length === 0) return null;
+  let joined = "";
+  for (const run of runs) {
+    if (typeof run?.text !== "string") return null;
+    joined += run.text;
+  }
+  return joined === plain ? runs : null;
+}
+
+/** Truncates rich runs to a character budget without breaking formatting flags. */
+function sliceRuns(runs: RichRun[], limit: number): RichRun[] {
+  const out: RichRun[] = [];
+  let remaining = limit;
+  for (const run of runs) {
+    if (remaining <= 0) break;
+    if (run.text.length <= remaining) {
+      out.push(run);
+      remaining -= run.text.length;
+    } else {
+      out.push({ ...run, text: run.text.slice(0, remaining) });
+      remaining = 0;
+    }
+  }
+  return out;
+}
+
+type TokenWithRuns = { text: string; isWord: boolean; runs: RichRun[] };
+
+/** Groups rich runs into whole words and whitespace gaps so word lookup spans run boundaries. */
+function tokenizeRuns(runs: RichRun[]): TokenWithRuns[] {
+  const plain = runs.map((r) => r.text).join("");
+  const parts = tokens(plain);
+  const out: TokenWithRuns[] = [];
+  let rIdx = 0;
+  let rOff = 0;
+  for (const part of parts) {
+    let need = part.length;
+    const partRuns: RichRun[] = [];
+    while (need > 0 && rIdx < runs.length) {
+      const cur = runs[rIdx];
+      const avail = cur.text.length - rOff;
+      const take = Math.min(need, avail);
+      if (take > 0) {
+        partRuns.push({ ...cur, text: cur.text.slice(rOff, rOff + take) });
+      }
+      rOff += take;
+      need -= take;
+      if (rOff >= cur.text.length) {
+        rIdx++;
+        rOff = 0;
+      }
+    }
+    out.push({ text: part, isWord: part.trim().length > 0, runs: partRuns });
+  }
+  return out;
+}
+
+function renderRun(run: RichRun, key: number): ReactNode {
+  let node: ReactNode = run.text;
+  if (run.underline) node = <u>{node}</u>;
+  if (run.italic) node = <em>{node}</em>;
+  if (run.bold) node = <strong>{node}</strong>;
+  return node === run.text ? run.text : <Fragment key={key}>{node}</Fragment>;
+}
+
+/** Populates the hidden measurement node via DOM APIs (never HTML injection). */
+function fillMeasure(node: HTMLElement, plain: string, runs: RichRun[] | null, limit: number, suffix?: string) {
+  node.textContent = "";
+  if (!runs) {
+    node.append(document.createTextNode(plain.slice(0, limit)));
+  } else {
+    for (const run of sliceRuns(runs, limit)) {
+      let el: Node = document.createTextNode(run.text);
+      if (run.underline) {
+        const u = document.createElement("u");
+        u.append(el);
+        el = u;
+      }
+      if (run.italic) {
+        const em = document.createElement("em");
+        em.append(el);
+        el = em;
+      }
+      if (run.bold) {
+        const strong = document.createElement("strong");
+        strong.append(el);
+        el = strong;
+      }
+      node.append(el);
+    }
+  }
+  if (suffix) {
+    const button = document.createElement("span");
+    button.className = "source-toggle";
+    button.textContent = suffix;
+    node.append(button);
+  }
+}
+
 import { IconBack, IconBookmark, IconCheck, IconClose, IconCopy, IconPin, IconPolish, IconSpeak, IconTranslate } from "./icons";
 
 /** The sentence with every occurrence of the word marked. */
@@ -37,8 +138,8 @@ function Highlight({ text, word }: { text: string; word: string }) {
 }
 
 /** Measure the actual rendered source, including the inline toggle. */
-function CollapsibleSource({ text, clickable, lookup, more, less, onResize }: {
-  text: string; clickable: boolean; lookup: (word: string) => void;
+function CollapsibleSource({ text, runs, clickable, lookup, more, less, onResize }: {
+  text: string; runs: RichRun[] | null; clickable: boolean; lookup: (word: string) => void;
   more: string; less: string; onResize: () => void;
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -52,19 +153,15 @@ function CollapsibleSource({ text, clickable, lookup, more, less, onResize }: {
       const lineHeight = parseFloat(getComputedStyle(node).lineHeight);
       if (!Number.isFinite(lineHeight) || lineHeight <= 0) return;
       const height = lineHeight * 3;
-      node.textContent = text;
+      fillMeasure(node, text, runs, text.length);
       if (node.getBoundingClientRect().height <= height + 1) {
         setLimit(text.length);
         return;
       }
       let low = 0, high = text.length;
-      const button = document.createElement("span");
-      button.className = "source-toggle";
-      button.textContent = more;
       while (low < high) {
         const mid = Math.ceil((low + high) / 2);
-        node.textContent = text.slice(0, mid);
-        node.append(button);
+        fillMeasure(node, text, runs, mid, more);
         if (node.getBoundingClientRect().height <= height + 1) low = mid;
         else high = mid - 1;
       }
@@ -77,7 +174,7 @@ function CollapsibleSource({ text, clickable, lookup, more, less, onResize }: {
       } else {
         setLimit(trimmed || low);
       }
-      node.textContent = text;
+      fillMeasure(node, text, runs, text.length);
     };
     update();
     const observer = new ResizeObserver(update);
@@ -89,31 +186,36 @@ function CollapsibleSource({ text, clickable, lookup, more, less, onResize }: {
       active = false;
       observer.disconnect();
     };
-  }, [text, more]);
+  }, [text, runs, more]);
   useLayoutEffect(onResize, [expanded, limit]);
   const overflow = limit < text.length;
   const visible = expanded ? text : text.slice(0, limit);
+  const visibleRuns = runs
+    ? (expanded ? runs : sliceRuns(runs, limit))
+    : (visible ? [{ text: visible, bold: false, italic: false, underline: false }] : []);
   return <div className="source-wrap">
     <p className="source source-measure" ref={measure} aria-hidden="true" />
     <p className="source">
-      {tokens(visible).map((word, i) => clickable && word.trim()
+      {tokenizeRuns(visibleRuns).map((tok, i) => clickable && tok.isWord
         ? (
           <span
             key={i}
             className="word"
             role="button"
             tabIndex={0}
-            onClick={() => lookup(word)}
+            onClick={() => lookup(tok.text)}
             onKeyDown={(e) => {
               if (e.key === "Enter" || e.key === " ") {
                 e.preventDefault();
-                lookup(word);
+                lookup(tok.text);
               }
             }}
           >
-            {word}
+            {tok.runs.map((run, j) => renderRun(run, j))}
           </span>
-        ) : word)}
+        ) : (
+          <Fragment key={i}>{tok.runs.map((run, j) => renderRun(run, j))}</Fragment>
+        ))}
       {overflow && <button type="button" className="source-toggle" aria-expanded={expanded}
         onClick={() => setExpanded(!expanded)}>{expanded ? less : more}</button>}
     </p>
@@ -216,6 +318,8 @@ export default function Popup() {
 
   const source = state.source;
   const result = state.mode === "result" ? state.result : null;
+  const sourceRuns = result ? validRuns(result.rich?.source, source) : null;
+  const resultRuns = result ? validRuns(result.rich?.result, result.text) : null;
   const shownContext = result?.context?.sentence ?? null;
   const words = tokens(source);
   const clickable = state.mode !== "polish" && words.filter((w) => w.trim()).length > 1;
@@ -353,7 +457,7 @@ export default function Popup() {
       </header>
 
       <div className="popup-body">
-      {source && <CollapsibleSource key={`${sourceSession}|${source}`} text={source}
+      {source && <CollapsibleSource key={`${sourceSession}|${source}`} text={source} runs={sourceRuns}
         clickable={clickable} lookup={lookup} more={t.popup_see_more} less={t.popup_see_less} onResize={fit} />}
       {result?.phonetic && <span className="phonetic"> /{result.phonetic}/</span>}
 
@@ -363,7 +467,7 @@ export default function Popup() {
 
       {result && (
         <>
-          <p className="result">{result.text}</p>
+          <p className="result">{resultRuns ? resultRuns.map((run, i) => renderRun(run, i)) : result.text}</p>
           {result.context && (
             <div className="context">
               <p className="context-label">{result.context.meaning ? t.context_meaning : t.context_in_sentence}</p>
