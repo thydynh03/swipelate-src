@@ -358,7 +358,7 @@ fn translate_with_html(
                     if let Some(sentence) = &context {
                         match engine::context::explain(&settings, &models, &text, sentence, &translation.to, Some(&translation.text)).await {
                             Ok(found) => translation.context = Some(found),
-                            Err(error) => log(format!("context failed: {error:#}")),
+                            Err(error) => log(format!("context failed: {}", crate::safe_error(error.as_ref()))),
                         }
                     }
                     Ok(translation)
@@ -366,7 +366,7 @@ fn translate_with_html(
                 // The dictionary's answer is already on screen: better than an error.
                 Err(error) => match preview {
                     Some(found) => {
-                        log(format!("translate failed, keeping the dictionary's answer: {error:#}"));
+                        log(format!("translate failed, keeping the dictionary's answer: {}", crate::safe_error(error.as_ref())));
                         Ok(found)
                     }
                     None => Err(error),
@@ -386,7 +386,7 @@ fn translate_with_html(
                 json!({ "mode": "result", "source": text, "result": translation })
             }
             Err(error) => {
-                log(format!("translate failed: {error:#}"));
+                log(format!("translate failed: {}", crate::safe_error(error.as_ref())));
                 json!({ "mode": "error", "source": text, "message": error.to_string() })
             }
         };
@@ -441,7 +441,7 @@ fn read_selection() -> (Option<String>, Option<String>, Option<String>, Rect, Re
             None => (None, None, None, None),
         },
     };
-    log(format!("hotkey: text={:?} rect={:?}", text.as_deref().map(preview), rect));
+    log(format!("hotkey: {} chars, rect={}", text.as_deref().unwrap_or_default().chars().count(), rect.is_some()));
     (text, html, context, rect.unwrap_or(pointer), pointer)
 }
 
@@ -494,10 +494,6 @@ fn show_polish(app: &AppHandle, text: String, anchor: Option<Rect>) {
     publish(app, generation, json!({ "mode": "polish", "source": text }));
     place(app, anchor, CARD_WIDTH, LOADING_HEIGHT);
     show(app);
-}
-
-pub fn preview(text: &str) -> String {
-    text.chars().take(60).collect()
 }
 
 // ---------------------------------------------------------------- commands
@@ -594,7 +590,7 @@ pub async fn popup_polish(
             Ok(polished)
         }
         Err(error) => {
-            log(format!("polish failed: {error:#}"));
+            log(format!("polish failed: {}", crate::safe_error(error.as_ref())));
             Err(error.to_string())
         }
     }

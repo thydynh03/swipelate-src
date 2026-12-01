@@ -76,18 +76,18 @@ pub fn capture_region(app: AppHandle, x: i32, y: i32, width: i32, height: i32) {
         std::thread::sleep(std::time::Duration::from_millis(180));
         // Save the captured screenshot into the system clipboard so the user can paste it.
         if let Err(error) = platform::copy_screenshot(rect) {
-            log(format!("copy_screenshot error: {error:#}"));
+            log(format!("copy_screenshot error: {}", crate::safe_error(error.as_ref())));
         }
         let models = crate::engine::offline::models_dir(&app);
         let vietnamese = crate::engine::ocr_vi::installed(&models).then_some(models.as_path());
         match platform::ocr_lines(rect, vietnamese).map(join_lines) {
             Ok(text) if !text.trim().is_empty() => {
-                log(format!("ocr: {:?}", popup::preview(&text)));
+                log(format!("ocr: {} chars", text.chars().count()));
                 popup::translate_text(&app, text, Some(rect));
             }
             Ok(_) => popup::show_error(&app, "Không nhận ra chữ trong vùng đã chọn.", Some(rect)),
             Err(error) => {
-                log(format!("ocr failed: {error:#}"));
+                log(format!("ocr failed: {}", crate::safe_error(error.as_ref())));
                 popup::show_error(&app, &format!("OCR lỗi: {error}"), Some(rect));
             }
         }
@@ -277,7 +277,7 @@ pub fn start_window(app: &AppHandle) {
         let blocks = match read_blocks(target, &settings, &models) {
             Ok(blocks) => blocks,
             Err(error) => {
-                log(format!("window ocr failed: {error:#}"));
+                log(format!("window ocr failed: {}", crate::safe_error(error.as_ref())));
                 popup::show_error(&app, &format!("OCR lỗi: {error}"), None);
                 return;
             }
@@ -749,8 +749,10 @@ const LISTEN_SETTLE: Duration = Duration::from_millis(600);
 const LISTEN_SILENCE: Duration = Duration::from_secs(6);
 
 fn listen(app: AppHandle, session: u64, screen: Rect) {
+    // Pin the foreground app profile for this listening session.
+    let settings = crate::effective(&app);
     // Only the translation is wanted: the captions listen from outside the screen.
-    let hide = app.state::<crate::AppState>().settings.read().listen_hide_captions && !DOWNLOADING.load(Ordering::SeqCst);
+    let hide = settings.listen_hide_captions && !DOWNLOADING.load(Ordering::SeqCst);
     let models = crate::engine::offline::models_dir(&app);
     let alive = || SESSION.load(Ordering::SeqCst) == session;
     let mut listening = Listening::new(Instant::now());
@@ -790,16 +792,15 @@ fn listen(app: AppHandle, session: u64, screen: Rect) {
             heard = caption.text.clone();
             changed = Instant::now();
             if std::env::var_os("QT_LISTEN_TRACE").is_some() {
-                log(format!("listen: heard {:?}", heard.chars().rev().take(70).collect::<Vec<_>>().into_iter().rev().collect::<String>()));
+                log(format!("listen: heard {} chars", heard.chars().count()));
             }
         }
-        let settings = crate::effective(&app);
         let text = listening.hear(&caption.text, Instant::now(), |text| {
             let started = Instant::now();
             let translated = tauri::async_runtime::block_on(crate::engine::translate_text(&settings, &models, text))
                 .map(|found| found.text)
                 .unwrap_or_default();
-            log(format!("listen: {:?} in {} ms", popup::preview(text), started.elapsed().as_millis()));
+            log(format!("listen: {} chars in {} ms", text.chars().count(), started.elapsed().as_millis()));
             translated
         });
 
@@ -825,7 +826,7 @@ fn listen(app: AppHandle, session: u64, screen: Rect) {
         if alive() && shown.as_ref() != Some(&frame) {
             if std::env::var_os("QT_LISTEN_TRACE").is_some() {
                 let text = frame.first().map(|block| block.text.as_str()).unwrap_or("");
-                log(format!("listen: showing {text:?}, {} ms after the captions changed", changed.elapsed().as_millis()));
+                log(format!("listen: showing {} chars, {} ms after the captions changed", text.chars().count(), changed.elapsed().as_millis()));
             }
             let _ = app.emit_to(LABEL, "live-frame", frame.clone());
             shown = Some(frame);
@@ -838,30 +839,12 @@ fn listen(app: AppHandle, session: u64, screen: Rect) {
     }
 }
 
-/// Translations of earlier live sessions, per engine and language, so text
-/// that returns (menus, items, repeated lines of a game) needs no request.
-fn memory_path(app: &AppHandle) -> Option<std::path::PathBuf> {
-    Some(app.path().app_data_dir().ok()?.join("live-memory.json"))
-}
-
-type Memory = HashMap<String, HashMap<String, String>>;
-
-fn load_memory(app: &AppHandle, scope: &str) -> HashMap<String, String> {
-    let all: Option<Memory> =
-        memory_path(app).and_then(|path| std::fs::read(path).ok()).and_then(|bytes| serde_json::from_slice(&bytes).ok());
-    all.and_then(|mut all| all.remove(scope)).unwrap_or_default()
-}
-
-fn save_memory(app: &AppHandle, scope: &str, cache: &HashMap<String, String>) {
-    let Some(path) = memory_path(app) else { return };
-    let mut all: Memory = std::fs::read(&path).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
-    // Failed texts are remembered as empty only for the session.
-    let kept = cache.iter().filter(|(_, translation)| !translation.is_empty()).map(|(text, translation)| (text.clone(), translation.clone()));
-    all.insert(scope.to_string(), kept.take(LIVE_CACHE).collect());
-    if let Ok(json) = serde_json::to_vec(&all) {
-        if let Err(error) = std::fs::write(&path, json) {
-            log(format!("live: memory not saved: {error}"));
-        }
+/// Remove caches written by earlier releases; live translations now stay in RAM.
+pub fn remove_legacy_memory(app: &AppHandle) {
+    let _ = std::fs::remove_file(crate::settings::data_dir(app).join("live-memory.json"));
+    // Old releases bypassed data_dir (including its debug override).
+    if let Ok(dir) = app.path().app_data_dir() {
+        let _ = std::fs::remove_file(dir.join("live-memory.json"));
     }
 }
 
@@ -987,10 +970,7 @@ fn backdrop(picture: &(Vec<u8>, i32, i32), rect: Rect) -> Option<String> {
 /// while an engine answers.
 fn follow(app: AppHandle, session: u64, screen: Rect, target: Rect) {
     let models = crate::engine::offline::models_dir(&app);
-    let settings = crate::effective(&app);
-    let scope = format!("{}|{}", settings.engine, settings.primary_lang);
-    let cache = Arc::new(Mutex::new(load_memory(&app, &scope)));
-    log(format!("live: {} translations remembered", cache.lock().len()));
+    let cache = Arc::new(Mutex::new(HashMap::new()));
     let watched = watch(session, screen, target, &models, &cache, || crate::effective(&app), |frame| {
         let _ = app.emit_to(LABEL, "live-frame", frame);
     });
@@ -1002,10 +982,9 @@ fn follow(app: AppHandle, session: u64, screen: Rect, target: Rect) {
         if LIVE.swap(false, Ordering::SeqCst) {
             hide_live_overlay(&app);
         }
-        log(format!("live ocr failed: {error:#}"));
+        log(format!("live ocr failed: {}", crate::safe_error(error.as_ref())));
         popup::show_error(&app, &format!("OCR lỗi: {error}"), None);
     }
-    save_memory(&app, &scope, &cache.lock());
 }
 
 /// A missing image can be temporary while windows are reordered. Retry only
@@ -1119,8 +1098,7 @@ fn watch(
             wanted = texts.iter().filter(|text| stable || eager || previous.contains(*text)).cloned().collect();
             if std::env::var_os("QT_LIVE_TRACE").is_some() {
                 let state = if stable { "still" } else { "moving" };
-                let texts: Vec<&str> = blocks.iter().map(|block| block.text.as_str()).collect();
-                log(format!("live: read {texts:?} in {} ms ({state}), {} may be translated", started.elapsed().as_millis(), wanted.len()));
+                log(format!("live: read {} blocks in {} ms ({state}), {} may be translated", blocks.len(), started.elapsed().as_millis(), wanted.len()));
             }
             previous = texts;
         }

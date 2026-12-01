@@ -511,7 +511,7 @@ pub fn ocr_lines(rect: Rect, vietnamese: Option<&std::path::Path>) -> anyhow::Re
             match crate::engine::ocr_vi::read_line(root, &pixels, width, height, &words) {
                 Ok(read) if !read.is_empty() => text = read,
                 Ok(_) => {}
-                Err(error) => crate::log(format!("ocr-vi: {error:#}")),
+                Err(error) => crate::log(format!("ocr-vi: {}", crate::safe_error(error.as_ref()))),
             }
         }
         lines.push((bounds, text));

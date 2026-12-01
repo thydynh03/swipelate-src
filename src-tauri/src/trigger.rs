@@ -115,7 +115,7 @@ pub fn run_hover(app: AppHandle) {
             platform::word_at(position.0, position.1)
         };
         if let Some(found) = found {
-            log(format!("hover: {:?} rect={:?}", popup::preview(&found.text), found.rect));
+            log(format!("hover: {} chars, rect={}", found.text.chars().count(), found.rect.is_some()));
             popup::translate_text(&app, found.text, found.rect);
         }
     }
@@ -154,7 +154,7 @@ fn on_selection_gesture(app: &AppHandle, x: i32, y: i32) {
         }
         match platform::selection_via_accessibility() {
             Some(selection) => {
-                log(format!("gesture: accessibility text={:?} rect={:?}", popup::preview(&selection.text), selection.rect));
+                log(format!("gesture: accessibility {} chars, rect={}", selection.text.chars().count(), selection.rect.is_some()));
                 if instant {
                     // Straight to the translation, placed like the shortcut does.
                     log("gesture: translating at once");

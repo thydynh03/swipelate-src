@@ -17,6 +17,7 @@ mod features;
 mod file_move;
 mod history;
 mod platform;
+pub(crate) use platform::diagnostics::safe_error;
 mod popup;
 #[cfg(debug_assertions)]
 mod qa;
@@ -42,12 +43,44 @@ pub struct AppState {
 /// Appends a line to `swipelate.log` in the temp folder.
 pub fn log(message: impl AsRef<str>) {
     let path = std::env::temp_dir().join("swipelate.log");
+    static CLEAN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if !*CLEAN.get_or_init(|| purge_legacy_log(&path).is_ok()) { return; }
     if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
         let secs = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_millis())
             .unwrap_or(0);
         let _ = writeln!(file, "{secs} {}", message.as_ref());
+    }
+}
+
+// A persistent migration marker also covers upgrades with the same package version.
+fn purge_legacy_log(path: &std::path::Path) -> std::io::Result<()> {
+    let marker = path.with_extension("privacy-v1");
+    if marker.exists() { return Ok(()); }
+    match std::fs::remove_file(path) {
+        Ok(()) => {},
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {},
+        Err(error) => return Err(error),
+    }
+    std::fs::write(marker, b"")
+}
+
+#[cfg(test)]
+mod privacy_tests {
+    #[test]
+    fn legacy_log_is_removed_only_once() {
+        let path = std::env::temp_dir().join(format!("swipelate-privacy-test-{}.log", std::process::id()));
+        let marker = path.with_extension("privacy-v1");
+        let _ = std::fs::remove_file(&marker);
+        std::fs::write(&path, b"private old text").unwrap();
+        super::purge_legacy_log(&path).unwrap();
+        assert!(!path.exists());
+        std::fs::write(&path, b"safe metadata").unwrap();
+        super::purge_legacy_log(&path).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"safe metadata");
+        std::fs::remove_file(path).unwrap();
+        std::fs::remove_file(marker).unwrap();
     }
 }
 
@@ -281,6 +314,12 @@ async fn translate_now(app: AppHandle, text: String) -> Result<engine::Translati
 
 /// The tray menu's check item, kept so a left click on the icon can update it.
 struct TrayItems {
+    translate: tauri::menu::MenuItem<tauri::Wry>,
+    ocr: tauri::menu::MenuItem<tauri::Wry>,
+    live: tauri::menu::MenuItem<tauri::Wry>,
+    open: tauri::menu::MenuItem<tauri::Wry>,
+    quit: tauri::menu::MenuItem<tauri::Wry>,
+    latest: Mutex<Option<String>>,
     auto: tauri::menu::CheckMenuItem<tauri::Wry>,
     /// Missing from the Store build, which the Store updates.
     update: Option<tauri::menu::MenuItem<tauri::Wry>>,
@@ -288,33 +327,67 @@ struct TrayItems {
 
 /// Renames the tray's update item once a newer release is found.
 pub fn show_update_in_tray(app: &AppHandle, latest: &str) {
-    if let Some(update) = app.try_state::<TrayItems>().and_then(|items| items.update.clone()) {
-        let _ = update.set_text(format!("Cập nhật lên bản {latest}…"));
+    if let Some(items) = app.try_state::<TrayItems>() {
+        *items.latest.lock() = Some(latest.to_string());
     }
+    sync_tray(app);
 }
 
-/// Makes the tray icon, tooltip and menu reflect whether the app is on.
+fn tray_labels(settings: &Settings, paused: bool, latest: Option<&str>) -> [String; 8] {
+    let en = settings.app_language == "en";
+    let text = |vi: &str, english: &str| if en { english.to_string() } else { vi.to_string() };
+    let on = settings.auto_trigger && !paused;
+    let state = if paused { text("tạm dừng", "paused") } else if on { text("đang bật", "on") } else { text("đang tắt", "off") };
+    [
+        format!("{} ({})", text("Dịch vùng bôi đen", "Translate selection"), format_tray_hotkey(&settings.hotkey)),
+        format!("{} ({})", text("Dịch vùng màn hình", "Translate screen region"), format_tray_hotkey(&settings.ocr_hotkey)),
+        format!("{} ({})", text("Bật/tắt dịch thời gian thực", "Toggle live translation"), format_tray_hotkey(&settings.live_hotkey)),
+        text("Tự hiện khi bôi đen", "Show automatically on selection"),
+        text("Cài đặt…", "Settings..."),
+        latest.map(|version| format!("{} {version}...", text("Cập nhật lên bản", "Update to")))
+            .unwrap_or_else(|| text("Kiểm tra cập nhật…", "Check for updates...")),
+        text("Thoát", "Quit"),
+        format!("Swipelate: {state} ({})", text("bấm để đổi", "click to toggle")),
+    ]
+}
+
+/// Refresh all labels after settings changes, including a discovered update.
 fn sync_tray(app: &AppHandle) {
     let paused = PAUSED.load(std::sync::atomic::Ordering::SeqCst);
-    let on = app.state::<AppState>().settings.read().auto_trigger && !paused;
-    if let Some(items) = app.try_state::<TrayItems>() {
+    let settings = app.state::<AppState>().settings.read().clone();
+    let on = settings.auto_trigger && !paused;
+    let labels = if let Some(items) = app.try_state::<TrayItems>() {
+        let labels = tray_labels(&settings, paused, items.latest.lock().as_deref());
+        let _ = items.translate.set_text(&labels[0]);
+        let _ = items.ocr.set_text(&labels[1]);
+        let _ = items.live.set_text(&labels[2]);
+        let _ = items.auto.set_text(&labels[3]);
+        let _ = items.open.set_text(&labels[4]);
+        if let Some(update) = &items.update { let _ = update.set_text(&labels[5]); }
+        let _ = items.quit.set_text(&labels[6]);
         let _ = items.auto.set_checked(on);
-    }
+        labels
+    } else { tray_labels(&settings, paused, None) };
     let Some(tray) = app.tray_by_id("main") else { return };
     let icon = if on { app.default_window_icon().cloned() } else { Some(tauri::include_image!("icons/tray-off.png")) };
     let _ = tray.set_icon(icon);
-    let state = if paused { "tạm dừng, bấm lại phím tắt để bật" } else if on { "đang bật" } else { "đang tắt" };
-    let _ = tray.set_tooltip(Some(format!("Swipelate: {state} (bấm để đổi)")));
+    let _ = tray.set_tooltip(Some(&labels[7]));
+}
+
+fn auto_after_click(paused: bool, enabled: bool) -> bool {
+    paused || !enabled
 }
 
 /// Turns the selection icon on or off, like the E/V switch of an input method.
 fn toggle_auto(app: &AppHandle) {
+    let was_paused = PAUSED.swap(false, std::sync::atomic::Ordering::SeqCst);
     let updated = {
         let state = app.state::<AppState>();
         let mut settings = state.settings.write();
-        settings.auto_trigger = !settings.auto_trigger;
+        settings.auto_trigger = auto_after_click(was_paused, settings.auto_trigger);
         settings.clone()
     };
+    if was_paused { register_hotkeys(app); }
     if !updated.auto_trigger {
         popup::dismiss(app);
     }
@@ -350,7 +423,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         menu = menu.item(update);
     }
     let menu = menu.item(&quit).build()?;
-    app.manage(TrayItems { auto, update });
+    app.manage(TrayItems { translate, ocr, live, open, quit, auto, update, latest: Mutex::new(None) });
 
     let mut tray = TrayIconBuilder::with_id("main")
         .menu(&menu)
@@ -465,6 +538,7 @@ pub fn run() {
             // First of all: the settings window checks for updates as soon as it loads.
             app.manage(updater::UpdateState(Mutex::new(None)));
             let handle = app.handle().clone();
+            capture::remove_legacy_memory(&handle);
             let first_run = !settings::data_dir(&handle).join("settings.json").exists();
             // A version other than the one that ran last: the app was just updated.
             // The installer starts it again without a window, so it has to say so itself.
@@ -506,8 +580,16 @@ pub fn run() {
 
             let overlay = popup::create_window(&handle)?;
             platform::prepare_overlay(&overlay);
-            capture::create_window(&handle)?;
-            clipboard::create_window(&handle)?;
+            let capture_overlay = capture::create_window(&handle)?;
+            let clipboard_overlay = clipboard::create_window(&handle)?;
+            // Windows capture/clipboard windows need to accept keyboard focus.
+            #[cfg(target_os = "macos")]
+            {
+                platform::prepare_overlay(&capture_overlay);
+                platform::prepare_overlay(&clipboard_overlay);
+            }
+            #[cfg(not(target_os = "macos"))]
+            let _ = (capture_overlay, clipboard_overlay);
             clipboard::start(handle.clone());
             build_tray(&handle)?;
             register_hotkeys(&handle);
@@ -552,4 +634,28 @@ pub fn run() {
         })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod tray_tests {
+    use super::*;
+    #[test]
+    fn tray_labels_follow_language_shortcuts_and_update() {
+        let mut settings = Settings::default();
+        let vietnamese = tray_labels(&settings, false, None);
+        settings.app_language = "en".into();
+        settings.hotkey = "Ctrl+F9".into();
+        let labels = tray_labels(&settings, true, Some("9.9.9"));
+        assert_eq!(labels[0], "Translate selection (Ctrl+F9)");
+        assert_eq!(labels[5], "Update to 9.9.9...");
+        assert!(labels[7].contains("paused"));
+        assert_ne!(vietnamese[3], labels[3]);
+    }
+    #[test]
+    fn tray_click_resumes_paused_auto_translation() {
+        assert!(auto_after_click(true, true));
+        assert!(auto_after_click(true, false));
+        assert!(!auto_after_click(false, true));
+        assert!(auto_after_click(false, false));
+    }
 }

@@ -275,7 +275,7 @@ pub async fn polish(
                 break;
             }
             Err(error) => {
-                crate::log(format!("polish with {name} failed: {error:#}"));
+                crate::log(format!("polish with {name} failed: {}", crate::safe_error(error.as_ref())));
                 first_error.get_or_insert(error);
             }
         }
@@ -290,7 +290,7 @@ pub async fn polish(
     if to_lang != settings.primary_lang {
         match google::translate(&result.text, to_lang, &settings.primary_lang).await {
             Ok(back) => result.meaning = back.text,
-            Err(error) => crate::log(format!("polish meaning failed: {error:#}")),
+            Err(error) => crate::log(format!("polish meaning failed: {}", crate::safe_error(error.as_ref()))),
         }
     }
     let mut cache = cache().lock();
