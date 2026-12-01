@@ -248,6 +248,14 @@ enum TargetAction {
     Foreground,
 }
 
+fn resolve_target(action: TargetAction, foreground: impl FnOnce() -> isize) -> Option<isize> {
+    match action {
+        TargetAction::Keep => None,
+        TargetAction::Clear => Some(0),
+        TargetAction::Foreground => Some(foreground()),
+    }
+}
+
 /// Opens the card in its loading state and translates `text` into it.
 /// Translates text that was not selected by the user (hover, OCR, clipboard
 /// list), so there is nothing to replace.
@@ -267,7 +275,7 @@ fn translate_selected_rich(app: &AppHandle, text: String, html: Option<String>, 
 /// Like `translate_text`; a short `text` is also explained through `context`,
 /// the sentence it was selected in.
 pub fn translate_in_context(app: &AppHandle, text: String, context: Option<String>, anchor: Option<Rect>) {
-    translate_with_html(app, text, None, context, anchor, false, TargetAction::Keep);
+    translate_with_html(app, text, None, context, anchor, false, TargetAction::Clear);
 }
 
 fn translate_with_html(
@@ -292,11 +300,7 @@ fn translate_with_html(
         }
         return;
     }
-    let next_target = match target_action {
-        TargetAction::Keep => None,
-        TargetAction::Clear => Some(0),
-        TargetAction::Foreground => Some(platform::foreground_handle()),
-    };
+    let next_target = resolve_target(target_action, platform::foreground_handle);
     let source_runs = html.as_deref().and_then(|h| engine::rich::parse_html(h, &text));
     let context = context.map(|s| crate::text::clean(&s)).filter(|s| !s.is_empty());
     let (generation, anchor) = {
@@ -682,5 +686,12 @@ mod tests {
         let hidden = PopupState::default();
         assert_eq!(empty_text_action(&hidden, true), EmptyTextAction::ShowError);
         assert_eq!(empty_text_action(&hidden, false), EmptyTextAction::Dismiss);
+    }
+
+    #[test]
+    fn target_action_resolves_keep_clear_and_foreground() {
+        assert_eq!(resolve_target(TargetAction::Keep, || 42), None);
+        assert_eq!(resolve_target(TargetAction::Clear, || 42), Some(0));
+        assert_eq!(resolve_target(TargetAction::Foreground, || 42), Some(42));
     }
 }
