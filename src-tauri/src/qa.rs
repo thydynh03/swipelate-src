@@ -3,9 +3,21 @@
 //! --qa=<action> through the single-instance command line. No keys/user data.
 use crate::{AppState, capture, clipboard, platform, popup};
 use serde_json::json;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
+
+fn write_json(dir: &Path, name: &str, payload: &serde_json::Value) {
+    let path = dir.join(name);
+    match serde_json::to_vec_pretty(payload) {
+        Ok(bytes) => {
+            if let Err(error) = std::fs::write(&path, bytes) {
+                crate::log(format!("qa: failed to write {}: {error}", path.display()));
+            }
+        }
+        Err(error) => crate::log(format!("qa: failed to serialize {name}: {error}")),
+    }
+}
 
 pub fn data_dir() -> Option<PathBuf> {
     std::env::var_os("SWIPELATE_QA_DIR").map(PathBuf::from)
@@ -40,7 +52,7 @@ pub fn dispatch(app: &AppHandle, args: &[String]) -> bool {
                 "history_count": crate::history::history_list(app.clone()).len(),
                 "engine": app.state::<AppState>().settings.read().engine,
             });
-            let _ = std::fs::write(dir.join("status.json"), serde_json::to_vec_pretty(&payload).unwrap());
+            write_json(&dir, "status.json", &payload);
         }
         "probe" | "stress" => {
             let stress = action == "stress";
@@ -70,7 +82,7 @@ pub fn dispatch(app: &AppHandle, args: &[String]) -> bool {
                     }
                     let payload = json!({"frames": frames, "ocr_checks": ocr_checks, "sample_seen": sample_seen,
                         "failures": failures, "elapsed_ms": start.elapsed().as_millis()});
-                    let _ = std::fs::write(dir.join(if stress { "stress.json" } else { "probe.json" }), serde_json::to_vec_pretty(&payload).unwrap());
+                    write_json(&dir, if stress { "stress.json" } else { "probe.json" }, &payload);
                 });
             }
         }

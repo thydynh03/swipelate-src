@@ -124,13 +124,20 @@ unsafe fn capture_new(rect: Rect, bounds: VisionRect, exclude: bool) -> anyhow::
     let _: () = msg_send![config_ptr, setShowsCursor: false];
     let (tx, rx) = mpsc::sync_channel(1);
     let completed = RcBlock::new(move |image: *mut CGImageOpaque, error: *mut AnyObject| {
-        let result = if image.is_null() { Err(error_message(error)) }
-            else { Ok(Image(CGImageRetain(image) as usize)) };
+        let result = if image.is_null() {
+            Err(if error.is_null() { None } else { Some(error_message(error)) })
+        } else {
+            Ok(Image(CGImageRetain(image) as usize))
+        };
         let _ = tx.send(result);
     });
     let _: () = msg_send![AnyClass::get(c"SCScreenshotManager").unwrap(), captureImageWithFilter: filter.0 as *mut AnyObject, configuration: config_ptr, completionHandler: &*completed];
-    let image = rx.recv_timeout(Duration::from_secs(5)).map_err(|_| anyhow::anyhow!("ScreenCaptureKit: quá hạn chụp màn hình"))?
-        .map_err(anyhow::Error::msg)?;
+    let image = rx.recv_timeout(Duration::from_secs(5))
+        .map_err(|_| anyhow::anyhow!("ScreenCaptureKit: quá hạn chụp màn hình"))?
+        .map_err(|error| match error {
+            Some(msg) => anyhow::Error::msg(msg),
+            None => crate::platform::CaptureUnavailable.into(),
+        })?;
     let retained = CGImageRetain(image.0 as *mut CGImageOpaque);
     Ok(retained)
 }

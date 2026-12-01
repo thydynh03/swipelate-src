@@ -58,8 +58,9 @@ pub fn unload() {
 }
 
 fn load(dir: &Path) -> anyhow::Result<Model> {
+    let env = super::ort_env()?;
     let session = |file: &str| -> anyhow::Result<Session> {
-        Session::builder()
+        Session::builder(&env)
             .map_err(|e| anyhow!("{e}"))?
             .commit_from_file(dir.join(file))
             .map_err(|e| anyhow!("Không nạp được {file}: {e}"))

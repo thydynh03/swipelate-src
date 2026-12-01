@@ -334,16 +334,21 @@ const LIVE_CACHE: usize = 5000;
 const LIVE_REQUESTS: usize = 2;
 
 /// Gives the overlay back its normal behaviour after live mode.
+fn hide_live_overlay(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(LABEL) {
+        platform::hide_overlay(&window);
+        let _ = window.set_ignore_cursor_events(false);
+        platform::exclude_from_capture(&window, false);
+    }
+    log("live: off");
+}
+
+/// Gives the overlay back its normal behaviour after live mode.
 fn end_live(app: &AppHandle) {
     CHOOSING.store(false, Ordering::SeqCst);
     if LIVE.swap(false, Ordering::SeqCst) {
         SESSION.fetch_add(1, Ordering::SeqCst);
-        if let Some(window) = app.get_webview_window(LABEL) {
-            platform::hide_overlay(&window);
-            let _ = window.set_ignore_cursor_events(false);
-            platform::exclude_from_capture(&window, false);
-        }
-        log("live: off");
+        hide_live_overlay(app);
     }
 }
 
@@ -963,13 +968,15 @@ fn follow(app: AppHandle, session: u64, screen: Rect, target: Rect) {
         let _ = app.emit_to(LABEL, "live-frame", frame);
     });
     if let Err(error) = watched {
-        // A cancelled worker must not show an error or stop a newer session.
-        if SESSION.load(Ordering::SeqCst) != session {
+        // Atomically claim teardown for `session` so a newer session cannot be stopped.
+        if SESSION.compare_exchange(session, session + 1, Ordering::SeqCst, Ordering::SeqCst).is_err() {
             return;
+        }
+        if LIVE.swap(false, Ordering::SeqCst) {
+            hide_live_overlay(&app);
         }
         log(format!("live ocr failed: {error:#}"));
         popup::show_error(&app, &format!("OCR lỗi: {error}"), None);
-        end_live(&app);
     }
     save_memory(&app, &scope, &cache.lock());
 }

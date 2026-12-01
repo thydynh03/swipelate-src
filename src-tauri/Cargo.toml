@@ -30,7 +30,7 @@ arboard = "3.6.1"
 parking_lot = "0.12.5"
 tokio = { version = "1.53.2", features = ["time", "fs", "io-util"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "native-tls", "stream"] }
-ort = "=2.0.0-rc.13"
+ort = "=2.0.0-rc.15"
 tokenizers = { version = "0.23.2", default-features = false, features = ["fancy-regex"] }
 futures-util = "0.3.34"
 tauri-plugin-single-instance = "2.5.3"
