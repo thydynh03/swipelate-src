@@ -196,8 +196,8 @@ pub fn show_icon(app: &AppHandle, pending: Pending, x: i32, y: i32, rect: Option
     let pending = match pending {
         Pending::Text(text, context) => {
             let text = crate::text::clean(&text);
-            if text.trim().is_empty() { return; }
-            Pending::Text(text, context.map(|s| crate::text::clean(&s)))
+            if text.is_empty() { return; }
+            Pending::Text(text, context.map(|s| crate::text::clean(&s)).filter(|s| !s.is_empty()))
         }
         other => other,
     };
@@ -224,37 +224,86 @@ pub fn show_icon(app: &AppHandle, pending: Pending, x: i32, y: i32, rect: Option
     show(app);
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum EmptyTextAction {
+    KeepPinned,
+    ShowError,
+    Dismiss,
+}
+
+fn empty_text_action(popup: &PopupState, explicit: bool) -> EmptyTextAction {
+    if popup.mode == Mode::Card && popup.pinned {
+        EmptyTextAction::KeepPinned
+    } else if explicit {
+        EmptyTextAction::ShowError
+    } else {
+        EmptyTextAction::Dismiss
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TargetAction {
+    Keep,
+    Clear,
+    Foreground,
+}
+
 /// Opens the card in its loading state and translates `text` into it.
 /// Translates text that was not selected by the user (hover, OCR, clipboard
 /// list), so there is nothing to replace.
 pub fn translate_text(app: &AppHandle, text: String, anchor: Option<Rect>) {
-    state(app).popup.lock().target = 0;
-    translate_in_context(app, text, None, anchor);
+    translate_with_html(app, text, None, None, anchor, false, TargetAction::Clear);
 }
 
 /// Translates the user's selection in the window in front, which "Replace" can paste into.
 pub fn translate_selected(app: &AppHandle, text: String, context: Option<String>, anchor: Rect) {
-    translate_selected_rich(app, text, None, context, anchor);
+    translate_with_html(app, text, None, context, Some(anchor), false, TargetAction::Foreground);
 }
 
 fn translate_selected_rich(app: &AppHandle, text: String, html: Option<String>, context: Option<String>, anchor: Rect) {
-    state(app).popup.lock().target = platform::foreground_handle();
-    translate_with_html(app, text, html, context, Some(anchor));
+    translate_with_html(app, text, html, context, Some(anchor), true, TargetAction::Foreground);
 }
 
 /// Like `translate_text`; a short `text` is also explained through `context`,
 /// the sentence it was selected in.
 pub fn translate_in_context(app: &AppHandle, text: String, context: Option<String>, anchor: Option<Rect>) {
-    translate_with_html(app, text, None, context, anchor);
+    translate_with_html(app, text, None, context, anchor, false, TargetAction::Keep);
 }
 
-fn translate_with_html(app: &AppHandle, text: String, html: Option<String>, context: Option<String>, anchor: Option<Rect>) {
+fn translate_with_html(
+    app: &AppHandle,
+    text: String,
+    html: Option<String>,
+    context: Option<String>,
+    anchor: Option<Rect>,
+    explicit: bool,
+    target_action: TargetAction,
+) {
     let text = crate::text::clean(&text);
-    if text.trim().is_empty() { hide(app); return; }
+    if text.is_empty() {
+        let action = {
+            let popup = state(app).popup.lock();
+            empty_text_action(&popup, explicit)
+        };
+        match action {
+            EmptyTextAction::KeepPinned => {}
+            EmptyTextAction::ShowError => show_error(app, "Không tìm thấy văn bản đang bôi đen.", anchor),
+            EmptyTextAction::Dismiss => dismiss(app),
+        }
+        return;
+    }
+    let next_target = match target_action {
+        TargetAction::Keep => None,
+        TargetAction::Clear => Some(0),
+        TargetAction::Foreground => Some(platform::foreground_handle()),
+    };
     let source_runs = html.as_deref().and_then(|h| engine::rich::parse_html(h, &text));
-    let context = context.map(|s| crate::text::clean(&s)).filter(|s| !s.trim().is_empty());
+    let context = context.map(|s| crate::text::clean(&s)).filter(|s| !s.is_empty());
     let (generation, anchor) = {
         let mut popup = state(app).popup.lock();
+        if let Some(target) = next_target {
+            popup.target = target;
+        }
         popup.mode = Mode::Card;
         popup.pending = None;
         if let Some(anchor) = anchor {
@@ -410,8 +459,19 @@ pub fn polish_selection(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || match read_selection() {
         (Some(text), _, _, anchor, _) => {
+            let cleaned = crate::text::clean(&text);
+            if cleaned.is_empty() {
+                let pinned = {
+                    let popup = state(&app).popup.lock();
+                    popup.mode == Mode::Card && popup.pinned
+                };
+                if !pinned {
+                    show_error(&app, "Không tìm thấy văn bản đang bôi đen.", Some(anchor));
+                }
+                return;
+            }
             state(&app).popup.lock().target = platform::foreground_handle();
-            show_polish(&app, text, Some(anchor));
+            show_polish(&app, cleaned, Some(anchor));
         }
         (None, _, _, _, pointer) => show_error(&app, "Không tìm thấy văn bản đang bôi đen.", Some(pointer)),
     });
@@ -420,7 +480,7 @@ pub fn polish_selection(app: &AppHandle) {
 /// Shows `text` on the "Polish" tab; the card runs the polish itself.
 fn show_polish(app: &AppHandle, text: String, anchor: Option<Rect>) {
     let text = crate::text::clean(&text);
-    if text.trim().is_empty() { return; }
+    if text.is_empty() { return; }
     let (generation, anchor) = {
         let mut popup = state(app).popup.lock();
         popup.mode = Mode::Card;
@@ -452,10 +512,10 @@ pub fn popup_state(app: AppHandle) -> Value {
 pub fn popup_activate(app: AppHandle) {
     let pending = state(&app).popup.lock().pending.take();
     match pending {
-        Some(Pending::Text(text, context)) => translate_in_context(&app, text, context, None),
+        Some(Pending::Text(text, context)) => translate_with_html(&app, text, None, context, None, true, TargetAction::Keep),
         Some(Pending::NeedCopy) => {
             std::thread::spawn(move || match crate::clipboard::own(platform::selection_via_copy) {
-                Some(copied) => translate_with_html(&app, copied.text, copied.html, None, None),
+                Some(copied) => translate_with_html(&app, copied.text, copied.html, None, None, true, TargetAction::Keep),
                 None => show_error(&app, "Không lấy được văn bản ở ứng dụng này.", None),
             });
         }
@@ -603,5 +663,24 @@ mod tests {
     fn tall_anchor_with_no_room_is_pinned_to_the_bottom() {
         let anchor = Rect { left: 100, top: 20, right: 900, bottom: 1030 };
         assert_eq!(placement(anchor, AREA, 400, 150), (100, 1040 - 8 - 150));
+    }
+
+    #[test]
+    fn empty_text_keeps_pinned_card_untouched_and_errors_on_explicit_action() {
+        let pinned_card = PopupState { mode: Mode::Card, pinned: true, ..Default::default() };
+        assert_eq!(empty_text_action(&pinned_card, false), EmptyTextAction::KeepPinned);
+        assert_eq!(empty_text_action(&pinned_card, true), EmptyTextAction::KeepPinned);
+
+        let unpinned_card = PopupState { mode: Mode::Card, pinned: false, ..Default::default() };
+        assert_eq!(empty_text_action(&unpinned_card, false), EmptyTextAction::Dismiss);
+        assert_eq!(empty_text_action(&unpinned_card, true), EmptyTextAction::ShowError);
+
+        let icon = PopupState { mode: Mode::Icon, pinned: false, ..Default::default() };
+        assert_eq!(empty_text_action(&icon, false), EmptyTextAction::Dismiss);
+        assert_eq!(empty_text_action(&icon, true), EmptyTextAction::ShowError);
+
+        let hidden = PopupState::default();
+        assert_eq!(empty_text_action(&hidden, true), EmptyTextAction::ShowError);
+        assert_eq!(empty_text_action(&hidden, false), EmptyTextAction::Dismiss);
     }
 }

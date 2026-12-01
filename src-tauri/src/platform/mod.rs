@@ -84,3 +84,22 @@ pub enum MouseEvent {
     OtherDown { x: i32, y: i32 },
     Wheel { x: i32, y: i32 },
 }
+
+pub(crate) fn non_empty_selection(text: String, rect: Option<Rect>, context: Option<String>) -> Option<Selection> {
+    (!crate::text::clean(&text).is_empty()).then_some(Selection { text, rect, context })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn whitespace_or_invisible_selection_is_none() {
+        assert!(non_empty_selection("".into(), None, None).is_none());
+        assert!(non_empty_selection("   \t\r\n ".into(), None, None).is_none());
+        assert!(non_empty_selection("\u{fffc}\u{200b}".into(), None, None).is_none());
+
+        let kept = non_empty_selection("word ".into(), None, None).unwrap();
+        assert_eq!(kept.text, "word ");
+    }
+}

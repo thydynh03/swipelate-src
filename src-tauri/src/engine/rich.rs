@@ -821,4 +821,24 @@ mod tests {
         assert_eq!(res3.text, "Dùng ⟦0⟧");
         assert!(res3.rich.is_none());
     }
+
+    #[test]
+    fn parses_html_against_boundary_trimmed_source() {
+        // Double-click in Windows yields trailing space: "word " -> "word".
+        let cleaned_single = crate::text::clean("word ");
+        assert_eq!(cleaned_single, "word");
+        let runs_single = parse_html("<b>word</b> ", &cleaned_single).unwrap();
+        assert_eq!(joined_text(&runs_single), cleaned_single);
+        assert_eq!(runs_single, vec![Run { text: "word".into(), bold: true, italic: false, underline: false }]);
+
+        // Multi-line selection keeps first-line indentation and interior blank lines,
+        // while trimming outer blank lines and trailing boundary whitespace.
+        let raw_multi = "\n \n  - Hello\n\n  World  \n \n";
+        let cleaned_multi = crate::text::clean(raw_multi);
+        assert_eq!(cleaned_multi, "  - Hello\n\n  World");
+        let html_multi = "<p></p><p>  <b>- Hello</b></p><p></p><p>  World  </p><p></p>";
+        let runs_multi = parse_html(html_multi, &cleaned_multi).unwrap();
+        assert_eq!(joined_text(&runs_multi), cleaned_multi);
+        assert!(runs_multi.iter().any(|r| r.bold && r.text == "- Hello"));
+    }
 }

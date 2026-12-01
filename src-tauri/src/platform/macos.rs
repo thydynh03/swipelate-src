@@ -96,7 +96,8 @@ pub fn selection_via_accessibility() -> Option<Selection> {
             rect = bounds_for_value(element, range);
             // A word or short phrase: also read the sentence it sits in.
             if let (Some(selected), Some(r)) = (&text, range_of(range)) {
-                if selected.split_whitespace().count() <= 4 {
+                let words = selected.split_whitespace().count();
+                if (1..=4).contains(&words) {
                     context = sentence_in_value(element, r.location).filter(|s| s.trim() != selected.trim());
                 }
             }
@@ -104,8 +105,7 @@ pub fn selection_via_accessibility() -> Option<Selection> {
         }
         CFRelease(focused);
 
-        let text = text?;
-        (!text.is_empty()).then_some(Selection { text, rect, context })
+        super::non_empty_selection(text?, rect, context)
     }
 }
 

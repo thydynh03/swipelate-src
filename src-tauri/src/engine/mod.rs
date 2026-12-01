@@ -162,22 +162,59 @@ async fn run_engine_raw(
     }
 }
 
-async fn run_engine(name: &str, settings: &Settings, models: &Path, text: &str, from: &str, to: &str) -> anyhow::Result<Translation> {
-    let mut result = run_engine_raw(name, settings, models, text, from, to).await?;
+fn is_free_engine(name: &str) -> bool {
+    matches!(name, "google" | "offline")
+}
+
+async fn run_engine_with<F, Fut>(name: &str, text: &str, mut translate_fn: F) -> anyhow::Result<Translation>
+where
+    F: FnMut(String) -> Fut,
+    Fut: std::future::Future<Output = anyhow::Result<Translation>>,
+{
+    const MAX_PER_LINE_FALLBACK: usize = 12;
+
+    let mut result = translate_fn(text.to_string()).await?;
     if let Some(restored) = layout::restore(text, &result.text) {
         result.text = restored;
-    } else {
-        let mut lines = Vec::new();
-        for line in text.split('\n') {
-            let (prefix, body) = layout::prefix(line);
-            if body.trim().is_empty() { lines.push(line.to_string()); continue; }
-            let translated = run_engine_raw(name, settings, models, body.trim(), from, to).await?;
-            let trailing = &line[line.trim_end_matches([' ', '\t']).len()..];
-            lines.push(format!("{prefix}{}{trailing}", translated.text.split_whitespace().collect::<Vec<_>>().join(" ")));
-        }
-        result.text = lines.join("\n");
+        return Ok(result);
     }
+    if !is_free_engine(name) {
+        return Ok(result);
+    }
+    let non_empty = text
+        .split('\n')
+        .filter(|line| !layout::prefix(line).1.trim().is_empty())
+        .count();
+    if non_empty == 0 || non_empty > MAX_PER_LINE_FALLBACK {
+        return Ok(result);
+    }
+
+    let mut lines = Vec::new();
+    for line in text.split('\n') {
+        let (prefix, body) = layout::prefix(line);
+        if body.trim().is_empty() {
+            lines.push(line.to_string());
+            continue;
+        }
+        let Ok(translated) = translate_fn(body.trim().to_string()).await else {
+            return Ok(result);
+        };
+        let trailing = &line[line.trim_end_matches([' ', '\t']).len()..];
+        let joined = translated.text.split_whitespace().collect::<Vec<_>>().join(" ");
+        if joined.is_empty() {
+            return Ok(result);
+        }
+        lines.push(format!("{prefix}{joined}{trailing}"));
+    }
+    result.text = lines.join("\n");
     Ok(result)
+}
+
+async fn run_engine(name: &str, settings: &Settings, models: &Path, text: &str, from: &str, to: &str) -> anyhow::Result<Translation> {
+    run_engine_with(name, text, |chunk| async move {
+        run_engine_raw(name, settings, models, &chunk, from, to).await
+    })
+    .await
 }
 
 /// Translates, then adds English definitions for a single English word.
@@ -385,5 +422,107 @@ mod tests {
         let rich_json = serde_json::to_value(&with_rich).unwrap();
         assert_eq!(rich_json["rich"]["source"][0]["bold"], true);
         assert_eq!(rich_json["rich"]["result"][0]["text"], "Xin chào");
+    }
+
+    #[test]
+    fn run_engine_fallback_respects_engine_cap_error_and_metadata() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+
+        let make_tr = |text: &str, engine: &str, from: &str, note: Option<&str>| Translation {
+            text: text.to_string(),
+            from: from.to_string(),
+            to: "vi".to_string(),
+            engine: engine.to_string(),
+            phonetic: Some("first-phonetic".to_string()),
+            note: note.map(str::to_string),
+            ..Default::default()
+        };
+
+        // 1. Paid/AI engines (including "pro") never issue extra per-line requests even on line-count mismatch.
+        for paid in ["pro", "claude", "deepl", "openai"] {
+            let calls = AtomicUsize::new(0);
+            let res = rt.block_on(run_engine_with(paid, "  - One\nTwo", |_| {
+                let n = calls.fetch_add(1, Ordering::SeqCst);
+                async move {
+                    if n == 0 {
+                        Ok(make_tr("Mot Hai", paid, "en", Some("meta")))
+                    } else {
+                        panic!("paid engine must not issue extra requests")
+                    }
+                }
+            })).unwrap();
+            assert_eq!(calls.load(Ordering::SeqCst), 1);
+            assert_eq!(res.text, "Mot Hai");
+            assert_eq!(res.engine, paid);
+            assert_eq!(res.note.as_deref(), Some("meta"));
+        }
+
+        // 2. Free engine caps at 12 non-empty lines: 12 non-empty + blank lines runs per-line and keeps first metadata.
+        let twelve = (1..=12).map(|i| format!("  - Line {i}")).collect::<Vec<_>>().join("\n\n");
+        let calls_12 = AtomicUsize::new(0);
+        let res_12 = rt.block_on(run_engine_with("google", &twelve, |chunk| {
+            let n = calls_12.fetch_add(1, Ordering::SeqCst);
+            async move {
+                if n == 0 {
+                    Ok(Translation {
+                        text: "collapsed".into(),
+                        from: "en".into(),
+                        to: "vi".into(),
+                        engine: "google".into(),
+                        phonetic: Some("keep-me".into()),
+                        dict: vec![DictEntry { pos: "n".into(), terms: vec!["t".into()] }],
+                        note: Some("first-note".into()),
+                        ..Default::default()
+                    })
+                } else {
+                    // Per-line response has different metadata that must not overwrite the first result's metadata.
+                    Ok(Translation {
+                        text: format!("D\u{00f2}ng {chunk}"),
+                        from: "fr".into(),
+                        to: "ja".into(),
+                        engine: "other".into(),
+                        phonetic: Some("wrong".into()),
+                        note: Some("wrong-note".into()),
+                        ..Default::default()
+                    })
+                }
+            }
+        })).unwrap();
+        assert_eq!(calls_12.load(Ordering::SeqCst), 13);
+        assert_eq!(res_12.from, "en");
+        assert_eq!(res_12.to, "vi");
+        assert_eq!(res_12.engine, "google");
+        assert_eq!(res_12.phonetic.as_deref(), Some("keep-me"));
+        assert_eq!(res_12.dict.len(), 1);
+        assert_eq!(res_12.note.as_deref(), Some("first-note"));
+        assert!(res_12.text.starts_with("  - D\u{00f2}ng Line 1\n\n  - D\u{00f2}ng Line 2"));
+
+        // 3. Free engine with 13 non-empty lines exceeds cap: only 1 request, original full translation kept.
+        let thirteen = (1..=13).map(|i| format!("Line {i}")).collect::<Vec<_>>().join("\n");
+        let calls_13 = AtomicUsize::new(0);
+        let res_13 = rt.block_on(run_engine_with("google", &thirteen, |_| {
+            calls_13.fetch_add(1, Ordering::SeqCst);
+            async { Ok(make_tr("full translation", "google", "en", Some("orig"))) }
+        })).unwrap();
+        assert_eq!(calls_13.load(Ordering::SeqCst), 1);
+        assert_eq!(res_13.text, "full translation");
+        assert_eq!(res_13.note.as_deref(), Some("orig"));
+
+        // 4. Error on a per-line request keeps the original full translation and its metadata.
+        let calls_err = AtomicUsize::new(0);
+        let res_err = rt.block_on(run_engine_with("google", "First\nSecond\nThird", |_| {
+            let n = calls_err.fetch_add(1, Ordering::SeqCst);
+            async move {
+                match n {
+                    0 => Ok(make_tr("Full first translation", "google", "en", Some("keep"))),
+                    1 => Ok(make_tr("Dau", "google", "en", None)),
+                    _ => anyhow::bail!("network blip"),
+                }
+            }
+        })).unwrap();
+        assert_eq!(calls_err.load(Ordering::SeqCst), 3);
+        assert_eq!(res_err.text, "Full first translation");
+        assert_eq!(res_err.note.as_deref(), Some("keep"));
     }
 }

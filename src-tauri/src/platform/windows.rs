@@ -85,12 +85,7 @@ fn read_text_pattern(pattern: &UITextPattern) -> Option<Selection> {
             rect = Some(rect.map_or(r, |acc| acc.union(&r)));
         }
     }
-    let text = text;
-    if text.is_empty() {
-        None
-    } else {
-        Some(Selection { text, rect, context })
-    }
+    super::non_empty_selection(text, rect, context)
 }
 
 /// The sentence that contains `range`: the enclosing paragraph (or line, when
