@@ -193,6 +193,14 @@ fn show(app: &AppHandle) {
 
 /// Shows the small icon next to the pointer after a selection gesture.
 pub fn show_icon(app: &AppHandle, pending: Pending, x: i32, y: i32, rect: Option<Rect>) {
+    let pending = match pending {
+        Pending::Text(text, context) => {
+            let text = crate::text::clean(&text);
+            if text.trim().is_empty() { return; }
+            Pending::Text(text, context.map(|s| crate::text::clean(&s)))
+        }
+        other => other,
+    };
     {
         let mut popup = state(app).popup.lock();
         if popup.mode == Mode::Card && popup.pinned {
@@ -233,6 +241,9 @@ pub fn translate_selected(app: &AppHandle, text: String, context: Option<String>
 /// Like `translate_text`; a short `text` is also explained through `context`,
 /// the sentence it was selected in.
 pub fn translate_in_context(app: &AppHandle, text: String, context: Option<String>, anchor: Option<Rect>) {
+    let text = crate::text::clean(&text);
+    if text.trim().is_empty() { hide(app); return; }
+    let context = context.map(|s| crate::text::clean(&s)).filter(|s| !s.trim().is_empty());
     let (generation, anchor) = {
         let mut popup = state(app).popup.lock();
         popup.mode = Mode::Card;
@@ -396,6 +407,8 @@ pub fn polish_selection(app: &AppHandle) {
 
 /// Shows `text` on the "Polish" tab; the card runs the polish itself.
 fn show_polish(app: &AppHandle, text: String, anchor: Option<Rect>) {
+    let text = crate::text::clean(&text);
+    if text.trim().is_empty() { return; }
     let (generation, anchor) = {
         let mut popup = state(app).popup.lock();
         popup.mode = Mode::Card;

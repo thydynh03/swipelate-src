@@ -85,7 +85,7 @@ fn read_text_pattern(pattern: &UITextPattern) -> Option<Selection> {
             rect = Some(rect.map_or(r, |acc| acc.union(&r)));
         }
     }
-    let text = text.trim().to_string();
+    let text = text;
     if text.is_empty() {
         None
     } else {
@@ -175,7 +175,7 @@ pub fn selection_via_copy() -> Option<String> {
         let _ = clipboard.set_image(image);
     }
 
-    text.map(|t| t.trim().to_string()).filter(|t| !t.is_empty())
+    text.filter(|t| !t.trim().is_empty())
 }
 
 fn key_down(key: VIRTUAL_KEY) -> bool {

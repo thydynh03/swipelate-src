@@ -1,3 +1,4 @@
+mod text;
 use std::collections::HashMap;
 use std::io::Write;
 use std::sync::atomic::AtomicU64;

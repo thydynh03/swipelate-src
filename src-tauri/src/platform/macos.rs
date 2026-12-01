@@ -104,7 +104,7 @@ pub fn selection_via_accessibility() -> Option<Selection> {
         }
         CFRelease(focused);
 
-        let text = text?.trim().to_string();
+        let text = text?;
         (!text.is_empty()).then_some(Selection { text, rect, context })
     }
 }
@@ -293,7 +293,7 @@ pub fn selection_via_copy() -> Option<String> {
     if let Some(previous) = saved {
         let _ = clipboard.set_text(previous);
     }
-    text.map(|t| t.trim().to_string()).filter(|t| !t.is_empty())
+    text.filter(|t| !t.trim().is_empty())
 }
 
 // ------------------------------------------------------------------ cursor
