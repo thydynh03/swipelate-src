@@ -20,6 +20,8 @@ const HEIGHT: f64 = 430.0;
 const LIMIT: usize = 50;
 /// Longer texts are not kept.
 const MAX_BYTES: usize = 100_000;
+/// Budget for stored base64 data URLs (including their encoding overhead).
+const MAX_IMAGE_BYTES: usize = 64 * 1024 * 1024;
 const TICK: Duration = Duration::from_millis(300);
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -131,6 +133,7 @@ impl Store {
         };
         self.next += 1;
         self.items.insert(0, Item { id: self.next, text: text.to_string(), image, image_data, html, pinned, app, at: now() });
+        self.trim_images(MAX_IMAGE_BYTES);
         let mut loose = 0;
         self.items.retain(|item| {
             item.pinned || {
@@ -139,6 +142,24 @@ impl Store {
             }
         });
         true
+    }
+
+    /// Evict oldest unpinned images before pinned ones, leaving all text alone.
+    /// Always retain the newest image, even when it alone exceeds the budget.
+    fn trim_images(&mut self, budget: usize) {
+        let newest = self.items.iter().position(|item| item.image);
+        let mut bytes: usize = self.items.iter().filter(|item| item.image)
+            .map(|item| item.image_data.as_ref().map_or(0, String::len)).sum();
+        for pinned in [false, true] {
+            for index in (0..self.items.len()).rev() {
+                if bytes <= budget { return; }
+                let item = &self.items[index];
+                if Some(index) != newest && item.image && item.pinned == pinned {
+                    bytes -= item.image_data.as_ref().map_or(0, String::len);
+                    self.items.remove(index);
+                }
+            }
+        }
     }
 
     pub fn pin(&mut self, id: u64, pinned: bool) {
@@ -234,6 +255,7 @@ pub fn start(app: AppHandle) {
         store.next = pinned.iter().map(|item| item.id).max().unwrap_or(0);
         pinned.retain(|item| item.pinned);
         store.items = pinned;
+        store.trim_images(MAX_IMAGE_BYTES);
     }
     std::thread::spawn(move || watch(app));
 }
@@ -527,6 +549,79 @@ mod tests {
         assert!(store.add_image(Some("first".into()), 100, 100, None));
         assert_eq!(store.items.len(), 2);
         assert!(store.add_image(None, 100, 100, None));
+    }
+
+    fn image_item(store: &mut Store, data: &str, pinned: bool) -> u64 {
+        assert!(store.add_image(Some(data.into()), 100, 100, None));
+        let id = store.items[0].id;
+        store.pin(id, pinned);
+        id
+    }
+
+    #[test]
+    fn image_budget_drops_oldest_unpinned_before_any_pinned_or_text() {
+        let mut store = Store::default();
+        let pinned = image_item(&mut store, "aaaa", true);
+        let oldest = image_item(&mut store, "bbbb", false);
+        store.add("keep text", None, None);
+        let text_id = store.items[0].id;
+        let newer = image_item(&mut store, "cccc", false);
+        let newest = image_item(&mut store, "dddd", false);
+        store.trim_images(12);
+        assert_eq!(store.items.iter().map(|i| i.id).collect::<Vec<_>>(),
+            [newest, newer, text_id, pinned]);
+        assert!(!store.items.iter().any(|i| i.id == oldest));
+        store.trim_images(8);
+        assert_eq!(store.items.iter().map(|i| i.id).collect::<Vec<_>>(), [newest, text_id, pinned]);
+        assert_eq!(store.items[2].id, pinned);
+    }
+
+    #[test]
+    fn image_budget_uses_oldest_pins_only_after_unpinned_images() {
+        let mut store = Store::default();
+        image_item(&mut store, "aaaa", true);
+        let pin = image_item(&mut store, "bbbb", true);
+        image_item(&mut store, "cccc", false);
+        let newest = image_item(&mut store, "dddd", true);
+        store.trim_images(8);
+        assert_eq!(store.items.iter().map(|i| i.id).collect::<Vec<_>>(), [newest, pin]);
+    }
+
+    #[test]
+    fn oversized_newest_image_survives_even_below_newer_text() {
+        let mut store = Store::default();
+        image_item(&mut store, "old", true);
+        let newest = image_item(&mut store, "oversized", false);
+        store.add("keep text", None, None);
+        store.trim_images(2);
+        assert_eq!(store.items.len(), 2);
+        assert_eq!(store.items[0].text, "keep text");
+        assert_eq!(store.items[1].id, newest);
+        assert_eq!(store.items[1].image_data.as_deref(), Some("oversized"));
+    }
+
+    #[test]
+    fn image_budget_counts_encoded_bytes_and_keeps_exact_boundary() {
+        let mut store = Store::default();
+        image_item(&mut store, "data:image/png;base64,AAAA", false);
+        image_item(&mut store, "data:image/png;base64,BBBB", false);
+        let bytes = store.items.iter().map(|i| i.image_data.as_ref().unwrap().len()).sum();
+        store.trim_images(bytes);
+        assert_eq!(store.items.len(), 2);
+        store.trim_images(bytes - 1);
+        assert_eq!(store.items.len(), 1);
+        assert_eq!(store.items[0].image_data.as_deref(), Some("data:image/png;base64,BBBB"));
+    }
+
+    #[test]
+    fn adding_images_enforces_production_budget_and_preserves_text() {
+        let mut store = Store::default();
+        store.add("keep text", None, None);
+        store.add_image(Some("a".repeat(MAX_IMAGE_BYTES / 2 + 1)), 1, 1, None);
+        store.add_image(Some("b".repeat(MAX_IMAGE_BYTES / 2)), 1, 1, None);
+        assert_eq!(store.items.len(), 2);
+        assert_eq!(store.items[0].image_data.as_ref().unwrap().len(), MAX_IMAGE_BYTES / 2);
+        assert_eq!(store.items[1].text, "keep text");
     }
 
     #[test]
