@@ -17,6 +17,18 @@ const LATEST: &str = "https://api.github.com/repos/thydynh03/swipelate/releases/
 /// The release page of the newest version; it redirects to `…/releases/tag/vX`.
 const LATEST_PAGE: &str = "https://github.com/thydynh03/swipelate/releases/latest";
 const CHECKSUMS: &str = "SHA256SUMS.txt";
+// Public key only: 32 raw Ed25519 bytes encoded as base64, pinned at build time.
+const SIGNING_KEY: Option<&str> = option_env!("SWIPELATE_UPDATER_PUBLIC_KEY");
+
+fn verify_manifest(key: Option<&str>, bytes: &[u8], signature: Option<&[u8]>) -> anyhow::Result<()> {
+    use base64::Engine;
+    let Some(key) = key else { return Ok(()) };
+    let raw = base64::engine::general_purpose::STANDARD.decode(key.trim())?;
+    let raw: [u8; 32] = raw.try_into().map_err(|_| anyhow::anyhow!("Invalid updater public key"))?;
+    let key = ed25519_dalek::VerifyingKey::from_bytes(&raw)?;
+    let signature = ed25519_dalek::Signature::from_slice(signature.ok_or_else(|| anyhow::anyhow!("Missing updater signature"))?)?;
+    key.verify_strict(bytes, &signature).map_err(|_| anyhow::anyhow!("Invalid updater signature"))
+}
 
 #[cfg(windows)]
 const ASSET: &str = "Swipelate-Setup-x64.exe";
@@ -38,6 +50,8 @@ pub struct UpdateInfo {
     pub installer: Option<String>,
     #[serde(skip)]
     pub checksums: Option<String>,
+    #[serde(skip)]
+    pub signature: Option<String>,
 }
 
 /// The last check, for the tray and the settings window.
@@ -93,6 +107,7 @@ pub fn info_from_release(release: &Value, current: &str) -> UpdateInfo {
         page: field("html_url"),
         installer,
         checksums: asset_url(release, CHECKSUMS),
+        signature: asset_url(release, "SHA256SUMS.txt.sig"),
     }
 }
 
@@ -110,6 +125,7 @@ pub fn info_from_page(page: &str, current: &str) -> Option<UpdateInfo> {
         page: page.to_string(),
         installer: (!ASSET.is_empty()).then(|| file(ASSET)),
         checksums: Some(file(CHECKSUMS)),
+        signature: Some(file("SHA256SUMS.txt.sig")),
         ..Default::default()
     })
 }
@@ -262,7 +278,13 @@ pub async fn install(app: &AppHandle) -> anyhow::Result<()> {
     let sums_url = info.checksums.clone().ok_or_else(|| anyhow::anyhow!("Bản phát hành thiếu SHA256SUMS.txt"))?;
     let response = client()?.get(&sums_url).send().await?;
     anyhow::ensure!(response.status().is_success(), "Tải SHA256SUMS.txt lỗi {}", response.status());
-    let sums = response.text().await?;
+    let sums = response.bytes().await?;
+    let signature = if SIGNING_KEY.is_some() {
+        let url = info.signature.as_ref().ok_or_else(|| anyhow::anyhow!("Missing SHA256SUMS.txt.sig"))?;
+        Some(client()?.get(url).send().await?.error_for_status()?.bytes().await?)
+    } else { None };
+    verify_manifest(SIGNING_KEY, &sums, signature.as_deref())?;
+    let sums = std::str::from_utf8(&sums)?;
     let expected = listed_digest(&sums, ASSET).ok_or_else(|| anyhow::anyhow!("SHA256SUMS.txt không có {ASSET}"))?;
 
     let dir: PathBuf = std::env::temp_dir().join("swipelate-update");
@@ -544,5 +566,24 @@ mod tests {
         std::fs::create_dir_all(root.join("Swipelate.app")).unwrap();
         assert_eq!(find_app_in_dir(&root), Some(root.join("Swipelate.app")));
         let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+#[cfg(test)]
+mod signature_tests {
+    use super::*;
+    #[test]
+    fn verifies_rfc8032_vector_and_rejects_tampering() {
+        use base64::Engine;
+        fn hex(s: &str) -> Vec<u8> { (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i+2], 16).unwrap()).collect() }
+        let public = hex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a");
+        let sig = hex("e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b");
+        let key = base64::engine::general_purpose::STANDARD.encode(public);
+        assert!(verify_manifest(Some(&key), b"", Some(&sig)).is_ok());
+        assert!(verify_manifest(Some(&key), b"tampered", Some(&sig)).is_err());
+        assert!(verify_manifest(Some(&key), b"", None).is_err());
+        assert!(verify_manifest(Some(""), b"", Some(&sig)).is_err());
+        assert!(verify_manifest(Some(&key), b"", Some(&sig[..63])).is_err());
+        assert!(verify_manifest(None, b"legacy", None).is_ok());
     }
 }
