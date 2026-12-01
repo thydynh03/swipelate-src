@@ -89,7 +89,7 @@ jobs:
 
   publish:
     needs: build
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -113,11 +113,10 @@ jobs:
         working-directory: out
         run: |
           for file in Swipelate-Setup-x64.exe Swipelate-macOS-AppleSilicon.dmg; do
-            if [ -f "$file" ]; then
-              cp "$file" "Swipelate-${TAG#v}-${file#Swipelate-}"
-              # Versions up to 0.1.21, from when the app was Quick Translate, update from these names.
-              cp "$file" "QuickTranslate-${file#Swipelate-}"
-            fi
+            test -s "$file" || { echo "::error::Missing installer: $file"; exit 1; }
+            cp "$file" "Swipelate-${TAG#v}-${file#Swipelate-}"
+            # Versions up to 0.1.21, from when the app was Quick Translate, update from these names.
+            cp "$file" "QuickTranslate-${file#Swipelate-}"
           done
       - name: Checksums
         working-directory: out
@@ -140,6 +139,10 @@ jobs:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
           GH_REPO: ${{ env.PUBLIC_REPO }}
         run: |
+          for file in Swipelate-Setup-x64.exe Swipelate-macOS-AppleSilicon.dmg SHA256SUMS.txt; do
+            test -s "out/$file" || { echo "::error::Missing release asset: $file"; exit 1; }
+          done
+          (cd out && sha256sum --check SHA256SUMS.txt)
           if [ -z "$GH_TOKEN" ]; then
             echo "::error::Secret RELEASE_TOKEN is missing (docs/private-source.md)"; exit 1
           fi

@@ -107,16 +107,21 @@ export async function verify(request, env) {
   const now = Date.now();
   const otp = await env.DB.prepare("SELECT * FROM otps WHERE email = ?").bind(email).first();
   if (!otp || otp.expires_at < now) return json({ error: say(request, "code_expired") }, 400);
-  if (otp.attempts >= MAX_ATTEMPTS) return json({ error: say(request, "code_locked") }, 429);
+  // Reserve against this exact code before hashing/comparing the guess. A stale
+  // reader must not compare after another request consumes or replaces the code.
+  const reserved = await env.DB.prepare(
+    "UPDATE otps SET attempts = attempts + 1 WHERE email = ? AND code_hash = ? AND sent_at = ? AND expires_at = ? AND expires_at >= ? AND attempts < ?",
+  ).bind(email, otp.code_hash, otp.sent_at, otp.expires_at, Date.now(), MAX_ATTEMPTS).run();
+  if (reserved.meta.changes !== 1) return json({ error: say(request, "code_locked") }, 429);
   if (!sameText(await codeHash(email, code), otp.code_hash)) {
-    // Counted before answering, so parallel guesses cannot get past the limit.
-    await env.DB.prepare("UPDATE otps SET attempts = attempts + 1 WHERE email = ?").bind(email).run();
-    const left = MAX_ATTEMPTS - otp.attempts - 1;
+    const current = await env.DB.prepare("SELECT attempts FROM otps WHERE email = ?").bind(email).first();
+    const left = current ? MAX_ATTEMPTS - current.attempts : 0;
     return json({ error: left > 0 ? say(request, "code_wrong_left", left) : say(request, "code_locked") }, left > 0 ? 400 : 429);
   }
 
   // A code works once: deleting it is the claim, so a second request with it fails here.
-  const claimed = await env.DB.prepare("DELETE FROM otps WHERE email = ? AND code_hash = ?").bind(email, otp.code_hash).run();
+  const claimed = await env.DB.prepare("DELETE FROM otps WHERE email = ? AND code_hash = ? AND sent_at = ? AND expires_at = ?")
+    .bind(email, otp.code_hash, otp.sent_at, otp.expires_at).run();
   if (!claimed.meta.changes) return json({ error: say(request, "code_expired") }, 400);
 
   const token = randomToken();

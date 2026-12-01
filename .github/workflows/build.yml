@@ -63,15 +63,32 @@ jobs:
       - run: cargo test
         working-directory: src-tauri
 
-  # The one check required before a merge: green when the tests passed or were not needed.
+  server:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install local Worker test runtime
+        run: npm install --no-save --package-lock=false --prefix server wrangler@4.170.0
+      - name: Server regression tests
+        run: node --test server/test/*.test.mjs
+      - name: Local Worker integration tests
+        run: bash server/test/run.sh
+        env:
+          WRANGLER_SEND_METRICS: "false"
+
+  # The one check required before a merge: green when all required tests passed.
   ci:
-    needs: [changes, test]
+    needs: [changes, test, server]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - env:
           CHANGES: ${{ needs.changes.result }}
           TEST: ${{ needs.test.result }}
+          SERVER: ${{ needs.server.result }}
         run: |
-          echo "changes: $CHANGES, test: $TEST"
-          [ "$CHANGES" = success ] && { [ "$TEST" = success ] || [ "$TEST" = skipped ]; }
+          echo "changes: $CHANGES, test: $TEST, server: $SERVER"
+          [ "$CHANGES" = success ] && [ "$SERVER" = success ] && { [ "$TEST" = success ] || [ "$TEST" = skipped ]; }

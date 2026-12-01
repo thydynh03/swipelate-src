@@ -247,15 +247,12 @@
     const params = new URLSearchParams({ limit: "50", q: query });
     if (oldest) params.set("before", String(oldest));
     const { logs, log_days } = await api(`/admin/polish-logs?${params}`);
-    $("logs-note").textContent = `Các lần Trau chuốt qua gói Pro (giữ ${log_days} ngày): câu gửi lên, câu gốc và câu AI viết`;
+    $("logs-note").textContent = `Các lần Trau chuốt qua máy chủ (giữ ${log_days} ngày): tài khoản, thời gian và số token; không lưu nội dung`;
     const items = logs.map((l) =>
       el(
         "article",
         { class: "log" },
-        el("div", { class: "log-meta" }, `${when(l.at)} · ${l.email} · ${l.tone} · ${l.lang} · ${fmt(l.input_tokens)}/${fmt(l.output_tokens)} token`),
-        l.source ? el("p", { class: "src" }, `Gốc: ${l.source}`) : "",
-        el("p", {}, `Gửi: ${l.input}`),
-        el("p", { class: "out" }, `AI: ${l.output}`),
+        el("div", { class: "log-meta" }, `${when(l.at)} · ${l.email} · ${fmt(l.input_tokens)}/${fmt(l.output_tokens)} token`),
       ),
     );
     if (more) $("logs").append(...items);

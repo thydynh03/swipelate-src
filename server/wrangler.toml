@@ -65,7 +65,7 @@ MOBILE_TRANSLATION_DAILY_CHARS = "0"
 MAIL_PROVIDER = "resend"
 MAIL_FROM = "Swipelate <no-reply@swipelate.com>"
 PUBLIC_SITE = "https://swipelate.com"
-# Số ngày giữ nhật ký Trau chuốt (polish_logs) cho trang quản trị.
+# Số ngày giữ metadata Trau chuốt (polish_logs); không ghi nội dung mới.
 LOG_DAYS = "7"
 # Email nhận thông báo khi có tin liên hệ mới (không phải bí mật). Để trống thì không gửi.
 CONTACT_NOTIFY = "thihtktk03@gmail.com"

@@ -271,8 +271,11 @@ check("contact: fourth message in a minute refused", (await call("POST", "/conta
   check("stats open with admin", (await call("GET", "/stats?days=7", undefined, adminToken)).status === 200);
   const o = await call("GET", "/admin/overview", undefined, adminToken);
   check("overview counts AI calls", o.status === 200 && o.data?.month_calls >= 4 && o.data?.pro >= 1, JSON.stringify(o.data));
-  const logs = await call("GET", "/admin/polish-logs?q=very", undefined, adminToken);
-  check("AI log keeps what was sent and written", logs.data?.logs?.some((l) => l.input === "I very like it" && l.output === "I like it very much."), JSON.stringify(logs.data).slice(0, 200));
+  const logs = await call("GET", "/admin/polish-logs", undefined, adminToken);
+  check("AI log keeps token metadata only", logs.data?.logs?.length > 0 && logs.data.logs.every((l) =>
+    l.input_tokens > 0 && !('input' in l) && !('source' in l) && !('output' in l)), JSON.stringify(logs.data).slice(0, 200));
+  const contentSearch = await call("GET", "/admin/polish-logs?q=very", undefined, adminToken);
+  check("AI log does not search user content", contentSearch.data?.logs?.length === 0);
   const later = Date.now() + 86400000;
   check("save a promo that starts tomorrow", (await call("POST", "/admin/promos", { code: "Later2026", days: 7, starts_at: later }, adminToken)).status === 200);
   check("bad promo dates refused", (await call("POST", "/admin/promos", { code: "bad2026", days: 1, starts_at: later, expires_at: later - 1 }, adminToken)).status === 400);

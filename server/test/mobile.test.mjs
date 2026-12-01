@@ -1,31 +1,10 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
+import { database } from "./database.mjs";
 import { test } from "node:test";
 import worker from "../src/index.js";
 import beta from "../src/mobile-beta.js";
 import { sha256 } from "../src/util.js";
 
-function database() {
-  const sqlite = new DatabaseSync(":memory:");
-  sqlite.exec(readFileSync(new URL("../schema.sql", import.meta.url), "utf8"));
-  const prepare = (sql, args = []) => {
-    // SQLite's Node API treats numbered placeholders as named bindings.
-    const numbers = [...new Set(sql.match(/\?\d+/g) ?? [])];
-    const params = numbers.length ? [Object.fromEntries(numbers.map(name => [name, args[Number(name.slice(1)) - 1]]))] : args;
-    const stmt = sqlite.prepare(sql);
-    return {
-      bind: (...values) => prepare(sql, values),
-      first: async () => stmt.get(...params),
-      all: async () => ({ results: stmt.all(...params) }),
-      run: async () => ({ meta: stmt.run(...params) }),
-    };
-  };
-  return { sqlite, DB: { prepare, batch: statements => Promise.all(statements.map(async stmt => {
-    try { return { results: (await stmt.all()).results }; }
-    catch { return stmt.run(); }
-  })) } };
-}
 
 const request = (path, body, token) => new Request("https://worker.example" + path, {
   method: "POST",
@@ -83,11 +62,13 @@ test("mobile Trau chuốt uses existing Pro session and meters usage without sav
     { text: "Đơn #197 gửi ngày 3/12.", tone: "polite", lang: "en" }, token), env);
   assert.equal(response.status, 200);
   assert.match((await response.json()).text, /#197.*December 3/);
-  assert.equal(sqlite.prepare("SELECT COUNT(*) AS count FROM polish_logs").get().count, 0);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS count FROM polish_logs").get().count, 1);
   assert.ok(sqlite.prepare("SELECT COUNT(*) AS count FROM usage").get().count > 0);
   const desktop = await worker.fetch(request("/polish", { text: "Hello" }, token), env);
   assert.equal(desktop.status, 200);
-  assert.equal(sqlite.prepare("SELECT COUNT(*) AS count FROM polish_logs").get().count, 1);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS count FROM polish_logs").get().count, 2);
+  assert.ok(sqlite.prepare("SELECT * FROM polish_logs").all().every(row =>
+    row.input === "" && row.source === "" && row.output === "" && row.tone === "" && row.lang === ""));
 });
 
 
