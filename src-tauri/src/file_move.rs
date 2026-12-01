@@ -87,6 +87,27 @@ mod tests {
         assert_eq!(replace_with(&dir.0.join("missing"), &dst, |_, _| Err(io::ErrorKind::PermissionDenied.into())).unwrap_err().kind(), io::ErrorKind::PermissionDenied);
         assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 0);
     }
+    #[cfg(windows)]
+    #[test]
+    fn windows_error_17_uses_copy_fallback() {
+        let dir = Dir::new(); let src = dir.0.join("src"); let dst = dir.0.join("dst");
+        fs::write(&src, b"pack").unwrap();
+        replace_with(&src, &dst, |_, _| Err(io::Error::from_raw_os_error(17))).unwrap();
+        assert_eq!(fs::read(dst).unwrap(), b"pack");
+        assert!(!src.exists());
+    }
+    #[cfg(unix)]
+    #[test]
+    fn destination_file_symlink_stays_a_symlink() {
+        let dir = Dir::new(); let target = Dir::new(); let src = dir.0.join("src"); let link = dir.0.join("link");
+        let dst = target.0.join("dst");
+        fs::write(&src, b"pack").unwrap();
+        // Also exercise a dangling link whose target does not exist yet.
+        std::os::unix::fs::symlink(&dst, &link).unwrap();
+        replace_with(&src, &link, cross).unwrap();
+        assert!(fs::symlink_metadata(link).unwrap().file_type().is_symlink());
+        assert_eq!(fs::read(dst).unwrap(), b"pack");
+    }
     #[test]
     fn redirected_directory() {
         let dir = Dir::new(); let target = Dir::new(); let link = dir.0.join("redirect");
