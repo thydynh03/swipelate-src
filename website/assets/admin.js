@@ -363,7 +363,7 @@
         el("td", { class: "num" }, fmt(u.trial_left)),
       ),
     );
-    $("users-table").replaceChildren(
+    $("accounts-table").replaceChildren(
       rows.length
         ? tableOf([["Email"], ["Đăng ký lúc"], ["Gói"], ["Lượt dùng thử còn", true]], rows)
         : el("p", { class: "state" }, "Chưa có tài khoản nào."),
