@@ -30,6 +30,7 @@ export type TranslationContext = {
   translation: string;
   meaning: string | null;
   engine: string;
+  highlight?: string | null;
 };
 
 export type PopupState =

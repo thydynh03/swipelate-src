@@ -16,6 +16,15 @@ function speak(text: string, lang: string) {
   speechSynthesis.speak(utterance);
 }
 
+/** Hides U+FFFC object replacement characters when rendering text. */
+function stripObj(text: string): string {
+  return text.replace(/\uFFFC/g, "");
+}
+
+function stripRuns(runs: RichRun[]): RichRun[] {
+  return runs.map((run) => ({ ...run, text: stripObj(run.text) })).filter((run) => run.text.length > 0);
+}
+
 /** Splits text into words and the gaps between them, keeping both. */
 function tokens(text: string): string[] {
   return text.split(/(\s+)/).filter((t) => t.length > 0);
@@ -133,6 +142,20 @@ function Highlight({ text, word }: { text: string; word: string }) {
   return (
     <>
       {parts.map((part, i) => (part.toLowerCase() === word.toLowerCase() ? <mark key={i}>{part}</mark> : part))}
+    </>
+  );
+}
+
+/** Marks the exact optional substring inside the translated context sentence. */
+function HighlightSubstring({ text, substring }: { text: string; substring?: string | null }) {
+  if (!substring) return <>{text}</>;
+  const idx = text.indexOf(substring);
+  if (idx === -1) return <>{text}</>;
+  return (
+    <>
+      {text.slice(0, idx)}
+      <mark>{substring}</mark>
+      {text.slice(idx + substring.length)}
     </>
   );
 }
@@ -317,20 +340,24 @@ export default function Popup() {
   }
 
   const source = state.source;
+  const cleanSource = stripObj(source);
   const result = state.mode === "result" ? state.result : null;
-  const sourceRuns = result ? validRuns(result.rich?.source, source) : null;
-  const resultRuns = result ? validRuns(result.rich?.result, result.text) : null;
+  const rawSourceRuns = result ? validRuns(result.rich?.source, source) : null;
+  const rawResultRuns = result ? validRuns(result.rich?.result, result.text) : null;
+  const sourceRuns = rawSourceRuns ? stripRuns(rawSourceRuns) : null;
+  const resultRuns = rawResultRuns ? stripRuns(rawResultRuns) : null;
+  const cleanResultText = result ? stripObj(result.text) : "";
   const shownContext = result?.context?.sentence ?? null;
-  const words = tokens(source);
+  const words = tokens(cleanSource);
   const clickable = state.mode !== "polish" && words.filter((w) => w.trim()).length > 1;
 
   // Cambridge has an English–Vietnamese dictionary; other pairs get the English one.
   const cambridge =
     result && !clickable && result.from === "en"
-      ? `https://dictionary.cambridge.org/dictionary/${result.to === "vi" ? "english-vietnamese" : "english"}/${encodeURIComponent(source.trim().toLowerCase())}`
+      ? `https://dictionary.cambridge.org/dictionary/${result.to === "vi" ? "english-vietnamese" : "english"}/${encodeURIComponent(cleanSource.trim().toLowerCase())}`
       : null;
 
-  const oxford = `https://www.oxfordlearnersdictionaries.com/definition/english/${encodeURIComponent(source.trim().toLowerCase())}`;
+  const oxford = `https://www.oxfordlearnersdictionaries.com/definition/english/${encodeURIComponent(cleanSource.trim().toLowerCase())}`;
 
   const lookup = (word: string) => {
     const clean = word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
@@ -457,33 +484,38 @@ export default function Popup() {
       </header>
 
       <div className="popup-body">
-      {source && <CollapsibleSource key={`${sourceSession}|${source}`} text={source} runs={sourceRuns}
+      {cleanSource && <CollapsibleSource key={`${sourceSession}|${source}`} text={cleanSource} runs={sourceRuns}
         clickable={clickable} lookup={lookup} more={t.popup_see_more} less={t.popup_see_less} onResize={fit} />}
-      {result?.phonetic && <span className="phonetic"> /{result.phonetic}/</span>}
+      {result?.phonetic && <span className="phonetic">/{stripObj(result.phonetic)}/</span>}
 
       {(state.mode === "loading" || (state.mode === "result" && state.partial)) && <div className="loading" />}
-      {state.mode === "error" && <p className="error">{state.message}</p>}
-      {state.mode === "polish" && <Polish key={source} text={source} source={null} replaceable={replaceable} t={t} onResize={fit} />}
+      {state.mode === "error" && <p className="error">{stripObj(state.message)}</p>}
+      {state.mode === "polish" && <Polish key={source} text={cleanSource} source={null} replaceable={replaceable} t={t} onResize={fit} />}
 
       {result && (
         <>
-          <p className="result">{resultRuns ? resultRuns.map((run, i) => renderRun(run, i)) : result.text}</p>
+          <p className="result">{resultRuns ? resultRuns.map((run, i) => renderRun(run, i)) : cleanResultText}</p>
           {result.context && (
             <div className="context">
               <p className="context-label">{result.context.meaning ? t.context_meaning : t.context_in_sentence}</p>
-              {result.context.meaning && <p className="context-meaning">{result.context.meaning}</p>}
+              {result.context.meaning && <p className="context-meaning">{stripObj(result.context.meaning)}</p>}
               <p className="context-sentence">
-                <Highlight text={result.context.sentence} word={source.trim()} />
+                <Highlight text={stripObj(result.context.sentence)} word={cleanSource.trim()} />
               </p>
-              <p className="context-translation">{result.context.translation}</p>
+              <p className="context-translation">
+                <HighlightSubstring
+                  text={stripObj(result.context.translation)}
+                  substring={result.context.highlight ? stripObj(result.context.highlight) : null}
+                />
+              </p>
             </div>
           )}
           {result.dict.length > 0 && (
             <dl className="dict">
               {result.dict.map((entry) => (
                 <div key={entry.pos}>
-                  <dt>{entry.pos}</dt>
-                  <dd>{entry.terms.join(", ")}</dd>
+                  <dt>{stripObj(entry.pos)}</dt>
+                  <dd>{entry.terms.map(stripObj).join(", ")}</dd>
                 </div>
               ))}
             </dl>
@@ -492,8 +524,8 @@ export default function Popup() {
             <dl className="dict">
               {result.definitions.map((entry) => (
                 <div key={entry.pos}>
-                  <dt>{entry.pos}</dt>
-                  <dd>{entry.terms.join(" · ")}</dd>
+                  <dt>{stripObj(entry.pos)}</dt>
+                  <dd>{entry.terms.map(stripObj).join(" · ")}</dd>
                 </div>
               ))}
             </dl>
@@ -516,7 +548,7 @@ export default function Popup() {
                 {t.polish_button}
               </button>
             ))}
-          {result.note && <p className="note">{result.note}</p>}
+          {result.note && <p className="note">{stripObj(result.note)}</p>}
           {saveError && <p className="note">{appLang === "en" ? `Could not save card: ${saveError}` : `Không lưu được từ: ${saveError}`}</p>}
         </>
       )}

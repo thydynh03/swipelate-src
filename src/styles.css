@@ -317,11 +317,14 @@ html[data-window="popup"] body {
   color: var(--muted);
 }
 
-.context-sentence mark {
+.context-sentence mark,
+.context-translation mark {
   background: none;
   color: var(--text);
   font-weight: 600;
   text-decoration: underline;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 2px;
 }
 
 .note {
