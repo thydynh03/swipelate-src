@@ -161,7 +161,9 @@ export default function Popup() {
   // Tell the window how tall the rendered card is.
   const fit = () => {
     if (!card.current) return;
-    const height = Math.min(card.current.scrollHeight + 2, MAX_HEIGHT);
+    const body = card.current.querySelector<HTMLElement>(".popup-body");
+    const bar = card.current.querySelector<HTMLElement>(".bar");
+    const height = Math.min((body?.scrollHeight ?? 0) + (bar?.offsetHeight ?? 0) + 22, MAX_HEIGHT);
     invoke("popup_resize", { height });
   };
   useLayoutEffect(fit, [state, look, polishing]);
@@ -314,6 +316,7 @@ export default function Popup() {
         </span>
       </header>
 
+      <div className="popup-body">
       {source && <CollapsibleSource key={`${sourceSession}|${source}`} text={source}
         clickable={clickable} lookup={lookup} more={t.popup_see_more} less={t.popup_see_less} onResize={fit} />}
       {result?.phonetic && <span className="phonetic"> /{result.phonetic}/</span>}
@@ -377,6 +380,7 @@ export default function Popup() {
           {saveError && <p className="note">{appLang === "en" ? `Could not save card: ${saveError}` : `Không lưu được từ: ${saveError}`}</p>}
         </>
       )}
+      </div>
     </div>
   );
 }
