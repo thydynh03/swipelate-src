@@ -46,3 +46,5 @@
 - 2026-12-01: Rebuilding clipboard HTML with a CSS allowlist also removed font-family/font-size. Permit plain bounded family lists and absolute sizes up to 96px/72pt, retaining rejection of active markup, URLs and CSS functions. node:test with dev-only jsdom covers these boundaries.
 
 - 2026-12-02: Release gate regression checks must follow the normalized updater public key used by signing and publishing. After integrating whitespace-aware signing, assert key normalization and the conditional signature requirement together.
+
+- 2026-12-02: Website i18n replaces whole element contents. Keep controls and static commands outside translated labels; check child tags and link targets through VI/EN/VI on every page. Distinguish seven-day polish request metadata from monthly quota totals and scheduled retention.

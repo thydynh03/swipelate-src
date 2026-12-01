@@ -111,7 +111,7 @@
       <ul>
         <li data-i18n="privp-polish-1">Khi bạn bấm Trau chuốt, câu cần sửa (và câu tiếng Việt gốc nếu đó là bản dịch) được gửi tới nguồn AI đang dùng: Anthropic Claude hoặc API tương thích OpenAI bằng key của bạn, hoặc máy chủ Swipelate nếu bạn dùng gói Pro. Giọng Sửa lỗi khi không có AI dùng LanguageTool (languagetool.org).</li>
         <li data-i18n="privp-polish-2">Bản đã sửa được gửi tới Google Translate để hiện nghĩa tiếng Việt.</li>
-        <li data-i18n="privp-polish-3">Với gói Pro, máy chủ Swipelate (Cloudflare Workers) chuyển câu tới Anthropic rồi trả kết quả về; máy chủ không ghi câu gửi lên, ngữ cảnh hay kết quả vào nhật ký hoặc cơ sở dữ liệu. Chỉ giữ tài khoản, thời gian, lượt dùng và số token để tính hạn mức. Chi tiết từng lượt giữ 7 ngày; các bản ghi cũ có nội dung được dọn theo lô khi quá hạn này, trên mỗi yêu cầu tới máy chủ. Anthropic xử lý dữ liệu qua API theo chính sách của họ.</li>
+        <li data-i18n="privp-polish-3">Với gói Pro, máy chủ Swipelate (Cloudflare Workers) chuyển câu tới Anthropic rồi trả kết quả về; máy chủ không ghi câu gửi lên, ngữ cảnh hay kết quả vào nhật ký hoặc cơ sở dữ liệu. Chỉ giữ tài khoản, thời gian, lượt dùng và số token để tính hạn mức. Chi tiết từng lượt giữ 7 ngày; các bản ghi cũ có nội dung được dọn theo lô khi quá hạn này, bằng tác vụ dọn dẹp theo lịch hằng ngày. Anthropic xử lý dữ liệu qua API theo chính sách của họ.</li>
         <li data-i18n="privp-polish-4">Nút Thay thế dán bản mới bằng clipboard rồi trả lại nội dung clipboard cũ; lần dán này không được ghi vào lịch sử clipboard.</li>
       </ul>
 

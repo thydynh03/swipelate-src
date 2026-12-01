@@ -138,7 +138,7 @@
       <h3 data-i18n="doc-h3-mac">macOS 11 trở lên, chip Apple</h3>
       <ol>
         <li data-i18n="doc-p-mac-1">Tải <a href="https://github.com/thydynh03/swipelate/releases/latest/download/Swipelate-macOS-AppleSilicon.dmg"><code>Swipelate-macOS-AppleSilicon.dmg</code></a>, mở ra và kéo Swipelate vào thư mục Applications.</li>
-        <li data-i18n="doc-p-mac-2">Lần mở đầu tiên macOS sẽ chặn vì ứng dụng chưa được Apple công chứng. Vào <strong>System Settings → Privacy &amp; Security</strong>, kéo xuống và bấm <strong>Open Anyway</strong>. Cách khác là chạy lệnh sau trong Terminal:
+        <li><span data-i18n="doc-p-mac-2">Lần mở đầu tiên macOS sẽ chặn vì ứng dụng chưa được Apple công chứng. Vào <strong>System Settings → Privacy &amp; Security</strong>, kéo xuống và bấm <strong>Open Anyway</strong>. Cách khác là chạy lệnh sau trong Terminal:</span>
           <pre><code>xattr -dr com.apple.quarantine "/Applications/Swipelate.app"</code></pre>
         </li>
         <li data-i18n="doc-p-mac-3">Cấp quyền <strong>Accessibility</strong> cho Swipelate trong <strong>System Settings → Privacy &amp; Security → Accessibility</strong>. Ứng dụng tự nhận quyền sau vài giây, không cần mở lại. Không có quyền này, ứng dụng không đọc được vùng bôi đen.</li>
@@ -288,7 +288,7 @@
       <p data-i18n="doc-p-data-desc">Thư mục này chứa cài đặt, lịch sử dịch (tối đa 500 mục, tắt được), bộ từ vựng (<code>vocab.json</code>) và model offline. API key được lưu dạng văn bản thường trong tệp cài đặt, vì vậy đừng chia sẻ thư mục này. Nội dung bạn dịch không bao giờ được gửi về máy chủ của tác giả.</p>
 
       <h3 id="thong-ke" data-i18n="doc-h3-stats">Thống kê ẩn danh</h3>
-      <p data-i18n="doc-p-stats">Để đếm số người dùng, ứng dụng gửi một mã ngẫu nhiên của máy, số phiên bản, tên hệ điều hành và tên máy tính: lần đầu 10 phút sau mỗi lần mở, sau đó mỗi 24 giờ khi còn chạy (lỗi thì thử lại sau một giờ). Mỗi máy chỉ được tính một lần mỗi ngày. Trang web này cũng đếm lượt khách theo một mã ngẫu nhiên lưu trong trình duyệt, tối đa một lần mỗi ngày, và bỏ qua nếu trình duyệt bật Do Not Track. Máy chủ không lưu nội dung dịch hay email; để chống spam, nó giữ mã băm của dải mạng theo ngày và ghi địa chỉ IP, vị trí ước đoán cùng thông tin trình duyệt trong 30 ngày (chỉ người quản lý xem được). Tắt trong ứng dụng ở Cài đặt → Chung → <strong>Gửi thống kê ẩn danh</strong>. Xem thêm <a href="stats.html">Thống kê</a> và <a href="privacy.html#thong-ke">Chính sách quyền riêng tư</a>.</p>
+      <p data-i18n="doc-p-stats">Để đếm số người dùng, ứng dụng gửi một mã ngẫu nhiên của máy, số phiên bản, tên hệ điều hành và tên máy tính: lần đầu 10 phút sau mỗi lần mở, sau đó mỗi 24 giờ khi còn chạy (lỗi thì thử lại sau một giờ). Mỗi máy chỉ được tính một lần mỗi ngày. Trang web này cũng đếm lượt khách theo một mã ngẫu nhiên lưu trong trình duyệt, tối đa một lần mỗi ngày, và bỏ qua nếu trình duyệt bật Do Not Track. Endpoint /ping không lưu nội dung dịch hay email; để chống spam, nó giữ mã băm của dải mạng theo ngày và ghi địa chỉ IP, vị trí ước đoán cùng thông tin trình duyệt trong 30 ngày (chỉ người quản lý xem được). Tắt trong ứng dụng ở Cài đặt → Chung → <strong>Gửi thống kê ẩn danh</strong>. Xem thêm <a href="stats.html">Thống kê</a> và <a href="privacy.html#thong-ke">Chính sách quyền riêng tư</a>.</p>
 
       <h2 id="su-co" data-i18n="doc-h2-trouble">Khắc phục sự cố</h2>
       <h3 data-i18n="doc-h3-tr1">Bôi đen nhưng không thấy biểu tượng</h3>
