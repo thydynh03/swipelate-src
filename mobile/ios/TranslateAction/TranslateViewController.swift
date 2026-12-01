@@ -11,6 +11,9 @@ final class TranslateViewController: UIViewController {
     private let editor = UITextView()
     private let preview = UIImageView()
     private let markers = UIStackView()
+    private let markerScroll = UIScrollView()
+    private let languageStatus = UILabel()
+    private var languageTask: URLSessionDataTask?
     private let languages = UIButton(type: .system)
     private var activeTask: URLSessionDataTask?
     private var target = "auto"
@@ -69,16 +72,32 @@ final class TranslateViewController: UIViewController {
         languages.setTitle("Đích · Việt / Anh", for: .normal)
         languages.showsMenuAsPrimaryAction = true
         setLanguages([("vi", "Tiếng Việt"), ("en", "Tiếng Anh"), ("ja", "Tiếng Nhật"),
-                      ("zh-CN", "Tiếng Trung"), ("ko", "Tiếng Hàn")])
+                      ("zh-CN", "Tiếng Trung (Giản thể)"), ("zh-TW", "Tiếng Trung (Phồn thể)"),
+                      ("ko", "Tiếng Hàn"), ("fr", "Tiếng Pháp"), ("de", "Tiếng Đức"),
+                      ("th", "Tiếng Thái"), ("es", "Tiếng Tây Ban Nha")])
         stack.addArrangedSubview(languages)
+        languageStatus.numberOfLines = 0
+        languageStatus.textColor = .secondaryLabel
+        languageStatus.font = .preferredFont(forTextStyle: .footnote)
+        languageStatus.isHidden = true
+        stack.addArrangedSubview(languageStatus)
         preview.contentMode = .scaleAspectFit
         preview.heightAnchor.constraint(equalToConstant: 180).isActive = true
         preview.isHidden = true
         stack.addArrangedSubview(preview)
         markers.axis = .vertical
         markers.spacing = 4
-        markers.isHidden = true
-        stack.addArrangedSubview(markers)
+        markerScroll.isHidden = true
+        markerScroll.addSubview(markers)
+        markers.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            markerScroll.heightAnchor.constraint(equalToConstant: 120),
+            markers.topAnchor.constraint(equalTo: markerScroll.contentLayoutGuide.topAnchor),
+            markers.bottomAnchor.constraint(equalTo: markerScroll.contentLayoutGuide.bottomAnchor),
+            markers.leadingAnchor.constraint(equalTo: markerScroll.contentLayoutGuide.leadingAnchor),
+            markers.trailingAnchor.constraint(equalTo: markerScroll.contentLayoutGuide.trailingAnchor),
+            markers.widthAnchor.constraint(equalTo: markerScroll.frameLayoutGuide.widthAnchor)
+        ])
         let source = UILabel()
         source.text = "Văn bản gốc"
         source.font = .preferredFont(forTextStyle: .headline)
@@ -91,16 +110,19 @@ final class TranslateViewController: UIViewController {
         editor.delegate = self
         stack.addArrangedSubview(editor)
         stack.addArrangedSubview(button("Dịch với Google") { [weak self] in self?.translate() })
+        stack.addArrangedSubview(markerScroll)
         status.numberOfLines = 0
         status.textColor = .secondaryLabel
         status.accessibilityTraits = .updatesFrequently
         stack.addArrangedSubview(status)
+        loadLanguages()
         loadItem()
     }
 
     private func button(_ title: String, action: @escaping () -> Void) -> UIButton {
         var config = UIButton.Configuration.tinted()
         config.title = title
+        config.titleLineBreakMode = .byWordWrapping
         config.baseForegroundColor = accent
         let button = UIButton(configuration: config, primaryAction: UIAction { _ in action() })
         button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
@@ -117,6 +139,30 @@ final class TranslateViewController: UIViewController {
                 if !editor.text.isEmpty { translate() }
             }
         })
+    }
+
+    private func loadLanguages() {
+        guard let endpoint = Bundle.main.object(forInfoDictionaryKey: "SwipelateAPI") as? String,
+              let url = URL(string: endpoint + "/v1/mobile/languages"), url.scheme == "https" else { return }
+        var http = URLRequest(url: url, timeoutInterval: 12)
+        http.setValue("vi", forHTTPHeaderField: "Accept-Language")
+        languageTask = URLSession.shared.dataTask(with: http) { [weak self] data, response, _ in
+            let code = (response as? HTTPURLResponse)?.statusCode
+            let reply = data.flatMap { try? JSONDecoder().decode(LanguageReply.self, from: $0) }
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                if code == 200, let entries = reply?.languages, !entries.isEmpty {
+                    self.setLanguages(entries.map { ($0.language, $0.name) })
+                    self.languageStatus.isHidden = true
+                } else {
+                    self.languageStatus.text = code == 404
+                        ? "Dịch vụ mobile chưa được bật trên máy chủ. Hãy thử lại sau."
+                        : "Chưa tải được danh sách ngôn ngữ. Đang dùng danh sách dự phòng."
+                    self.languageStatus.isHidden = false
+                }
+            }
+        }
+        languageTask?.resume()
     }
 
     private func loadItem() {
@@ -186,7 +232,7 @@ final class TranslateViewController: UIViewController {
                     select.titleLabel?.numberOfLines = 2
                     self.markers.addArrangedSubview(select)
                 }
-                self.markers.isHidden = lines.isEmpty
+                self.markerScroll.isHidden = lines.isEmpty
                 self.editor.text = lines.joined(separator: "\n")
                 self.status.text = lines.isEmpty ? "Chưa nhận ra chữ. Bạn có thể nhập lại văn bản." : ""
             }
@@ -218,12 +264,26 @@ final class TranslateViewController: UIViewController {
         var http = URLRequest(url: url, timeoutInterval: 24)
         http.httpMethod = "POST"
         http.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        http.setValue("vi", forHTTPHeaderField: "Accept-Language")
         http.httpBody = try? JSONSerialization.data(withJSONObject: ["items": [text], "source": "auto", "target": target])
         status.text = "Đang dịch…"
-        activeTask = URLSession.shared.dataTask(with: http) { [weak self] data, _, _ in
+        activeTask = URLSession.shared.dataTask(with: http) { [weak self] data, httpResponse, error in
+            let code = (httpResponse as? HTTPURLResponse)?.statusCode
             let response = data.flatMap { try? JSONDecoder().decode(ApiReply.self, from: $0) }
             DispatchQueue.main.async {
                 guard let self = self, self.request == current else { return }
+                if code == 404 {
+                    self.status.text = "Dịch vụ mobile chưa được bật trên máy chủ. Hãy thử lại sau."
+                    return
+                }
+                if error != nil {
+                    self.status.text = "Không kết nối được. Tiện ích cần mạng; mở app Swipelate để dùng gói Anh ↔ Việt ngoại tuyến đã tải."
+                    return
+                }
+                guard let code = code, (200..<300).contains(code) else {
+                    self.status.text = response?.error ?? "Dịch vụ đang tạm ngưng. Hãy thử lại."
+                    return
+                }
                 self.result.text = response?.translations?.first?.text
                 self.status.text = self.result.text == nil ? response?.error ?? "Không kết nối được. Hãy thử lại." : "Bản dịch · Google"
             }
@@ -232,8 +292,14 @@ final class TranslateViewController: UIViewController {
     }
 
     private func close() {
+        languageTask?.cancel()
         activeTask?.cancel()
         extensionContext?.completeRequest(returningItems: nil)
+    }
+
+    private struct LanguageReply: Decodable {
+        struct Entry: Decodable { let language: String; let name: String }
+        let languages: [Entry]
     }
 
     private struct ApiReply: Decodable {
