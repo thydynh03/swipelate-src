@@ -345,12 +345,58 @@ pub struct ModelInfo {
 }
 
 #[derive(Serialize, Clone)]
-struct Progress {
+pub struct Progress {
     id: String,
     done: u64,
     total: u64,
     error: Option<String>,
     finished: bool,
+}
+
+static DOWNLOADS: LazyLock<Mutex<HashMap<String, Progress>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn try_begin_download(id: &str) -> bool {
+    let mut active = DOWNLOADS.lock();
+    if active.contains_key(id) {
+        return false;
+    }
+    active.insert(
+        id.to_string(),
+        Progress {
+            id: id.to_string(),
+            done: 0,
+            total: 0,
+            error: None,
+            finished: false,
+        },
+    );
+    true
+}
+
+fn record_download_progress(progress: &Progress) {
+    let mut active = DOWNLOADS.lock();
+    if progress.finished {
+        active.remove(&progress.id);
+    } else {
+        active.insert(progress.id.clone(), progress.clone());
+    }
+}
+
+fn finish_download(id: &str) {
+    DOWNLOADS.lock().remove(id);
+}
+
+struct DownloadGuard(String);
+
+impl Drop for DownloadGuard {
+    fn drop(&mut self) {
+        finish_download(&self.0);
+    }
+}
+
+#[tauri::command]
+pub fn offline_downloads() -> Vec<Progress> {
+    DOWNLOADS.lock().values().cloned().collect()
 }
 
 #[tauri::command]
@@ -435,10 +481,16 @@ pub async fn download_files(
 #[tauri::command]
 pub fn offline_download(app: AppHandle, id: String) -> Result<(), String> {
     let (from, to) = pair_of(&id)?;
+    if !try_begin_download(&id) {
+        return Ok(());
+    }
     let dir = model_dir(&models_dir(&app), from, to);
     tauri::async_runtime::spawn(async move {
+        let _guard = DownloadGuard(id.clone());
         let emit = |done: u64, error: Option<String>, finished: bool| {
-            let _ = app.emit("offline-progress", Progress { id: id.clone(), done, total: 1000, error, finished });
+            let progress = Progress { id: id.clone(), done, total: 1000, error, finished };
+            record_download_progress(&progress);
+            let _ = app.emit("offline-progress", progress);
         };
         let mut last = 0;
         let report = |permille| {
@@ -526,6 +578,17 @@ mod tests {
         assert_eq!(route(&root, "ja", "vi").unwrap().len(), 2);
         assert_eq!(route(&root, "en", "vi").unwrap().len(), 1);
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn blocks_duplicate_concurrent_download() {
+        let id = "test-dup-download";
+        finish_download(id);
+        assert!(try_begin_download(id));
+        assert!(!try_begin_download(id));
+        finish_download(id);
+        assert!(try_begin_download(id));
+        finish_download(id);
     }
 
     /// Downloads the real en→vi and vi→en models (about 210 MB) and translates.

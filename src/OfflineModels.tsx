@@ -14,31 +14,76 @@ type Model = {
 
 type Progress = { id: string; done: number; total: number; error: string | null; finished: boolean };
 
+// Shared across tab switches so leaving Engine does not lose active download progress.
+let sharedProgress: Record<string, Progress> = {};
+let listenerStarted = false;
+const subscribers = new Set<(next: Record<string, Progress>) => void>();
+const completionListeners = new Set<() => void>();
+
+function publishProgress(updater: (prev: Record<string, Progress>) => Record<string, Progress>) {
+  sharedProgress = updater(sharedProgress);
+  subscribers.forEach((notify) => notify(sharedProgress));
+}
+
+function ensureSharedListener() {
+  if (listenerStarted) return;
+  listenerStarted = true;
+  listen<Progress>("offline-progress", (event) => {
+    const p = event.payload;
+    publishProgress((all) => ({ ...all, [p.id]: p }));
+    if (p.finished) completionListeners.forEach((cb) => cb());
+  }).catch(() => {
+    listenerStarted = false;
+  });
+}
+
 export default function OfflineModels({ lang = "vi" }: { lang?: AppLanguage }) {
   const t = useT(lang);
   const [models, setModels] = useState<Model[]>([]);
-  const [progress, setProgress] = useState<Record<string, Progress>>({});
+  const [progress, setProgress] = useState<Record<string, Progress>>(() => sharedProgress);
   const [error, setError] = useState("");
 
   const load = () => invoke<Model[]>("offline_models").then(setModels).catch((e) => setError(String(e)));
 
   useEffect(() => {
+    ensureSharedListener();
+    const onProgress = (next: Record<string, Progress>) => {
+      setProgress(next);
+      const latestError = Object.values(next).find((item) => item.error)?.error;
+      if (latestError) setError(latestError);
+    };
+    const onFinish = () => {
+      load();
+    };
+    subscribers.add(onProgress);
+    completionListeners.add(onFinish);
     load();
-    const unlisten = listen<Progress>("offline-progress", (event) => {
-      const p = event.payload;
-      setProgress((all) => ({ ...all, [p.id]: p }));
-      if (p.error) setError(p.error);
-      if (p.finished) load();
-    });
+    invoke<Progress[]>("offline_downloads")
+      .then((active) => {
+        if (!active.length) return;
+        publishProgress((all) => {
+          const merged = { ...all };
+          for (const item of active) merged[item.id] = item;
+          return merged;
+        });
+      })
+      .catch(() => {});
     return () => {
-      unlisten.then((off) => off());
+      subscribers.delete(onProgress);
+      completionListeners.delete(onFinish);
     };
   }, []);
 
   const download = (id: string) => {
+    const current = sharedProgress[id];
+    if (current && !current.finished && !current.error) return;
     setError("");
-    setProgress((all) => ({ ...all, [id]: { id, done: 0, total: 0, error: null, finished: false } }));
-    invoke("offline_download", { id }).catch((e) => setError(String(e)));
+    publishProgress((all) => ({ ...all, [id]: { id, done: 0, total: 0, error: null, finished: false } }));
+    invoke("offline_download", { id }).catch((e) => {
+      const msg = String(e);
+      setError(msg);
+      publishProgress((all) => ({ ...all, [id]: { id, done: 0, total: 0, error: msg, finished: true } }));
+    });
   };
 
   const remove = async (id: string) => {
@@ -62,7 +107,7 @@ export default function OfflineModels({ lang = "vi" }: { lang?: AppLanguage }) {
               </span>
               {running ? (
                 <span className="progress">
-                  {p.total > 0 ? t.downloading(Math.round((p.done / p.total) * 100)) : t.test_busy}
+                  {p.total > 0 ? t.downloading(Math.round((p.done / p.total) * 100)) : t.downloading_start}
                 </span>
               ) : model.installed ? (
                 <button onClick={() => remove(model.id)}>{t.delete_btn}</button>
