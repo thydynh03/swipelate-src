@@ -113,3 +113,7 @@ local D1, local Anthropic/PayOS mocks and dummy keys. Requires Node 22.13+ for
 Apply `server/pro-extras.sql` (additive, rerunnable) before enabling extras. Fresh databases include it in schema.sql. Admin prices use `/admin/pro/plans`, public prices `/billing/plans`; amounts are VND integers 1,000?100,000,000, durations 1?36 months (top-up 0). Orders capture amount and months atomically; legacy orders retain original durations. Missing migration keeps static checkout prices and disables admin edits (503). Price audit is separate and append-only.
 
 Select a user and ???ng xu?t m?i thi?t b??, enter a reason and confirm. `POST /admin/pro/sign-out-devices` requires `{user_id, reason, confirm:true, request_id}`. An append-only extras audit trigger deletes sessions atomically. Retrying the same request never signs out newly created sessions. Pro, credits, login addresses and other users remain unchanged.
+
+### Expiry reminders
+
+Daily cron (`scheduled` in `server/src/index.js`) runs `sendExpiryReminders` in an isolated `try/catch` separate from `cleanupPolishLogs`. It is **OFF by default** (`EXPIRY_REMINDER = "0"` in `server/wrangler.toml`); set `EXPIRY_REMINDER = "1"` to enable. When enabled, it sends at most one Vietnamese email via `mail.js` per `(user_id, pro_until)` when `pro_until` is within 3 days (`now < pro_until <= now + 3 days`), bounded per run (`EXPIRY_REMINDER_LIMIT`, default 50, max 200). Renewing `pro_until` allows one reminder for the new expiry. Missing `expiry_reminders` table is tolerated cleanly without sending un-deduped emails.

@@ -48,3 +48,62 @@ test('device signout requires admin, reason and confirmation; atomic audit and i
  assert.throws(()=>sqlite.exec("UPDATE extras_audit SET reason='changed'"),/append-only/);
  sqlite.exec('DROP TABLE extras_audit');assert.equal((await signOutDevices(req(b),env)).status,503);
 });
+
+import worker from '../src/index.js';
+import {sendExpiryReminders} from '../src/expiry-reminder.js';
+
+test('expiry reminder: off by default, Vietnamese mail 3 days before pro_until, dedup per (user, pro_until), bounded, isolated, missing table tolerated',async t=>{
+  const {sqlite,DB}=database();
+  const sql=readFileSync(new URL('../pro-extras.sql',import.meta.url),'utf8');
+  sqlite.exec(sql); sqlite.exec(sql);
+  const DAY=86400000, now=Date.UTC(2026,11,1,3,0,0);
+  t.mock.method(Date,'now',()=>now);
+  sqlite.prepare("INSERT INTO users(id,email,plan,pro_until,created_at) VALUES (1,'a@example.com','pro',?,1),(2,'b@example.com','pro',?,1),(3,'c@example.com','pro',?,1),(4,'d@example.com','free',?,1),(5,'e@example.com','free',0,1)")
+    .run(now+2*DAY, now+3*DAY, now+10*DAY, now-1000);
+  const sent=[];
+  t.mock.method(globalThis,'fetch',async (_url,init)=>{sent.push(JSON.parse(init.body));return new Response('{}',{status:200});});
+
+  assert.equal((await sendExpiryReminders({DB,RESEND_KEY:'test'},now)).sent,0);
+  assert.equal((await sendExpiryReminders({DB,RESEND_KEY:'test',EXPIRY_REMINDER:'0'},now)).sent,0);
+  assert.equal(sent.length,0);
+
+  const env={DB,RESEND_KEY:'test',EXPIRY_REMINDER:'1',EXPIRY_REMINDER_LIMIT:'1',PUBLIC_SITE:'https://swipelate.com'};
+  assert.equal((await sendExpiryReminders(env,now)).sent,1);
+  assert.deepEqual(sent.map(m=>m.to[0]),['a@example.com']);
+  assert.match(sent[0].subject,/hết hạn/i);
+  assert.match(sent[0].text,/gia hạn/i);
+  assert.match(sent[0].text,/https:\/\/swipelate\.com\/pricing\.html/);
+
+  assert.equal((await sendExpiryReminders(env,now)).sent,1);
+  assert.deepEqual(sent.map(m=>m.to[0]),['a@example.com','b@example.com']);
+
+  assert.equal((await sendExpiryReminders(env,now)).sent,0);
+  assert.equal(sent.length,2);
+
+  const newUntil=now+5*DAY;
+  sqlite.prepare('UPDATE users SET pro_until=? WHERE id=1').run(newUntil);
+  assert.equal((await sendExpiryReminders(env,now+2*DAY)).sent,1);
+  assert.equal(sent[2].to[0],'a@example.com');
+  assert.equal((await sendExpiryReminders(env,now+2*DAY)).sent,0);
+
+  sqlite.prepare('UPDATE users SET pro_until=? WHERE id=3').run(now+DAY);
+  let failOnce=true;
+  t.mock.method(globalThis,'fetch',async (_url,init)=>{
+    if(failOnce){failOnce=false;return new Response('err',{status:500});}
+    sent.push(JSON.parse(init.body));return new Response('{}',{status:200});
+  });
+  t.mock.method(console,'log',()=>{});
+  assert.equal((await sendExpiryReminders(env,now)).sent,0);
+  assert.equal((await sendExpiryReminders(env,now)).sent,1);
+  assert.equal(sent.at(-1).to[0],'c@example.com');
+
+  sqlite.exec("INSERT INTO polish_logs(user_id,at,tone,lang,input,output) VALUES (1,1,'fix','en','','')");
+  const brokenRetentionDB={...DB,prepare(q){if(q.includes('polish_logs'))throw new Error('retention boom');return DB.prepare(q);}};
+  sqlite.prepare('UPDATE users SET pro_until=? WHERE id=5').run(now+DAY);
+  await worker.scheduled({},{DB:brokenRetentionDB,RESEND_KEY:'test',EXPIRY_REMINDER:'1'});
+  assert.equal(sent.at(-1).to[0],'e@example.com');
+
+  sqlite.exec('DROP TABLE expiry_reminders');
+  await worker.scheduled({},{DB,RESEND_KEY:'test',EXPIRY_REMINDER:'1'});
+  assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM polish_logs').get().n,0);
+});

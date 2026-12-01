@@ -29,3 +29,11 @@ BEGIN UPDATE plans SET amount=json_extract(NEW.after_value,'$.amount'), months=j
 
 CREATE TRIGGER IF NOT EXISTS extras_signout_apply AFTER INSERT ON extras_audit WHEN NEW.action='sign_out'
 BEGIN DELETE FROM sessions WHERE user_id=CAST(NEW.target AS INTEGER); END;
+
+CREATE TABLE IF NOT EXISTS expiry_reminders (
+  user_id INTEGER NOT NULL,
+  pro_until INTEGER NOT NULL,
+  sent_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, pro_until)
+);
+CREATE INDEX IF NOT EXISTS users_pro_until ON users (pro_until);

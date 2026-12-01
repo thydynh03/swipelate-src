@@ -14,6 +14,7 @@ import { health } from "./ai-health.js";
 import { contact } from "./contact.js";
 import * as features from "./features.js";
 import { cleanupPolishLogs } from "./retention.js";
+import { sendExpiryReminders } from "./expiry-reminder.js";
 
 const KINDS = new Set(["app", "web"]);
 const ID = /^[A-Za-z0-9-]{8,64}$/;
@@ -86,6 +87,11 @@ export default {
       await cleanupPolishLogs(env);
     } catch {
       console.log("Polish retention cleanup failed");
+    }
+    try {
+      await sendExpiryReminders(env);
+    } catch {
+      console.log("Expiry reminder failed");
     }
   },
   async fetch(request, env) {
