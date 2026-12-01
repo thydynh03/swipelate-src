@@ -152,10 +152,23 @@ export async function webhook(request, env) {
   `).bind(now, months, payment.user_id, payment.id);
   const paid = env.DB.prepare("UPDATE payments SET status = 'paid', paid_at = ? WHERE id = ? AND status IN ('pending', 'failed')")
     .bind(now, payment.id);
-  const topup = env.DB.prepare(`INSERT OR IGNORE INTO topup_credits(payment_id, month)
-    SELECT p.id, CASE WHEN u.pro_until > ? THEN strftime('%Y-%m', ? / 1000, 'unixepoch') ELSE NULL END
-    FROM payments p JOIN users u ON u.id=p.user_id WHERE p.id=? AND p.status IN ('pending','failed')`)
-    .bind(now, now, payment.id);
-  await env.DB.batch(payment.plan === "topup" ? [topup, paid] : [credit, paid]);
+  if (payment.plan === "topup") {
+    try {
+      const topup = env.DB.prepare(`INSERT OR IGNORE INTO topup_credits(payment_id, month)
+        SELECT p.id, CASE WHEN u.pro_until > ? THEN strftime('%Y-%m', ? / 1000, 'unixepoch') ELSE NULL END
+        FROM payments p JOIN users u ON u.id=p.user_id WHERE p.id=? AND p.status IN ('pending','failed')`)
+        .bind(now, now, payment.id);
+      await env.DB.batch([topup, paid]);
+    } catch (error) {
+      if (!missingTable(error)) throw error;
+      // No credit table yet: settle without a batch. NULL preserves an inactive
+      // purchase for quota() to recover after migration, even without a retry.
+      await env.DB.prepare(`UPDATE payments SET status='paid', paid_at=CASE
+        WHEN EXISTS (SELECT 1 FROM users WHERE id=payments.user_id AND pro_until>?) THEN ? ELSE NULL END
+        WHERE id=? AND status IN ('pending','failed')`).bind(now, now, payment.id).run();
+    }
+  } else {
+    await env.DB.batch([credit, paid]);
+  }
   return json({ ok: true });
 }
