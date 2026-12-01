@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { DraftInput, DraftTextarea } from "./DraftField";
+import { createSettingsSync } from "./settingsSync";
 import { ENGINE_NAMES, HistoryEntry, UpdateInfo, LANGUAGES, POLISH_TONES, Profile, Settings as Config, Translation, WRITING_ENGINE_NAMES, langName } from "./types";
 import Writing from "./Writing";
 import Account from "./Account";
@@ -252,8 +253,14 @@ export default function Settings() {
     });
   }, []);
   const [config, setConfig] = useState<Config | null>(null);
-  const configRef = useRef<Config | null>(null);
-  configRef.current = config;
+  const syncRef = useRef<ReturnType<typeof createSettingsSync<Config, string[]>> | null>(null);
+  if (!syncRef.current) {
+    syncRef.current = createSettingsSync(
+      () => invoke<Config>("get_settings"),
+      (settings) => invoke<string[]>("save_settings", { settings }),
+      setConfig,
+    );
+  }
   const [autostart, setAutostart] = useState(false);
   const [status, setStatus] = useState("");
   const [sample, setSample] = useState("The quick brown fox jumps over the lazy dog.");
@@ -275,7 +282,7 @@ export default function Settings() {
     });
   };
 
-  const load = () => invoke<Config>("get_settings").then(setConfig);
+  const load = () => syncRef.current!.refresh().catch(() => {});
 
   useEffect(() => {
     const opened = listen("show-update", () => setTab("about"));
@@ -314,16 +321,11 @@ export default function Settings() {
   const filteredHistory = history.filter((entry) => `${entry.source}\n${entry.text}`.toLowerCase().includes(historyNeedle));
 
   const update = async (patch: Partial<Config>) => {
-    const base = configRef.current;
-    if (!base) return;
-    const next = { ...base, ...patch };
-    configRef.current = next;
-    setConfig(next);
     try {
-      const failed = await invoke<string[]>("save_settings", { settings: next });
+      const failed = await syncRef.current!.update(patch);
       setStatus(failed.length ? t.status_hotkey_conflict(failed.map((s) => formatHotkey(s)).join(", ")) : t.status_saved);
-    } catch (error) {
-      setStatus(String(error));
+    } catch {
+      setStatus(appLang === "en" ? "Could not save settings. Please try again." : "Không thể lưu cài đặt. Vui lòng thử lại.");
     }
   };
 

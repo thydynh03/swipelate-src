@@ -13,6 +13,7 @@ function useSyncedDraft(
   const draftRef = useRef(value);
   const valueRef = useRef(value);
   const dirtyRef = useRef(false);
+  const editBaseRef = useRef(value);
   const focusedRef = useRef(false);
   const lastCommittedRef = useRef<string | null>(null);
   const timerRef = useRef<number | null>(null);
@@ -33,6 +34,8 @@ function useSyncedDraft(
     clearTimer();
     if (!dirtyRef.current) return;
     dirtyRef.current = false;
+    // A newer external value wins even if blur/unmount precedes the sync effect.
+    if (valueRef.current !== editBaseRef.current && valueRef.current !== lastCommittedRef.current) return;
     const next = normalizeRef.current(draftRef.current);
     if (next !== valueRef.current) {
       lastCommittedRef.current = next;
@@ -52,11 +55,10 @@ function useSyncedDraft(
       }
       return;
     }
-    if (!focusedRef.current || !dirtyRef.current) {
-      dirtyRef.current = false;
-      draftRef.current = value;
-      setDraft(value);
-    }
+    clearTimer();
+    dirtyRef.current = false;
+    draftRef.current = value;
+    setDraft(value);
   }, [value]);
 
   useEffect(() => {
@@ -73,6 +75,7 @@ function useSyncedDraft(
   }, []);
 
   const onChange = (next: string) => {
+    if (!dirtyRef.current) editBaseRef.current = valueRef.current;
     draftRef.current = next;
     setDraft(next);
     dirtyRef.current = true;

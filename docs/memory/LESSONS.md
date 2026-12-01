@@ -46,3 +46,5 @@
 - 2026-12-01: Rebuilding clipboard HTML with a CSS allowlist also removed font-family/font-size. Permit plain bounded family lists and absolute sizes up to 96px/72pt, retaining rejection of active markup, URLs and CSS functions. node:test with dev-only jsdom covers these boundaries.
 
 - 2026-12-02: Release gate regression checks must follow the normalized updater public key used by signing and publishing. After integrating whitespace-aware signing, assert key normalization and the conditional signature requirement together.
+
+- 2026-12-02 (refs #76): Debounced fields must cancel stale drafts when external values change; blur/unmount must not replay a partial API key. Serialize whole-settings saves and discard reads started before newer edits. Save failures use a generic message so IPC error text cannot expose credentials. Regression tests cover delayed acknowledgements, stale reads, queued writes and failure recovery.
