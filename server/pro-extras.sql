@@ -37,3 +37,43 @@ CREATE TABLE IF NOT EXISTS expiry_reminders (
   PRIMARY KEY (user_id, pro_until)
 );
 CREATE INDEX IF NOT EXISTS users_pro_until ON users (pro_until);
+
+CREATE TABLE IF NOT EXISTS trial_claims (
+  canonical TEXT PRIMARY KEY,
+  created_at INTEGER NOT NULL
+);
+INSERT OR IGNORE INTO trial_claims (canonical, created_at)
+SELECT
+  replace(
+    CASE
+      WHEN instr(substr(lower(email), 1, instr(email, '@') - 1), '+') > 0
+      THEN substr(lower(email), 1, instr(substr(lower(email), 1, instr(email, '@') - 1), '+') - 1)
+      ELSE substr(lower(email), 1, instr(email, '@') - 1)
+    END,
+    '.',
+    ''
+  ) || '@gmail.com',
+  created_at
+FROM users
+WHERE (lower(email) LIKE '%@gmail.com' OR lower(email) LIKE '%@googlemail.com')
+  AND length(replace(
+    CASE
+      WHEN instr(substr(lower(email), 1, instr(email, '@') - 1), '+') > 0
+      THEN substr(lower(email), 1, instr(substr(lower(email), 1, instr(email, '@') - 1), '+') - 1)
+      ELSE substr(lower(email), 1, instr(email, '@') - 1)
+    END,
+    '.',
+    ''
+  )) > 0;
+
+CREATE TABLE IF NOT EXISTS trial_networks (
+  day TEXT NOT NULL,
+  network TEXT NOT NULL,
+  count INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (day, network)
+);
+
+CREATE TABLE IF NOT EXISTS otp_daily (
+  day TEXT PRIMARY KEY,
+  count INTEGER NOT NULL DEFAULT 0
+);

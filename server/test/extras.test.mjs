@@ -107,3 +107,75 @@ test('expiry reminder: off by default, Vietnamese mail 3 days before pro_until, 
   await worker.scheduled({},{DB,RESEND_KEY:'test',EXPIRY_REMINDER:'1'});
   assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM polish_logs').get().n,0);
 });
+
+import {start,verify} from '../src/account.js';
+import {canonicalGmail,intSetting} from '../src/trial.js';
+
+test('trial abuse: canonical Gmail, per-network cap, global OTP cap, existing users unaffected, missing migration tolerated',async t=>{
+  assert.equal(canonicalGmail('Alice.Smith+promo@GoogleMail.com'),'alicesmith@gmail.com');
+  assert.equal(canonicalGmail('a.b.c@gmail.com'),'abc@gmail.com');
+  assert.equal(canonicalGmail('user+tag@outlook.com'),null);
+  assert.equal(intSetting('bad',3),3);
+  assert.equal(intSetting('-5',200),200);
+  assert.equal(intSetting('0',3),0);
+
+  const {sqlite,DB}=database();
+  const DAY=86400000, now=Date.UTC(2026,11,1,12,0,0);
+  t.mock.method(Date,'now',()=>now);
+  // Seed pre-existing users BEFORE running migration backfill.
+  sqlite.exec("INSERT INTO users(id,email,trial_left,created_at) VALUES (1,'alice.smith@gmail.com',17,1),(2,'alice.smith+work@gmail.com',5,1)");
+  const sql=readFileSync(new URL('../pro-extras.sql',import.meta.url),'utf8');
+  sqlite.exec(sql); sqlite.exec(sql);
+  // Migration backfill records canonical Gmail without merging or changing existing users.
+  assert.equal(sqlite.prepare("SELECT COUNT(*) n FROM trial_claims WHERE canonical='alicesmith@gmail.com'").get().n,1);
+  assert.equal(sqlite.prepare('SELECT trial_left FROM users WHERE id=1').get().trial_left,17);
+  assert.equal(sqlite.prepare('SELECT trial_left FROM users WHERE id=2').get().trial_left,5);
+
+  const env={DB,MAIL_PROVIDER:'log',TRIAL_DAILY_NETWORK_CAP:'2',OTP_DAILY_CAP:'6'};
+  const post=(fn,body,ip)=>fn(new Request('https://local.test/',{method:'POST',headers:{'content-type':'application/json','cf-connecting-ip':ip},body:JSON.stringify(body)}),env);
+  const seedOtp=async (email)=>{sqlite.prepare('INSERT OR REPLACE INTO otps VALUES(?,?,?,?,?)').run(email,await sha256(`${email}:123456`),now+600000,0,now);};
+
+  // Existing user signing in again keeps exact address and trial_left.
+  await seedOtp('alice.smith+work@gmail.com');
+  assert.equal((await post(verify,{email:'alice.smith+work@gmail.com',code:'123456'},'198.51.100.1')).status,200);
+  assert.equal(sqlite.prepare('SELECT trial_left FROM users WHERE id=2').get().trial_left,5);
+
+  // New Gmail alias gets its own login address and 0 trial credits.
+  await seedOtp('a.l.i.c.e.s.m.i.t.h+new@googlemail.com');
+  assert.equal((await post(verify,{email:'a.l.i.c.e.s.m.i.t.h+new@googlemail.com',code:'123456'},'198.51.100.1')).status,200);
+  const aliasUser=sqlite.prepare("SELECT * FROM users WHERE email='a.l.i.c.e.s.m.i.t.h+new@googlemail.com'").get();
+  assert.equal(aliasUser.trial_left,0);
+
+  // Per-network daily cap on new trials (IPv6 /64 truncated & hashed, short retention).
+  sqlite.exec("INSERT INTO trial_networks VALUES ('2026-11-28','stale-net',2)");
+  await seedOtp('one@example.com');
+  await seedOtp('two@example.com');
+  await seedOtp('three@example.com');
+  assert.equal((await post(verify,{email:'one@example.com',code:'123456'},'2001:db8:1:2::11')).status,200);
+  assert.equal((await post(verify,{email:'two@example.com',code:'123456'},'2001:db8:1:2::22')).status,200);
+  assert.equal((await post(verify,{email:'three@example.com',code:'123456'},'2001:db8:1:2::33')).status,200);
+  assert.equal(sqlite.prepare("SELECT trial_left FROM users WHERE email='one@example.com'").get().trial_left,30);
+  assert.equal(sqlite.prepare("SELECT trial_left FROM users WHERE email='two@example.com'").get().trial_left,30);
+  assert.equal(sqlite.prepare("SELECT trial_left FROM users WHERE email='three@example.com'").get().trial_left,0);
+  // Raw IP is not stored and stale days were pruned.
+  const nets=sqlite.prepare('SELECT * FROM trial_networks').all();
+  assert.equal(nets.length,1);
+  assert.ok(!nets[0].network.includes('2001:db8'));
+  // Different /64 network still gets trial.
+  await seedOtp('four@example.com');
+  assert.equal((await post(verify,{email:'four@example.com',code:'123456'},'2001:db8:1:3::11')).status,200);
+  assert.equal(sqlite.prepare("SELECT trial_left FROM users WHERE email='four@example.com'").get().trial_left,30);
+
+  // Global OTP cap across distinct IPs and emails.
+  t.mock.method(console,'log',()=>{});
+  const otpStatuses=await Promise.all(Array.from({length:8},(_,i)=>post(start,{email:`otp${i}@example.com`},`198.51.100.${i+10}`).then(r=>r.status)));
+  assert.equal(otpStatuses.filter(s=>s===200).length,6);
+  assert.equal(otpStatuses.filter(s=>s===429).length,2);
+
+  // Missing migration tables are tolerated cleanly.
+  sqlite.exec('DROP TABLE trial_claims; DROP TABLE trial_networks; DROP TABLE otp_daily;');
+  assert.equal((await post(start,{email:'nomig@example.com'},'198.51.100.99')).status,200);
+  await seedOtp('nomig@example.com');
+  assert.equal((await post(verify,{email:'nomig@example.com',code:'123456'},'198.51.100.99')).status,200);
+  assert.equal(sqlite.prepare("SELECT trial_left FROM users WHERE email='nomig@example.com'").get().trial_left,30);
+});

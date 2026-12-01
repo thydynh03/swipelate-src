@@ -75,6 +75,10 @@ POLISH_PAUSED = "0"
 COST_CAP_USD = "0.8"
 # "1" bật email nhắc hết hạn Pro (3 ngày trước pro_until); mặc định tắt.
 EXPIRY_REMINDER = "0"
+# Số tài khoản mới tối đa được nhận lượt dùng thử mỗi mạng mỗi ngày.
+TRIAL_DAILY_NETWORK_CAP = "3"
+# Tổng số mã OTP gửi qua email tối đa mỗi ngày trên toàn hệ thống.
+OTP_DAILY_CAP = "200"
 
 [triggers]
 crons = ["0 3 * * *"]
