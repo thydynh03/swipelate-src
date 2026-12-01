@@ -3,7 +3,7 @@
 // https://payos.vn/docs/tich-hop-webhook/kiem-tra-du-lieu-voi-signature/
 // Secrets: PAYOS_CLIENT_ID, PAYOS_API_KEY, PAYOS_CHECKSUM_KEY.
 
-import { json, readJson, sameText, hmacSha256 } from "./util.js";
+import { json, readJson, sameText, hmacSha256, minuteCounter } from "./util.js";
 import { sessionUser } from "./account.js";
 import { isPro } from "./quota.js";
 import { DEFAULT_PLANS, readPlans, missingTable } from "./plans.js";
@@ -11,6 +11,7 @@ import { say } from "./messages.js";
 
 // Top-ups paid while Pro is inactive wait for the next active Pro period.
 export const PLANS = DEFAULT_PLANS;
+const checkoutLimit = minuteCounter(5);
 const API = "https://api-merchant.payos.vn/v2/payment-requests";
 
 /** PayOS's signed string: keys sorted, `key=value` joined by `&`; null/undefined become "". */
@@ -55,39 +56,58 @@ export async function checkout(request, env) {
     return json({ error: say(request, "payments_off") }, 503);
   }
 
+  if (checkoutLimit(user.id)) return json({ error: say(request, "redeem_too_many") }, 429);
   const catalog = await readPlans(env);
   const terms = catalog.plans[plan];
   const now = Date.now();
   // Unique, positive and within JavaScript's safe integers.
-  const orderCode = now * 10 + Math.floor(Math.random() * 10);
+  let orderCode;
   const site = (env.PUBLIC_SITE || "https://swipelate.com").replace(/\/$/, "");
   const fields = {
     amount: terms.amount,
     cancelUrl: `${site}/pricing.html?payment=cancelled`,
     // At most 9 characters for bank accounts not linked through PayOS.
-    description: `SW${String(orderCode).slice(-7)}`,
-    orderCode,
+
     returnUrl: `${site}/pricing.html?payment=done`,
   };
-  const order = env.DB.prepare(
-    "INSERT INTO payments (user_id, provider, provider_ref, plan, amount, currency, status, created_at) VALUES (?, 'payos', ?, ?, ?, 'VND', 'pending', ?)",
-  )
-    .bind(user.id, String(orderCode), plan, fields.amount, now);
-  if (catalog.editable) await env.DB.batch([order, env.DB.prepare("INSERT INTO order_terms(payment_id,amount,months) SELECT id,?,? FROM payments WHERE provider_ref=?").bind(terms.amount,terms.months,String(orderCode))]);
-  else await order.run();
-
+  let inserted = false;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const random = crypto.getRandomValues(new Uint32Array(2));
+    orderCode = (random[0] & 0xffff) * 0x100000000 + random[1] + 1;
+    const order = env.DB.prepare(
+      "INSERT INTO payments (user_id, provider, provider_ref, plan, amount, currency, status, created_at) VALUES (?, 'payos', ?, ?, ?, 'VND', 'pending', ?)",
+    ).bind(user.id, String(orderCode), plan, fields.amount, now);
+    try {
+      if (catalog.editable) await env.DB.batch([order, env.DB.prepare("INSERT INTO order_terms(payment_id,amount,months) SELECT id,?,? FROM payments WHERE provider_ref=?").bind(terms.amount,terms.months,String(orderCode))]);
+      else await order.run();
+      inserted = true;
+      break;
+    } catch (error) {
+      if (!String(error.message).includes("UNIQUE constraint failed: payments.provider_ref")) throw error;
+    }
+  }
+  if (!inserted) return json({ error: say(request, "checkout_failed") }, 503);
+  fields.orderCode = orderCode;
+  fields.description = `SW${String(orderCode).slice(-7)}`;
+  try {
   const response = await fetch(env.PAYOS_API || API, {
     method: "POST",
     headers: { "x-client-id": env.PAYOS_CLIENT_ID, "x-api-key": env.PAYOS_API_KEY, "content-type": "application/json" },
     body: JSON.stringify({ ...fields, signature: await sign(env.PAYOS_CHECKSUM_KEY, fields) }),
+    signal: AbortSignal.timeout(10000),
   });
   const answer = await response.json().catch(() => null);
   const url = answer?.data?.checkoutUrl;
   if (!response.ok || answer?.code !== "00" || typeof url !== "string") {
-    console.log(`payos checkout failed: ${response.status} ${answer?.code} ${answer?.desc}`);
-    return json({ error: say(request, "checkout_failed") }, 502);
+    throw new Error("PayOS checkout failed");
   }
   return json({ url, orderCode });
+  } catch {
+    // A timeout can still leave a payable provider order. Keep its identity so
+    // a later signed webhook can settle it exactly once.
+    await env.DB.prepare("UPDATE payments SET status='failed' WHERE provider_ref=? AND status='pending'").bind(String(orderCode)).run();
+    return json({ error: say(request, "checkout_failed") }, 502);
+  }
 }
 
 /**
@@ -129,13 +149,13 @@ export async function webhook(request, env) {
         + (MIN(CAST(strftime('%d', ms / 1000, 'unixepoch') AS INTEGER),
                CAST(strftime('%d', month, '+1 month', '-1 day') AS INTEGER)) - 1) * 86400000
         + ms % 86400000 FROM target
-    ) WHERE id = ?3 AND EXISTS (SELECT 1 FROM payments WHERE id = ?4 AND status = 'pending')
+    ) WHERE id = ?3 AND EXISTS (SELECT 1 FROM payments WHERE id = ?4 AND status IN ('pending', 'failed'))
   `).bind(now, months, payment.user_id, payment.id);
-  const paid = env.DB.prepare("UPDATE payments SET status = 'paid', paid_at = ? WHERE id = ? AND status = 'pending'")
+  const paid = env.DB.prepare("UPDATE payments SET status = 'paid', paid_at = ? WHERE id = ? AND status IN ('pending', 'failed')")
     .bind(now, payment.id);
   const topup = env.DB.prepare(`INSERT OR IGNORE INTO topup_credits(payment_id, month)
     SELECT p.id, CASE WHEN u.pro_until > ? THEN strftime('%Y-%m', ? / 1000, 'unixepoch') ELSE NULL END
-    FROM payments p JOIN users u ON u.id=p.user_id WHERE p.id=? AND p.status='pending'`)
+    FROM payments p JOIN users u ON u.id=p.user_id WHERE p.id=? AND p.status IN ('pending','failed')`)
     .bind(now, now, payment.id);
   await env.DB.batch(payment.plan === "topup" ? [topup, paid] : [credit, paid]);
   return json({ ok: true });

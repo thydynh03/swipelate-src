@@ -42,3 +42,25 @@ test("expired Pro top-up waits until next active month and duplicate webhook nev
  assert.equal((await quota({DB},user,now)).extra,1000);
  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM topup_credits").get().n,1);
 });
+
+import { checkout } from "../src/billing.js";
+import { sha256 } from "../src/util.js";
+test("checkout retries collisions, marks provider failures, limits requests and accepts late payment", async t => {
+ const {sqlite,DB}=database(), token="checkout-regression", now=Date.now();
+ sqlite.exec("INSERT INTO users(id,email,created_at) VALUES(105,'checkout@example.test',0)");
+ sqlite.prepare("INSERT INTO sessions VALUES(?,105,'test',?,?)").run(await sha256(token),now,now);
+ const env={DB,PAYOS_CLIENT_ID:"test",PAYOS_API_KEY:"test",PAYOS_CHECKSUM_KEY:"test"};
+ const req=()=>new Request("https://test.local/",{method:"POST",headers:{authorization:`Bearer ${token}`},body:JSON.stringify({plan:"month"})});
+ sqlite.exec("INSERT INTO payments(user_id,provider,provider_ref,plan,amount,created_at) VALUES(105,'payos','2','month',39000,0)");
+ let random=0; t.mock.method(crypto,"getRandomValues", array=>{array[0]=0;array[1]=++random;return array;});
+ t.mock.method(globalThis,"fetch",async()=>{throw new TypeError("timeout");});
+ assert.equal((await checkout(req(),env)).status,502);
+ assert.equal(sqlite.prepare("SELECT status FROM payments WHERE provider_ref='3'").get().status,"failed");
+ const data={orderCode:3,amount:39000,code:"00"};
+ const cb=async()=>webhook(request({code:"00",data,signature:await sign("test",data)}),env);
+ await cb(); const until=sqlite.prepare("SELECT pro_until FROM users").get().pro_until;
+ assert.ok(until>now); await cb(); assert.equal(sqlite.prepare("SELECT pro_until FROM users").get().pro_until,until);
+ for(let i=0;i<4;i++) assert.equal((await checkout(req(),env)).status,502);
+ assert.equal((await checkout(req(),env)).status,429);
+ assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM payments WHERE status='failed'").get().n,4);
+});
