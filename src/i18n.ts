@@ -269,6 +269,8 @@ export const DICTIONARY = {
 
     // Popup
     popup_drag_hint: "Dịch vùng bôi đen",
+    popup_see_more: "... xem thêm",
+    popup_see_less: " thu gọn",
     popup_loading: "Đang dịch…",
     popup_failed: "Không dịch được",
     popup_speak: "Đọc văn bản gốc",
@@ -611,6 +613,8 @@ export const DICTIONARY = {
 
     // Popup
     popup_drag_hint: "Translate selected text",
+    popup_see_more: "... see more",
+    popup_see_less: " show less",
     popup_loading: "Translating…",
     popup_failed: "Translation failed",
     popup_speak: "Pronounce source text",

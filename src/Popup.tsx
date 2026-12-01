@@ -1,8 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { ENGINE_NAMES, PopupState } from "./types";
+import { ENGINE_NAMES, PopupState, RichRun } from "./types";
 import Polish from "./Polish";
 import { AppLanguage, useT } from "./i18n";
 import triggerIcon from "./assets/trigger-icon.svg";
@@ -16,9 +16,119 @@ function speak(text: string, lang: string) {
   speechSynthesis.speak(utterance);
 }
 
+/** Hides U+FFFC object replacement characters when rendering text. */
+function stripObj(text: string): string {
+  return text.replace(/\uFFFC/g, "");
+}
+
+function stripRuns(runs: RichRun[]): RichRun[] {
+  return runs.map((run) => ({ ...run, text: stripObj(run.text) })).filter((run) => run.text.length > 0);
+}
+
 /** Splits text into words and the gaps between them, keeping both. */
 function tokens(text: string): string[] {
   return text.split(/(\s+)/).filter((t) => t.length > 0);
+}
+
+/** Validates rich runs against the expected plain string. */
+function validRuns(runs: RichRun[] | null | undefined, plain: string): RichRun[] | null {
+  if (!Array.isArray(runs) || runs.length === 0) return null;
+  let joined = "";
+  for (const run of runs) {
+    if (typeof run?.text !== "string") return null;
+    joined += run.text;
+  }
+  return joined === plain ? runs : null;
+}
+
+/** Truncates rich runs to a character budget without breaking formatting flags. */
+function sliceRuns(runs: RichRun[], limit: number): RichRun[] {
+  const out: RichRun[] = [];
+  let remaining = limit;
+  for (const run of runs) {
+    if (remaining <= 0) break;
+    if (run.text.length <= remaining) {
+      out.push(run);
+      remaining -= run.text.length;
+    } else {
+      out.push({ ...run, text: run.text.slice(0, remaining) });
+      remaining = 0;
+    }
+  }
+  return out;
+}
+
+type TokenWithRuns = { text: string; isWord: boolean; runs: RichRun[] };
+
+/** Groups rich runs into whole words and whitespace gaps so word lookup spans run boundaries. */
+function tokenizeRuns(runs: RichRun[]): TokenWithRuns[] {
+  const plain = runs.map((r) => r.text).join("");
+  const parts = tokens(plain);
+  const out: TokenWithRuns[] = [];
+  let rIdx = 0;
+  let rOff = 0;
+  for (const part of parts) {
+    let need = part.length;
+    const partRuns: RichRun[] = [];
+    while (need > 0 && rIdx < runs.length) {
+      const cur = runs[rIdx];
+      const avail = cur.text.length - rOff;
+      const take = Math.min(need, avail);
+      if (take > 0) {
+        partRuns.push({ ...cur, text: cur.text.slice(rOff, rOff + take) });
+      }
+      rOff += take;
+      need -= take;
+      if (rOff >= cur.text.length) {
+        rIdx++;
+        rOff = 0;
+      }
+    }
+    out.push({ text: part, isWord: part.trim().length > 0, runs: partRuns });
+  }
+  return out;
+}
+
+function renderRun(run: RichRun, key: number): ReactNode {
+  let node: ReactNode = run.text;
+  if (run.underline) node = <u>{node}</u>;
+  if (run.italic) node = <em>{node}</em>;
+  if (run.bold) node = <strong>{node}</strong>;
+  return node === run.text ? run.text : <Fragment key={key}>{node}</Fragment>;
+}
+
+/** Populates the hidden measurement node via DOM APIs (never HTML injection). */
+function fillMeasure(node: HTMLElement, plain: string, runs: RichRun[] | null, limit: number, suffix?: string) {
+  node.textContent = "";
+  if (!runs) {
+    node.append(document.createTextNode(plain.slice(0, limit)));
+  } else {
+    for (const run of sliceRuns(runs, limit)) {
+      let el: Node = document.createTextNode(run.text);
+      if (run.underline) {
+        const u = document.createElement("u");
+        u.append(el);
+        el = u;
+      }
+      if (run.italic) {
+        const em = document.createElement("em");
+        em.append(el);
+        el = em;
+      }
+      if (run.bold) {
+        const strong = document.createElement("strong");
+        strong.append(el);
+        el = strong;
+      }
+      node.append(el);
+    }
+  }
+  if (suffix) {
+    const button = document.createElement("span");
+    button.className = "source-toggle";
+    button.textContent = suffix;
+    node.append(button);
+  }
 }
 
 import { IconBack, IconBookmark, IconCheck, IconClose, IconCopy, IconPin, IconPolish, IconSpeak, IconTranslate } from "./icons";
@@ -36,8 +146,113 @@ function Highlight({ text, word }: { text: string; word: string }) {
   );
 }
 
+/** Marks the exact optional substring inside the translated context sentence. */
+function HighlightSubstring({ text, substring }: { text: string; substring?: string | null }) {
+  if (!substring) return <>{text}</>;
+  const idx = text.indexOf(substring);
+  if (idx === -1) return <>{text}</>;
+  return (
+    <>
+      {text.slice(0, idx)}
+      <mark>{substring}</mark>
+      {text.slice(idx + substring.length)}
+    </>
+  );
+}
+
+/** Measure the actual rendered source, including the inline toggle. */
+function CollapsibleSource({ text, runs, clickable, lookup, more, less, onResize }: {
+  text: string; runs: RichRun[] | null; clickable: boolean; lookup: (word: string) => void;
+  more: string; less: string; onResize: () => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const [limit, setLimit] = useState(text.length);
+  const measure = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => {
+    const node = measure.current;
+    if (!node) return;
+    let active = true;
+    const update = () => {
+      const lineHeight = parseFloat(getComputedStyle(node).lineHeight);
+      if (!Number.isFinite(lineHeight) || lineHeight <= 0) return;
+      const height = lineHeight * 3;
+      fillMeasure(node, text, runs, text.length);
+      if (node.getBoundingClientRect().height <= height + 1) {
+        setLimit(text.length);
+        return;
+      }
+      let low = 0, high = text.length;
+      while (low < high) {
+        const mid = Math.ceil((low + high) / 2);
+        fillMeasure(node, text, runs, mid, more);
+        if (node.getBoundingClientRect().height <= height + 1) low = mid;
+        else high = mid - 1;
+      }
+      // Avoid offering lookup for a truncated word, while keeping a complete word right before whitespace.
+      const raw = text.slice(0, low);
+      const trimmed = raw.replace(/\s+$/u, "").length;
+      if (low < text.length && !/\s/u.test(text[low])) {
+        const boundary = raw.search(/\s+\S*$/u);
+        setLimit(boundary > 0 ? boundary : trimmed || low);
+      } else {
+        setLimit(trimmed || low);
+      }
+      fillMeasure(node, text, runs, text.length);
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(node.parentElement!);
+    document.fonts.ready.then(() => {
+      if (active) update();
+    });
+    return () => {
+      active = false;
+      observer.disconnect();
+    };
+  }, [text, runs, more]);
+  useLayoutEffect(onResize, [expanded, limit]);
+  const overflow = limit < text.length;
+  const visible = expanded ? text : text.slice(0, limit);
+  const visibleRuns = runs
+    ? (expanded ? runs : sliceRuns(runs, limit))
+    : (visible ? [{ text: visible, bold: false, italic: false, underline: false }] : []);
+  return <div className="source-wrap">
+    <p className="source source-measure" ref={measure} aria-hidden="true" />
+    <p className="source">
+      {tokenizeRuns(visibleRuns).map((tok, i) => clickable && tok.isWord
+        ? (
+          <span
+            key={i}
+            className="word"
+            role="button"
+            tabIndex={0}
+            onClick={() => lookup(tok.text)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                lookup(tok.text);
+              }
+            }}
+          >
+            {tok.runs.map((run, j) => renderRun(run, j))}
+          </span>
+        ) : (
+          <Fragment key={i}>{tok.runs.map((run, j) => renderRun(run, j))}</Fragment>
+        ))}
+      {overflow && (
+        <>
+          {expanded ? " " : ""}
+          <button type="button" className="source-toggle" aria-expanded={expanded}
+            onClick={() => setExpanded(!expanded)}>{expanded ? less.trim() : more}</button>
+        </>
+      )}
+    </p>
+  </div>;
+}
+
 export default function Popup() {
   const [state, setState] = useState<PopupState>({ mode: "hidden" });
+  const [sourceSession, setSourceSession] = useState(0);
   const [pinned, setPinned] = useState(false);
   const [copied, setCopied] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -53,6 +268,7 @@ export default function Popup() {
     invoke<PopupState>("popup_state").then(setState);
     const unlisten = listen<PopupState>("popup-state", (event) => {
       setState(event.payload);
+      if (["hidden", "icon", "loading"].includes(event.payload.mode)) setSourceSession((n) => n + 1);
       setCopied(false);
       setSaved(false);
       setSaveError("");
@@ -105,7 +321,15 @@ export default function Popup() {
   // Tell the window how tall the rendered card is.
   const fit = () => {
     if (!card.current) return;
-    const height = Math.min(card.current.scrollHeight + 2, MAX_HEIGHT);
+    const body = card.current.querySelector<HTMLElement>(".popup-body");
+    const bar = card.current.querySelector<HTMLElement>(".bar");
+    const style = getComputedStyle(card.current);
+    const chrome =
+      parseFloat(style.paddingTop) +
+      parseFloat(style.paddingBottom) +
+      parseFloat(style.borderTopWidth) +
+      parseFloat(style.borderBottomWidth);
+    const height = Math.min((body?.scrollHeight ?? 0) + (bar?.offsetHeight ?? 0) + Math.ceil(chrome), MAX_HEIGHT);
     invoke("popup_resize", { height });
   };
   useLayoutEffect(fit, [state, look, polishing]);
@@ -121,18 +345,24 @@ export default function Popup() {
   }
 
   const source = state.source;
+  const cleanSource = stripObj(source);
   const result = state.mode === "result" ? state.result : null;
+  const rawSourceRuns = result ? validRuns(result.rich?.source, source) : null;
+  const rawResultRuns = result ? validRuns(result.rich?.result, result.text) : null;
+  const sourceRuns = rawSourceRuns ? stripRuns(rawSourceRuns) : null;
+  const resultRuns = rawResultRuns ? stripRuns(rawResultRuns) : null;
+  const cleanResultText = result ? stripObj(result.text) : "";
   const shownContext = result?.context?.sentence ?? null;
-  const words = tokens(source);
+  const words = tokens(cleanSource);
   const clickable = state.mode !== "polish" && words.filter((w) => w.trim()).length > 1;
 
   // Cambridge has an English–Vietnamese dictionary; other pairs get the English one.
   const cambridge =
     result && !clickable && result.from === "en"
-      ? `https://dictionary.cambridge.org/dictionary/${result.to === "vi" ? "english-vietnamese" : "english"}/${encodeURIComponent(source.trim().toLowerCase())}`
+      ? `https://dictionary.cambridge.org/dictionary/${result.to === "vi" ? "english-vietnamese" : "english"}/${encodeURIComponent(cleanSource.trim().toLowerCase())}`
       : null;
 
-  const oxford = `https://www.oxfordlearnersdictionaries.com/definition/english/${encodeURIComponent(source.trim().toLowerCase())}`;
+  const oxford = `https://www.oxfordlearnersdictionaries.com/definition/english/${encodeURIComponent(cleanSource.trim().toLowerCase())}`;
 
   const lookup = (word: string) => {
     const clean = word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
@@ -203,8 +433,11 @@ export default function Popup() {
     setPinned(!pinned);
   };
 
+  const isLoading = state.mode === "loading";
+  const isPartial = state.mode === "result" && !!state.partial;
+
   return (
-    <div className="card" ref={card}>
+    <div className="card" ref={card} aria-busy={isLoading || isPartial}>
       <header className="bar">
         {trail.length > 0 && (
           <button className="tool" onClick={back} title={t.popup_back}>
@@ -217,7 +450,7 @@ export default function Popup() {
               {result.from.toUpperCase()} <span className="arrow">→</span> {result.to.toUpperCase()}
               <span className="engine">{ENGINE_NAMES[result.engine] ?? result.engine}</span>
             </>
-          ) : state.mode === "loading" ? (
+          ) : isLoading ? (
             t.popup_loading
           ) : state.mode === "polish" ? (
             t.polish_button
@@ -256,48 +489,42 @@ export default function Popup() {
             <IconClose size={16} />
           </button>
         </span>
+        {isPartial && <div className="loading loading-bar" aria-hidden="true" />}
       </header>
 
-      {source && (
-        <p className="source">
-          {clickable
-            ? words.map((word, i) =>
-                word.trim() ? (
-                  <span key={i} className="word" onClick={() => lookup(word)}>
-                    {word}
-                  </span>
-                ) : (
-                  word
-                ),
-              )
-            : source}
-          {result?.phonetic && <span className="phonetic"> /{result.phonetic}/</span>}
-        </p>
-      )}
+      <div className="popup-body">
+      {cleanSource && <CollapsibleSource key={`${sourceSession}|${source}`} text={cleanSource} runs={sourceRuns}
+        clickable={clickable} lookup={lookup} more={t.popup_see_more} less={t.popup_see_less} onResize={fit} />}
+      {result?.phonetic && <span className="phonetic">/{stripObj(result.phonetic)}/</span>}
 
-      {(state.mode === "loading" || (state.mode === "result" && state.partial)) && <div className="loading" />}
-      {state.mode === "error" && <p className="error">{state.message}</p>}
-      {state.mode === "polish" && <Polish key={source} text={source} source={null} replaceable={replaceable} t={t} onResize={fit} />}
+      {isLoading && <div className="loading" role="status" aria-label={t.popup_loading} />}
+      {state.mode === "error" && <p className="error">{stripObj(state.message)}</p>}
+      {state.mode === "polish" && <Polish key={source} text={cleanSource} source={null} replaceable={replaceable} t={t} onResize={fit} />}
 
       {result && (
         <>
-          <p className="result">{result.text}</p>
+          <p className="result">{resultRuns ? resultRuns.map((run, i) => renderRun(run, i)) : cleanResultText}</p>
           {result.context && (
             <div className="context">
               <p className="context-label">{result.context.meaning ? t.context_meaning : t.context_in_sentence}</p>
-              {result.context.meaning && <p className="context-meaning">{result.context.meaning}</p>}
+              {result.context.meaning && <p className="context-meaning">{stripObj(result.context.meaning)}</p>}
               <p className="context-sentence">
-                <Highlight text={result.context.sentence} word={source.trim()} />
+                <Highlight text={stripObj(result.context.sentence)} word={cleanSource.trim()} />
               </p>
-              <p className="context-translation">{result.context.translation}</p>
+              <p className="context-translation">
+                <HighlightSubstring
+                  text={stripObj(result.context.translation)}
+                  substring={result.context.highlight ? stripObj(result.context.highlight) : null}
+                />
+              </p>
             </div>
           )}
           {result.dict.length > 0 && (
             <dl className="dict">
               {result.dict.map((entry) => (
                 <div key={entry.pos}>
-                  <dt>{entry.pos}</dt>
-                  <dd>{entry.terms.join(", ")}</dd>
+                  <dt>{stripObj(entry.pos)}</dt>
+                  <dd>{entry.terms.map(stripObj).join(", ")}</dd>
                 </div>
               ))}
             </dl>
@@ -306,8 +533,8 @@ export default function Popup() {
             <dl className="dict">
               {result.definitions.map((entry) => (
                 <div key={entry.pos}>
-                  <dt>{entry.pos}</dt>
-                  <dd>{entry.terms.join(" · ")}</dd>
+                  <dt>{stripObj(entry.pos)}</dt>
+                  <dd>{entry.terms.map(stripObj).join(" · ")}</dd>
                 </div>
               ))}
             </dl>
@@ -330,10 +557,11 @@ export default function Popup() {
                 {t.polish_button}
               </button>
             ))}
-          {result.note && <p className="note">{result.note}</p>}
+          {result.note && <p className="note">{stripObj(result.note)}</p>}
           {saveError && <p className="note">{appLang === "en" ? `Could not save card: ${saveError}` : `Không lưu được từ: ${saveError}`}</p>}
         </>
       )}
+      </div>
     </div>
   );
 }

@@ -130,22 +130,37 @@ html[data-window="popup"] body {
 }
 
 .card {
-  max-height: 100vh;
-  overflow-y: auto;
+  max-height: min(100vh, 460px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   background: color-mix(in srgb, var(--bg) var(--popup-opacity, 92%), transparent);
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
   border: 1px solid var(--border);
   border-radius: 12px;
-  padding: 8px 12px 12px;
-  box-shadow: 0 16px 36px -10px rgba(0, 0, 0, 0.35);
+  padding: 10px 14px 12px;
+  box-shadow: 0 12px 28px -8px rgba(15, 23, 42, 0.18);
+}
+
+:root[data-theme="dark"] .card {
+  box-shadow: 0 16px 36px -10px rgba(0, 0, 0, 0.5);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .card {
+    box-shadow: 0 16px 36px -10px rgba(0, 0, 0, 0.5);
+  }
 }
 
 .bar {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 4px;
   min-height: 26px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
   color: var(--muted);
   font-size: 12px;
 }
@@ -212,12 +227,8 @@ html[data-window="popup"] body {
 }
 
 .source {
-  margin: 6px 0 0;
+  margin: 0;
   color: var(--muted);
-  font-size: 13px;
-  line-height: 1.45;
-  max-height: 5.8em;
-  overflow-y: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -234,21 +245,23 @@ html[data-window="popup"] body {
 
 .phonetic {
   display: inline-block;
-  margin-left: 6px;
-  padding: 1px 6px;
+  margin: 6px 0 0;
+  padding: 1px 7px;
   border-radius: 4px;
   background: var(--surface);
   border: 1px solid var(--border);
-  font-size: 11px;
+  font-size: 0.78rem;
   color: var(--muted);
   font-family: inherit;
-  opacity: 0.9;
+  opacity: 0.92;
+  overflow-wrap: anywhere;
 }
 
 .result {
   margin: 8px 0 0;
-  font-size: 15px;
-  line-height: 1.5;
+  padding-top: 8px;
+  border-top: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
+  color: var(--text);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   user-select: text;
@@ -257,7 +270,7 @@ html[data-window="popup"] body {
 .dict {
   margin: 10px 0 0;
   padding-top: 8px;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
   font-size: 13px;
   line-height: 1.45;
 }
@@ -281,16 +294,19 @@ html[data-window="popup"] body {
   font-weight: 500;
   text-align: center;
   height: fit-content;
+  overflow-wrap: anywhere;
 }
 
 .dict dd {
   margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .context {
   margin: 10px 0 0;
   padding-top: 8px;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
   font-size: 13px;
   line-height: 1.45;
   overflow-wrap: anywhere;
@@ -307,33 +323,48 @@ html[data-window="popup"] body {
 
 .context-label {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
 }
 
 .context-meaning {
+  color: var(--text);
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 .context-sentence {
   color: var(--muted);
+  overflow-wrap: anywhere;
 }
 
-.context-sentence mark {
+.context-translation {
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.context-sentence mark,
+.context-translation mark {
   background: none;
   color: var(--text);
   font-weight: 600;
   text-decoration: underline;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 2px;
 }
 
 .note {
   margin: 8px 0 0;
   color: var(--muted);
   font-size: 12px;
+  overflow-wrap: anywhere;
 }
 
 .error {
   margin: 8px 0 0;
   color: var(--danger);
+  overflow-wrap: anywhere;
 }
 
 .loading {
@@ -343,6 +374,23 @@ html[data-window="popup"] body {
   background: linear-gradient(90deg, var(--surface) 0%, var(--accent) 50%, var(--surface) 100%);
   background-size: 200% 100%;
   animation: slide 1.1s linear infinite;
+}
+
+.loading-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  margin: 0;
+  border-radius: 1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loading {
+    animation: none;
+    background: color-mix(in srgb, var(--accent) 45%, var(--surface));
+  }
 }
 
 @keyframes slide {
@@ -2072,3 +2120,14 @@ html[data-window="clipboard"] body {
   padding: 4px 6px;
   border-radius: 6px;
 }
+
+/* Source expansion uses real line measurements, with an inline native button. */
+.source-wrap { position: relative; }
+.source-measure { position: absolute; top: 0; left: 0; width: 100%; visibility: hidden; pointer-events: none; }
+.source-toggle { display: inline; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 500; cursor: pointer; white-space: nowrap; }
+.source-toggle:focus-visible, .word:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.card > .bar { flex-shrink: 0; }
+.popup-body { min-height: 0; padding-top: 8px; overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; }
+.card .source, .card .result { font-family: inherit; font-size: 1rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sample { white-space: pre-wrap; overflow-wrap: anywhere; }
