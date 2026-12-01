@@ -79,8 +79,25 @@ export async function mobileTranslate(request, env) {
   const database = env.MOBILE_DB ?? env.DB;
   const network = await dailySender({ DB: database }, day, address);
   const cost = chars * (detect ? 2 : 1);
-  if (!await reserve(database, day, network, cost, Math.min(ceiling, 100000)) ||
-      !await reserve(database, day, "total", cost, ceiling)) {
+  const held = [];
+  const refund = () => database.batch(held.map(bucket => database.prepare(
+    "UPDATE mobile_translation_usage SET chars = MAX(0, chars - ?) WHERE day = ? AND bucket = ?",
+  ).bind(cost, day, bucket)));
+  let reserved = false;
+  try {
+    if (await reserve(database, day, network, cost, Math.min(ceiling, 100000))) {
+      held.push(network);
+      if (await reserve(database, day, "total", cost, ceiling)) {
+        held.push("total");
+        reserved = true;
+      }
+    }
+  } catch (error) {
+    await refund();
+    throw error;
+  }
+  if (!reserved) {
+    await refund();
     return json({ error: "Đã đạt giới hạn dịch trực tuyến hôm nay." }, 429);
   }
 
@@ -118,6 +135,7 @@ export async function mobileTranslate(request, env) {
     }));
     return json({ translations: output });
   } catch (error) {
+    await refund();
     if (error instanceof DesktopGoogleThrottled) {
       return json({ error: "Google đang giới hạn dịch trực tuyến. Hãy thử lại sau." }, 429);
     }
