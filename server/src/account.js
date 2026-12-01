@@ -179,8 +179,8 @@ export async function redeem(request, env) {
     await env.DB.prepare("DELETE FROM redemptions WHERE user_id = ? AND code = ?").bind(user.id, code).run();
     return invalid;
   }
-  const until = Math.max(user.pro_until, now) + promo.days * DAY;
-  await env.DB.prepare("UPDATE users SET plan = 'pro', pro_until = ? WHERE id = ?").bind(until, user.id).run();
+  await env.DB.prepare("UPDATE users SET plan = 'pro', pro_until = MAX(pro_until, ?) + ? WHERE id = ?")
+    .bind(now, promo.days * DAY, user.id).run();
   const fresh = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(user.id).first();
   return json({ ...(await describe(env, fresh)), days: promo.days });
 }

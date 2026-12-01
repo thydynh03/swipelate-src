@@ -20,8 +20,15 @@ export function database() {
     };
   };
   return { sqlite, DB: { prepare, batch: async statements => {
-    const results = [];
-    for (const stmt of statements) results.push(await stmt.execute());
-    return results;
+    sqlite.exec("BEGIN");
+    try {
+      const results = [];
+      for (const stmt of statements) results.push(await stmt.execute());
+      sqlite.exec("COMMIT");
+      return results;
+    } catch (error) {
+      sqlite.exec("ROLLBACK");
+      throw error;
+    }
   } } };
 }

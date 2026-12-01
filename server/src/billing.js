@@ -116,15 +116,20 @@ export async function webhook(request, env) {
   }
 
   const now = Date.now();
-  // Only the request that flips the order to paid goes on to credit it.
-  const flipped = await env.DB.prepare("UPDATE payments SET status = 'paid', paid_at = ? WHERE id = ? AND status = 'pending'")
-    .bind(now, payment.id)
-    .run();
-  if (!flipped.meta.changes) return json({ ok: true });
-  // A paid top-up is the credit itself; Pro's end date stays.
-  if (payment.plan === "topup") return json({ ok: true });
-  const user = await env.DB.prepare("SELECT pro_until FROM users WHERE id = ?").bind(payment.user_id).first();
-  const until = extend(user?.pro_until ?? 0, PLANS[payment.plan]?.months ?? 1, now);
-  await env.DB.prepare("UPDATE users SET plan = 'pro', pro_until = ? WHERE id = ?").bind(until, payment.user_id).run();
+  // D1 batches are transactional: credit the current expiry and flip pending
+  // together. A duplicate callback sees paid and cannot credit twice.
+  const credit = env.DB.prepare(`
+    UPDATE users SET plan = 'pro', pro_until = (
+      WITH base AS (SELECT MAX(pro_until, ?1) AS ms),
+      target AS (SELECT ms, date(ms / 1000, 'unixepoch', 'start of month', '+' || ?2 || ' months') AS month FROM base)
+      SELECT CAST(strftime('%s', month) AS INTEGER) * 1000
+        + (MIN(CAST(strftime('%d', ms / 1000, 'unixepoch') AS INTEGER),
+               CAST(strftime('%d', month, '+1 month', '-1 day') AS INTEGER)) - 1) * 86400000
+        + ms % 86400000 FROM target
+    ) WHERE id = ?3 AND EXISTS (SELECT 1 FROM payments WHERE id = ?4 AND status = 'pending')
+  `).bind(now, PLANS[payment.plan]?.months ?? 1, payment.user_id, payment.id);
+  const paid = env.DB.prepare("UPDATE payments SET status = 'paid', paid_at = ? WHERE id = ? AND status = 'pending'")
+    .bind(now, payment.id);
+  await env.DB.batch(payment.plan === "topup" ? [paid] : [credit, paid]);
   return json({ ok: true });
 }
