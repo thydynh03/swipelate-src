@@ -22,6 +22,7 @@ permissions:
 env:
   TAG: ${{ inputs.tag || github.ref_name }}
   PUBLIC_REPO: thydynh03/swipelate
+  SWIPELATE_UPDATER_PUBLIC_KEY: ${{ vars.SWIPELATE_UPDATER_PUBLIC_KEY }}
 
 jobs:
   build:
@@ -142,6 +143,9 @@ jobs:
           for file in Swipelate-Setup-x64.exe Swipelate-macOS-AppleSilicon.dmg SHA256SUMS.txt; do
             test -s "out/$file" || { echo "::error::Missing release asset: $file"; exit 1; }
           done
+          if [ -n "$SWIPELATE_UPDATER_PUBLIC_KEY" ]; then
+            test -s out/SHA256SUMS.txt.sig || { echo "::error::Missing updater signature SHA256SUMS.txt.sig"; exit 1; }
+          fi
           (cd out && sha256sum --check SHA256SUMS.txt)
           if [ -z "$GH_TOKEN" ]; then
             echo "::error::Secret RELEASE_TOKEN is missing (docs/private-source.md)"; exit 1

@@ -20,9 +20,13 @@ const CHECKSUMS: &str = "SHA256SUMS.txt";
 // Public key only: 32 raw Ed25519 bytes encoded as base64, pinned at build time.
 const SIGNING_KEY: Option<&str> = option_env!("SWIPELATE_UPDATER_PUBLIC_KEY");
 
+fn configured_key(key: Option<&str>) -> Option<&str> {
+    key.map(str::trim).filter(|key| !key.is_empty())
+}
+
 fn verify_manifest(key: Option<&str>, bytes: &[u8], signature: Option<&[u8]>) -> anyhow::Result<()> {
     use base64::Engine;
-    let Some(key) = key else { return Ok(()) };
+    let Some(key) = configured_key(key) else { return Ok(()) };
     let raw = base64::engine::general_purpose::STANDARD.decode(key.trim())?;
     let raw: [u8; 32] = raw.try_into().map_err(|_| anyhow::anyhow!("Invalid updater public key"))?;
     let key = ed25519_dalek::VerifyingKey::from_bytes(&raw)?;
@@ -279,7 +283,7 @@ pub async fn install(app: &AppHandle) -> anyhow::Result<()> {
     let response = client()?.get(&sums_url).send().await?;
     anyhow::ensure!(response.status().is_success(), "Tải SHA256SUMS.txt lỗi {}", response.status());
     let sums = response.bytes().await?;
-    let signature = if SIGNING_KEY.is_some() {
+    let signature = if configured_key(SIGNING_KEY).is_some() {
         let url = info.signature.as_ref().ok_or_else(|| anyhow::anyhow!("Missing SHA256SUMS.txt.sig"))?;
         Some(client()?.get(url).send().await?.error_for_status()?.bytes().await?)
     } else { None };
@@ -582,7 +586,9 @@ mod signature_tests {
         assert!(verify_manifest(Some(&key), b"", Some(&sig)).is_ok());
         assert!(verify_manifest(Some(&key), b"tampered", Some(&sig)).is_err());
         assert!(verify_manifest(Some(&key), b"", None).is_err());
-        assert!(verify_manifest(Some(""), b"", Some(&sig)).is_err());
+        assert!(verify_manifest(Some(""), b"legacy", None).is_ok());
+        assert!(verify_manifest(Some("  "), b"legacy", None).is_ok());
+        assert_eq!(configured_key(Some("")), None);
         assert!(verify_manifest(Some(&key), b"", Some(&sig[..63])).is_err());
         assert!(verify_manifest(None, b"legacy", None).is_ok());
     }
