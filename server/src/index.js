@@ -9,6 +9,7 @@ import { mobileLanguages, mobileTranslate } from "./mobile.js";
 import { checkout, webhook } from "./billing.js";
 import * as admin from "./admin.js";
 import * as proAdmin from "./pro-admin.js";
+import { publicPlans, listPlans, savePlan, extrasAudit } from "./plans.js";
 import { health } from "./ai-health.js";
 import { contact } from "./contact.js";
 import * as features from "./features.js";
@@ -40,6 +41,10 @@ function tooFast(address, now) {
 }
 
 const ROUTES = {
+  "GET /billing/plans": publicPlans,
+  "GET /admin/pro/plans": listPlans,
+  "POST /admin/pro/plans": savePlan,
+  "GET /admin/pro/extras-audit": extrasAudit,
   "GET /admin/pro/ai-health": health,
   "GET /admin/pro/users": proAdmin.users,
   "POST /admin/pro/change": proAdmin.change,

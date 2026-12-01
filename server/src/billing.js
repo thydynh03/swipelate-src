@@ -6,15 +6,12 @@
 import { json, readJson, sameText, hmacSha256 } from "./util.js";
 import { sessionUser } from "./account.js";
 import { isPro } from "./quota.js";
+import { DEFAULT_PLANS, readPlans, missingTable } from "./plans.js";
 import { say } from "./messages.js";
 
 // `topup` adds TOPUP_CALLS calls for the month it is paid in (counted from
 // `payments` in quota.js), for accounts whose Pro is still running.
-export const PLANS = {
-  month: { amount: 39000, months: 1 },
-  year: { amount: 390000, months: 12 },
-  topup: { amount: 15000, months: 0 },
-};
+export const PLANS = DEFAULT_PLANS;
 const API = "https://api-merchant.payos.vn/v2/payment-requests";
 
 /** PayOS's signed string: keys sorted, `key=value` joined by `&`; null/undefined become "". */
@@ -52,30 +49,33 @@ export async function checkout(request, env) {
   const user = await sessionUser(env, request);
   if (!user) return json({ error: say(request, "not_signed_in") }, 401);
   const body = await readJson(request, 1024);
-  const plan = PLANS[body?.plan] ? body.plan : null;
+  const plan = Object.hasOwn(PLANS, body?.plan) ? body.plan : null;
   if (!plan) return json({ error: say(request, "plan_invalid") }, 400);
   if (plan === "topup" && !isPro(user)) return json({ error: say(request, "topup_needs_pro") }, 400);
   if (!env.PAYOS_CLIENT_ID || !env.PAYOS_API_KEY || !env.PAYOS_CHECKSUM_KEY) {
     return json({ error: say(request, "payments_off") }, 503);
   }
 
+  const catalog = await readPlans(env);
+  const terms = catalog.plans[plan];
   const now = Date.now();
   // Unique, positive and within JavaScript's safe integers.
   const orderCode = now * 10 + Math.floor(Math.random() * 10);
   const site = (env.PUBLIC_SITE || "https://swipelate.com").replace(/\/$/, "");
   const fields = {
-    amount: PLANS[plan].amount,
+    amount: terms.amount,
     cancelUrl: `${site}/pricing.html?payment=cancelled`,
     // At most 9 characters for bank accounts not linked through PayOS.
     description: `SW${String(orderCode).slice(-7)}`,
     orderCode,
     returnUrl: `${site}/pricing.html?payment=done`,
   };
-  await env.DB.prepare(
+  const order = env.DB.prepare(
     "INSERT INTO payments (user_id, provider, provider_ref, plan, amount, currency, status, created_at) VALUES (?, 'payos', ?, ?, ?, 'VND', 'pending', ?)",
   )
-    .bind(user.id, String(orderCode), plan, fields.amount, now)
-    .run();
+    .bind(user.id, String(orderCode), plan, fields.amount, now);
+  if (catalog.editable) await env.DB.batch([order, env.DB.prepare("INSERT INTO order_terms(payment_id,amount,months) SELECT id,?,? FROM payments WHERE provider_ref=?").bind(terms.amount,terms.months,String(orderCode))]);
+  else await order.run();
 
   const response = await fetch(env.PAYOS_API || API, {
     method: "POST",
@@ -115,6 +115,10 @@ export async function webhook(request, env) {
     return json({ ok: true });
   }
 
+  let terms;
+  try { terms = await env.DB.prepare("SELECT * FROM order_terms WHERE payment_id=?").bind(payment.id).first(); }
+  catch(e) { if(!missingTable(e)) throw e; }
+  const months = terms?.months ?? DEFAULT_PLANS[payment.plan]?.months ?? 1;
   const now = Date.now();
   // D1 batches are transactional: credit the current expiry and flip pending
   // together. A duplicate callback sees paid and cannot credit twice.
@@ -127,7 +131,7 @@ export async function webhook(request, env) {
                CAST(strftime('%d', month, '+1 month', '-1 day') AS INTEGER)) - 1) * 86400000
         + ms % 86400000 FROM target
     ) WHERE id = ?3 AND EXISTS (SELECT 1 FROM payments WHERE id = ?4 AND status = 'pending')
-  `).bind(now, PLANS[payment.plan]?.months ?? 1, payment.user_id, payment.id);
+  `).bind(now, months, payment.user_id, payment.id);
   const paid = env.DB.prepare("UPDATE payments SET status = 'paid', paid_at = ? WHERE id = ? AND status = 'pending'")
     .bind(now, payment.id);
   await env.DB.batch(payment.plan === "topup" ? [paid] : [credit, paid]);

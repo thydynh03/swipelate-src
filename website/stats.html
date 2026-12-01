@@ -184,6 +184,9 @@
       <details class="card"><summary>Lịch sử quản trị (100 thao tác gần nhất)</summary><div class="table-wrap" id="pro-audit"></div></details>
     </section>
 
+    <section class="block"><h2>Gi? g?i Pro</h2><div id="pro-plans"></div>
+      <form id="pro-plan-form" class="card promo-form"><label>G?i <select name="name"><option>month</option><option>year</option><option>topup</option></select></label><label>Gi? VND <input name="amount" type="number" min="1000" max="100000000" required></label><label>S? th?ng <input name="months" type="number" min="0" max="36" required></label><label>L? do <input name="reason" maxlength="500" required></label><button type="submit">L?u gi?</button></form>
+      <details><summary>L?ch s? gi? v? thi?t b?</summary><div id="pro-extras-audit"></div></details></section>
     <section class="block" aria-labelledby="h-pro-payments">
       <div class="block-head"><h2 id="h-pro-payments">Thanh toán</h2><span class="source">Doanh thu VND đã thanh toán, theo tháng UTC</span></div>
       <form class="logs-search" id="pro-payment-search"><select name="status" aria-label="Trạng thái thanh toán"><option value="">Tất cả</option><option value="paid">Đã thanh toán</option><option value="pending">Chờ thanh toán</option></select><button class="ghost-btn">Lọc</button></form>

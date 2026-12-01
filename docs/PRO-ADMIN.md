@@ -108,3 +108,6 @@ Run from repository root. New tests use real in-memory SQLite, dummy sessions
 and mocked provider responses; the existing integration suite uses throwaway
 local D1, local Anthropic/PayOS mocks and dummy keys. Requires Node 22.13+ for
 `node:sqlite`, bash, and Wrangler. No tests require real secrets.
+
+## Pro extras
+Apply `server/pro-extras.sql` (additive, rerunnable) before enabling extras. Fresh databases include it in schema.sql. Admin prices use `/admin/pro/plans`, public prices `/billing/plans`; amounts are VND integers 1,000?100,000,000, durations 1?36 months (top-up 0). Orders capture amount and months atomically; legacy orders retain original durations. Missing migration keeps static checkout prices and disables admin edits (503). Price audit is separate and append-only.
