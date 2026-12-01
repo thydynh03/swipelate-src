@@ -287,7 +287,7 @@ fn get_settings(app: AppHandle, window: tauri::WebviewWindow) -> Settings {
 /// Saves the settings and applies them. Returns shortcuts that are taken.
 #[tauri::command]
 fn save_settings(app: AppHandle, window: tauri::WebviewWindow, mut settings: Settings) -> Result<Vec<String>, String> {
-    if window.label() != "main" { return Err("Only the settings window may save settings".into()); }
+    if window.label() != "main" { return Err(crate::i18n::text("Chỉ cửa sổ Cài đặt được lưu cài đặt", "Only the settings window may save settings" ).into()); }
     // The settings window never holds the session: keep the one signed in.
     {
         let state = app.state::<AppState>();

@@ -457,11 +457,11 @@ pub fn replace_in(target: isize, text: &str) -> bool {
 /// Puts a text of the list back on the clipboard and pastes it where the user was.
 #[tauri::command]
 pub async fn clipboard_paste(app: AppHandle, id: u64) -> Result<bool, String> {
-    let item = STORE.lock().items.iter().find(|i| i.id == id).cloned().ok_or("Clipboard item is no longer available")?;
+    let item = STORE.lock().items.iter().find(|i| i.id == id).cloned().ok_or(crate::i18n::text("Mục clipboard không còn khả dụng", "Clipboard item is no longer available"))?;
     let target = TARGET.load(Ordering::SeqCst);
     own(|| -> Result<(), String> {
         if item.image {
-            let data = item.image_data.as_deref().ok_or("Image data is unavailable")?;
+            let data = item.image_data.as_deref().ok_or(crate::i18n::text("Dữ liệu ảnh không khả dụng", "Image data is unavailable"))?;
             set_clipboard_image_from_data_url(data).map_err(|error| error.to_string())
         } else {
             write_clipboard_text(&item.text, item.html.as_deref(),

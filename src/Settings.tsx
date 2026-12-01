@@ -389,7 +389,7 @@ export default function Settings() {
         <div className="tab-bottom">
           <button
             className="theme-toggle"
-            onClick={() => update({ app_language: t.settings_message_9 })}
+            onClick={() => update({ app_language: appLang === "en" ? "vi" : "en" })}
             title={t.lang_toggle_title(appLang)}
           >
             <IconGlobe size={15} />

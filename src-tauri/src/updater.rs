@@ -28,10 +28,10 @@ fn verify_manifest(key: Option<&str>, bytes: &[u8], signature: Option<&[u8]>) ->
     use base64::Engine;
     let Some(key) = configured_key(key) else { return Ok(()) };
     let raw = base64::engine::general_purpose::STANDARD.decode(key.trim())?;
-    let raw: [u8; 32] = raw.try_into().map_err(|_| anyhow::anyhow!("Invalid updater public key"))?;
+    let raw: [u8; 32] = raw.try_into().map_err(|_| anyhow::anyhow!("{}", crate::i18n::text("Khóa công khai cập nhật không hợp lệ", "Invalid updater public key")))?;
     let key = ed25519_dalek::VerifyingKey::from_bytes(&raw)?;
-    let signature = ed25519_dalek::Signature::from_slice(signature.ok_or_else(|| anyhow::anyhow!("Missing updater signature"))?)?;
-    key.verify_strict(bytes, &signature).map_err(|_| anyhow::anyhow!("Invalid updater signature"))
+    let signature = ed25519_dalek::Signature::from_slice(signature.ok_or_else(|| anyhow::anyhow!("{}", crate::i18n::text("Thiếu chữ ký cập nhật", "Missing updater signature")))?)?;
+    key.verify_strict(bytes, &signature).map_err(|_| anyhow::anyhow!("{}", crate::i18n::text("Chữ ký cập nhật không hợp lệ", "Invalid updater signature")))
 }
 
 #[cfg(windows)]
@@ -142,12 +142,12 @@ async fn latest(current: &str) -> anyhow::Result<UpdateInfo> {
     let api = client.get(LATEST).header("Accept", "application/vnd.github+json").send().await;
     let refused = match api {
         Ok(response) if response.status().is_success() => return Ok(info_from_release(&response.json().await?, current)),
-        Ok(response) => format!("GitHub trả lỗi {}", response.status()),
+        Ok(response) => crate::ui_format!("GitHub trả lỗi {}", "GitHub returned error {}", response.status()),
         Err(error) => error.to_string(),
     };
     log(format!("update: api refused ({refused}), asking the release page"));
     let response = client.get(LATEST_PAGE).send().await?;
-    anyhow::ensure!(response.status().is_success(), "GitHub trả lỗi {}", response.status());
+    anyhow::ensure!(response.status().is_success(), "{}", crate::ui_format!("GitHub trả lỗi {}", "GitHub returned error {}", response.status()));
     info_from_page(response.url().as_str(), current).ok_or_else(|| anyhow::anyhow!("{refused}"))
 }
 
@@ -248,7 +248,7 @@ pub fn listed_digest(sums: &str, name: &str) -> Option<String> {
 
 async fn download(app: &AppHandle, url: &str, path: &Path) -> anyhow::Result<String> {
     let response = client()?.get(url).send().await?;
-    anyhow::ensure!(response.status().is_success(), "Tải bộ cài lỗi {}", response.status());
+    anyhow::ensure!(response.status().is_success(), "{}", crate::ui_format!("Tải bộ cài lỗi {}", "Installer download failed: {}", response.status()));
     let total = response.content_length().unwrap_or(0);
     let mut file = tokio::fs::File::create(path).await?;
     let mut hasher = Sha256::new();
@@ -276,20 +276,20 @@ async fn download(app: &AppHandle, url: &str, path: &Path) -> anyhow::Result<Str
 pub async fn install(app: &AppHandle) -> anyhow::Result<()> {
     let info = match app.state::<UpdateState>().0.lock().clone() {
         Some(info) if info.available => info,
-        _ => anyhow::bail!("Chưa có bản mới để cài"),
+        _ => anyhow::bail!("{}", crate::ui_format!("Chưa có bản mới để cài", "No new version is available to install")),
     };
-    let url = info.installer.clone().ok_or_else(|| anyhow::anyhow!("Bản phát hành không có bộ cài cho hệ điều hành này"))?;
-    let sums_url = info.checksums.clone().ok_or_else(|| anyhow::anyhow!("Bản phát hành thiếu SHA256SUMS.txt"))?;
+    let url = info.installer.clone().ok_or_else(|| anyhow::anyhow!("{}", crate::ui_format!("Bản phát hành không có bộ cài cho hệ điều hành này", "This release has no installer for this operating system")))?;
+    let sums_url = info.checksums.clone().ok_or_else(|| anyhow::anyhow!("{}", crate::ui_format!("Bản phát hành thiếu SHA256SUMS.txt", "This release is missing SHA256SUMS.txt")))?;
     let response = client()?.get(&sums_url).send().await?;
-    anyhow::ensure!(response.status().is_success(), "Tải SHA256SUMS.txt lỗi {}", response.status());
+    anyhow::ensure!(response.status().is_success(), "{}", crate::ui_format!("Tải SHA256SUMS.txt lỗi {}", "Downloading SHA256SUMS.txt failed: {}", response.status()));
     let sums = response.bytes().await?;
     let signature = if configured_key(SIGNING_KEY).is_some() {
-        let url = info.signature.as_ref().ok_or_else(|| anyhow::anyhow!("Missing SHA256SUMS.txt.sig"))?;
+        let url = info.signature.as_ref().ok_or_else(|| anyhow::anyhow!("{}", crate::i18n::text("Thiếu SHA256SUMS.txt.sig", "Missing SHA256SUMS.txt.sig")))?;
         Some(client()?.get(url).send().await?.error_for_status()?.bytes().await?)
     } else { None };
     verify_manifest(SIGNING_KEY, &sums, signature.as_deref())?;
     let sums = std::str::from_utf8(&sums)?;
-    let expected = listed_digest(&sums, ASSET).ok_or_else(|| anyhow::anyhow!("SHA256SUMS.txt không có {ASSET}"))?;
+    let expected = listed_digest(&sums, ASSET).ok_or_else(|| anyhow::anyhow!("{}", crate::ui_format!("SHA256SUMS.txt không có {ASSET}", "SHA256SUMS.txt does not list {ASSET}")))?;
 
     let dir: PathBuf = std::env::temp_dir().join("swipelate-update");
     tokio::fs::create_dir_all(&dir).await?;
@@ -297,7 +297,7 @@ pub async fn install(app: &AppHandle) -> anyhow::Result<()> {
     let actual = download(app, &url, &path).await?;
     if actual != expected {
         let _ = tokio::fs::remove_file(&path).await;
-        anyhow::bail!("Bộ cài tải về không khớp mã SHA-256, đã huỷ");
+        anyhow::bail!("{}", crate::ui_format!("Bộ cài tải về không khớp mã SHA-256, đã huỷ", "The downloaded installer does not match its SHA-256 checksum; cancelled"));
     }
     log(format!("update: installing {} from {}", info.latest, path.display()));
     launch(app, &path)
@@ -428,13 +428,13 @@ open -n "$target"
 
 #[cfg(not(any(windows, target_os = "macos")))]
 fn launch(_app: &AppHandle, _installer: &Path) -> anyhow::Result<()> {
-    anyhow::bail!("Hệ điều hành này không hỗ trợ tự cập nhật")
+    anyhow::bail!("{}", crate::ui_format!("Hệ điều hành này không hỗ trợ tự cập nhật", "This operating system does not support automatic updates"))
 }
 
 #[tauri::command]
 pub async fn update_check(app: AppHandle) -> Result<UpdateInfo, String> {
     if crate::store::packaged() {
-        return Err("Bản cài từ Microsoft Store được Store tự cập nhật.".into());
+        return Err(crate::i18n::text("Bản cài từ Microsoft Store được Store tự cập nhật.", "Microsoft Store installations are updated by the Store.").into());
     }
     check(&app).await.map_err(|e| e.to_string())
 }
@@ -442,7 +442,7 @@ pub async fn update_check(app: AppHandle) -> Result<UpdateInfo, String> {
 #[tauri::command]
 pub async fn update_install(app: AppHandle) -> Result<(), String> {
     if crate::store::packaged() {
-        return Err("Bản cài từ Microsoft Store được Store tự cập nhật.".into());
+        return Err(crate::i18n::text("Bản cài từ Microsoft Store được Store tự cập nhật.", "Microsoft Store installations are updated by the Store.").into());
     }
     install(&app).await.map_err(|e| {
         log(format!("update: install failed: {e:#}"));

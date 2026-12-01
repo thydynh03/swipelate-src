@@ -59,3 +59,5 @@
 - 2026-12-02 (refs #82): Persist the effective source/target before retrying a detected language flip, so a failed retry passes that direction to plain and rich translation fallbacks. Async test callbacks own language arguments across awaits.
 
 - 2026-12-02 (refs #72): Subtitle fallback callbacks must own each String across async awaits; FnMut(&str) returning one Fut cannot borrow arguments with varying lifetimes.
+
+- 2026-12-02: Reader image errors must be isolated per item and excluded from timer retries until an explicit retry; otherwise one corrupt image stops a chapter or retries indefinitely.
