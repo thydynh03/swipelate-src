@@ -114,6 +114,27 @@ test('401 and 403 record auth_failed, restore trial, reveal no text or key',asyn
     }
   } finally {globalThis.fetch=original;}
 });
+test('refusal and malformed answers refund without recording an outage; network failure does',async()=>{
+  const original=globalThis.fetch;
+  try {
+    for(const body of [{stop_reason:'refusal'}, {content:[{type:'text',text:'not JSON'}]}, null]) {
+      globalThis.fetch=async()=>Response.json(body);
+      const before=user().trial_left;
+      const health=db.prepare('SELECT * FROM ai_health').get();
+      const r=await call('/polish',{text:'private',ui:'en'},userToken);
+      assert.equal(r.status,502);
+      assert.doesNotMatch(r.data.error,/temporarily unavailable/);
+      assert.equal(user().trial_left,before);
+      assert.deepEqual(db.prepare('SELECT * FROM ai_health').get(),health);
+    }
+    globalThis.fetch=async()=>{throw new Error('PRIVATE_NETWORK_DETAIL');};
+    const before=user().trial_left;
+    assert.equal((await call('/polish',{text:'private'},userToken)).status,503);
+    assert.equal(user().trial_left,before);
+    assert.equal(db.prepare('SELECT category FROM ai_health').get().category,'other');
+  } finally {globalThis.fetch=original;}
+});
+
 test('successful polish records ok, absent secret reported as boolean',async()=>{
   const original=globalThis.fetch;
   globalThis.fetch=async()=>Response.json({content:[{type:'text',text:JSON.stringify({text:'Corrected.',warning:'',changes:[]})}],usage:{input_tokens:2,output_tokens:2}});
