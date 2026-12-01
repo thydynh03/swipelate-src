@@ -1,3 +1,4 @@
+import { sanitizeClipboardHtml } from "./sanitizeClipboardHtml";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -206,11 +207,7 @@ function ImagePreview({ src, text, app }: { src?: string | null; text?: string; 
 
 /** Renders rich text HTML while preserving fonts, styles, and colors. */
 function HtmlPreview({ html }: { html: string }) {
-  const clean = useMemo(() => {
-    return html
-      .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, "")
-      .replace(/<iframe\b[^<]*(?:(?!<\/iframe>)<[^<]*)*<\/iframe>/gi, "");
-  }, [html]);
+  const clean = useMemo(() => sanitizeClipboardHtml(html), [html]);
 
   return (
     <div className="preview-html-wrap">
