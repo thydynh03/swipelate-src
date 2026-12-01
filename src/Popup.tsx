@@ -47,16 +47,19 @@ function CollapsibleSource({ text, clickable, lookup, more, less, onResize }: {
   useLayoutEffect(() => {
     const node = measure.current;
     if (!node) return;
+    let active = true;
     const update = () => {
-      const height = parseFloat(getComputedStyle(node).lineHeight) * 3;
+      const lineHeight = parseFloat(getComputedStyle(node).lineHeight);
+      if (!Number.isFinite(lineHeight) || lineHeight <= 0) return;
+      const height = lineHeight * 3;
       node.textContent = text;
       if (node.getBoundingClientRect().height <= height + 1) {
         setLimit(text.length);
         return;
       }
       let low = 0, high = text.length;
-      const button = document.createElement('span');
-      button.className = 'source-toggle';
+      const button = document.createElement("span");
+      button.className = "source-toggle";
       button.textContent = more;
       while (low < high) {
         const mid = Math.ceil((low + high) / 2);
@@ -65,16 +68,27 @@ function CollapsibleSource({ text, clickable, lookup, more, less, onResize }: {
         if (node.getBoundingClientRect().height <= height + 1) low = mid;
         else high = mid - 1;
       }
-      // Avoid offering lookup for a truncated word.
-      const boundary = text.slice(0, low).search(/\s+\S*$/u);
-      setLimit(boundary > 0 ? boundary : low);
+      // Avoid offering lookup for a truncated word, while keeping a complete word right before whitespace.
+      const raw = text.slice(0, low);
+      const trimmed = raw.replace(/\s+$/u, "").length;
+      if (low < text.length && !/\s/u.test(text[low])) {
+        const boundary = raw.search(/\s+\S*$/u);
+        setLimit(boundary > 0 ? boundary : trimmed || low);
+      } else {
+        setLimit(trimmed || low);
+      }
       node.textContent = text;
     };
     update();
     const observer = new ResizeObserver(update);
     observer.observe(node.parentElement!);
-    document.fonts.ready.then(update);
-    return () => observer.disconnect();
+    document.fonts.ready.then(() => {
+      if (active) update();
+    });
+    return () => {
+      active = false;
+      observer.disconnect();
+    };
   }, [text, more]);
   useLayoutEffect(onResize, [expanded, limit]);
   const overflow = limit < text.length;
@@ -83,8 +97,24 @@ function CollapsibleSource({ text, clickable, lookup, more, less, onResize }: {
     <p className="source source-measure" ref={measure} aria-hidden="true" />
     <p className="source">
       {tokens(visible).map((word, i) => clickable && word.trim()
-        ? <span key={i} className="word" onClick={() => lookup(word)}>{word}</span> : word)}
-      {overflow && <button className="source-toggle" aria-expanded={expanded}
+        ? (
+          <span
+            key={i}
+            className="word"
+            role="button"
+            tabIndex={0}
+            onClick={() => lookup(word)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                lookup(word);
+              }
+            }}
+          >
+            {word}
+          </span>
+        ) : word)}
+      {overflow && <button type="button" className="source-toggle" aria-expanded={expanded}
         onClick={() => setExpanded(!expanded)}>{expanded ? less : more}</button>}
     </p>
   </div>;
@@ -163,7 +193,13 @@ export default function Popup() {
     if (!card.current) return;
     const body = card.current.querySelector<HTMLElement>(".popup-body");
     const bar = card.current.querySelector<HTMLElement>(".bar");
-    const height = Math.min((body?.scrollHeight ?? 0) + (bar?.offsetHeight ?? 0) + 22, MAX_HEIGHT);
+    const style = getComputedStyle(card.current);
+    const chrome =
+      parseFloat(style.paddingTop) +
+      parseFloat(style.paddingBottom) +
+      parseFloat(style.borderTopWidth) +
+      parseFloat(style.borderBottomWidth);
+    const height = Math.min((body?.scrollHeight ?? 0) + (bar?.offsetHeight ?? 0) + Math.ceil(chrome), MAX_HEIGHT);
     invoke("popup_resize", { height });
   };
   useLayoutEffect(fit, [state, look, polishing]);
