@@ -1377,3 +1377,6 @@
   .sidebar-toggle { flex-shrink: 0; }
   .admin-topbar { gap: 6px; padding-inline: 8px; }
 }
+
+.device-picker-option { display: block; width: 100%; text-align: left; margin-block: 6px; padding: 10px; }
+.device-picker-option small, #release-table td small { display: block; overflow-wrap: anywhere; opacity: .7; }

@@ -933,8 +933,8 @@
     } catch {}
   }
 
-  // Only app versions before 0.1.43 sent the computer name; keep legacy records readable.
-  // Current app pings send a random ID, version and OS. Browser models come from the user agent.
+  // Computer names are optional; preserve legacy and explicitly opted-in records.
+  // Current app pings send a random ID, version and OS; names require opt-in. Browser models come from the user agent.
   function deviceName(v) {
     if (v.name) return v.name;
     const model = /Android [\d.]+; (?:[a-z]{2}-[a-z]{2}; )?([^;)]+?)(?: Build|\))/i.exec(v.ua || "");
@@ -1048,7 +1048,7 @@
     renderPagedTable({
       containerId: "visitors-table",
       pagerId: "visitors-pager",
-      head: [[T("Lúc")], [T("Tên máy (app < 0.1.43) / mẫu máy")], [T("Thiết bị")], ["IP"], [T("Vị trí")], [T("Nhà mạng")], [T("Mã máy")], [""]],
+      head: [[T("Lúc")], [T("Tên máy (tự nguyện) / mẫu máy")], [T("Thiết bị")], ["IP"], [T("Vị trí")], [T("Nhà mạng")], [T("Mã máy")], [""]],
       items: cachedVisitors,
       emptyText: T("Chưa có lượt nào."),
       filterFn: (v) => {
@@ -1070,7 +1070,7 @@
           el("td", {}, [v.city, v.country].filter(Boolean).join(", ") || "?"),
           el("td", {}, v.isp || ""),
           el("td", { title: v.id }, v.kind === "app" ? el("button", {type: "button", class: "btn-mini", onclick: () => {
-            navigateTo("channels"); $("release-device").value = v.id; $("release-device").focus();
+            navigateTo("channels"); selectDevice(v); $("release-device").focus();
           }}, v.id.slice(0, 8)) : v.id.slice(0, 8)),
           el(
             "td",
@@ -1119,6 +1119,39 @@
     renderVisitorsTable();
   });
 
+  const displayDeviceName = d => d.nickname || d.name || (d.id || d.device_id).slice(0, 8);
+  let pickerOffset = 0, pickerGeneration = 0;
+  function selectDevice(d) {
+    $("release-device").value = d.id || d.device_id;
+    $("device-nickname").value = d.nickname || "";
+  }
+  async function loadDevicePicker() {
+    const generation = ++pickerGeneration;
+    try {
+      const data = await api(`/admin/devices?limit=25&offset=${pickerOffset}&q=${encodeURIComponent($("device-picker-search").value)}`);
+      if (generation !== pickerGeneration) return;
+      $("device-name-save").disabled = !data.editable;
+      $("device-name-state").textContent = data.editable ? "" : T("Chủ dự án cần chạy migration server/device-names.sql.");
+      $("device-picker").replaceChildren(...(data.devices || []).map(d => el("button", {type:"button", class:"device-picker-option", onclick:()=>selectDevice(d)},
+        el("strong", {}, displayDeviceName(d)), el("small", {}, `${d.id} · ${d.os || "?"} · ${d.version || "?"} · ${when(d.at)}${d.mine ? " · " + T("của tôi") : ""}`))));
+      if (!data.devices?.length) $("device-picker").textContent = T("Không tìm thấy máy.");
+      $("device-picker-prev").disabled = pickerOffset === 0;
+      $("device-picker-next").disabled = !data.has_more;
+    } catch(error) { if (generation === pickerGeneration) $("device-picker").textContent = error.message; }
+  }
+  $("device-picker-search").addEventListener("input", () => { pickerOffset=0; loadDevicePicker(); });
+  $("device-picker-prev").addEventListener("click", () => { pickerOffset=Math.max(0,pickerOffset-25); loadDevicePicker(); });
+  $("device-picker-next").addEventListener("click", () => { pickerOffset+=25; loadDevicePicker(); });
+  $("device-name-form").addEventListener("submit", async event => {
+    event.preventDefault();
+    if ($("device-name-save").disabled) return;
+    $("device-name-save").disabled = true;
+    try {
+      await api("/admin/device-name", {method:"POST", body:JSON.stringify({device_id:$("release-device").value.trim(),nickname:$("device-nickname").value.trim(),request_id:crypto.randomUUID()})});
+      await loadDevicePicker(); await loadDeviceReleases();
+      $("device-name-state").textContent=T("Đã lưu biệt danh.");
+    } catch(error) { $("device-name-state").textContent=error.message; $("device-name-save").disabled=false; }
+  });
   let rolloutData = {}, rolloutRequest = null;
   const rolloutStatus = status => T({synced: "Đã đồng bộ GitHub latest.", manual: "Chưa cấu hình token: bản cũ chỉ thấy khi chủ dự án đánh dấu latest trên GitHub.", failed: "Đã lưu stable nhưng đồng bộ GitHub thất bại. Kiểm tra GitHub rồi tạo yêu cầu mới.", pending: "Đang xử lý. Nếu trạng thái không đổi, chủ dự án cần kiểm tra audit và GitHub."}[status] || "");
   async function loadRollouts() {
@@ -1131,7 +1164,7 @@
           el("td", {}, [r.prerelease ? "prerelease" : "release", r.latest ? "latest" : ""].filter(Boolean).join(" / ")),
           el("td", {}, r.assets.join(", "), " / ", T(r.signature ? "Có chữ ký" : "Thiếu chữ ký")),
           el("td", {}, el("button", {type: "button", class: "btn-mini", onclick: () => {
-            $("release-tag").value = r.tag; $("release-device").focus();
+            $("release-tag").value = r.tag; $("device-picker-search").focus();
           }}, T("Giao cho máy...")), ...["promote", "rollback"].map(action => {
             const button = el("button", {type: "button", class: "btn-mini", onclick: () => {
               if ($("rollout-submit").disabled) return;
@@ -1167,15 +1200,16 @@
     const q = ($("release-search").value || "").trim().toLowerCase();
     renderPagedTable({containerId: "release-table", pagerId: "release-pager",
       head: [[T("Mã thiết bị")], [T("Phiên bản")], [T("Lý do")], [T("Cập nhật")]], items: cachedReleases,
-      filterFn: d => `${d.device_id} ${d.tag} ${d.note}`.toLowerCase().includes(q),
+      filterFn: d => `${d.nickname || ""} ${d.name || ""} ${d.device_id} ${d.tag} ${d.note}`.toLowerCase().includes(q),
       renderRow: d => el("tr", {}, el("td", {}, el("button", {type: "button", class: "btn-mini", onclick: () => {
-          $("release-device").value = d.device_id; $("release-tag").value = d.tag;
-        }}, d.device_id)), el("td", {}, d.tag), el("td", {}, d.note), el("td", {}, when(d.updated_at)))
+          selectDevice(d); $("release-tag").value = d.tag;
+        }}, displayDeviceName(d)), el("small", {}, d.device_id)), el("td", {}, d.tag), el("td", {}, d.note), el("td", {}, when(d.updated_at)))
     });
   }
   $("release-search").addEventListener("input", () => { resetPagedPage("release-table"); renderReleases(); });
   async function loadDeviceReleases() {
     loadRollouts();
+    loadDevicePicker();
     try {
       const data = await api("/admin/device-release");
       $("release-save").disabled = !data.editable;

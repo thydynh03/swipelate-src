@@ -715,7 +715,15 @@
           </section>
           <div id="channels-slot">    <section class="card" aria-labelledby="h-device-release">
       <div class="panel-head"><h2 id="h-device-release">Phiên bản theo thiết bị</h2></div>
-      <p>Chọn mã máy trong danh sách truy cập hoặc dán mã. Chọn stable để trở về cập nhật mặc định.</p>
+      <p>Tìm tên máy hoặc biệt danh trong danh sách bên dưới, hoặc dán mã máy. Chọn stable để trở về cập nhật mặc định.</p>
+      <label>Tìm máy <input id="device-picker-search" type="search" placeholder="Tên máy, biệt danh hoặc mã máy"></label>
+      <div id="device-picker" class="table-wrap" aria-live="polite"></div>
+      <div class="table-pager"><button type="button" id="device-picker-prev">Trước</button><button type="button" id="device-picker-next">Tiếp</button></div>
+      <form id="device-name-form" class="promo-form">
+        <label>Biệt danh quản trị <input id="device-nickname" maxlength="64"></label>
+        <button type="submit" id="device-name-save">Lưu biệt danh</button>
+        <span id="device-name-state" role="status"></span>
+      </form>
       <form id="device-release-form" class="promo-form">
         <label>Mã thiết bị <input id="release-device" list="release-devices" required pattern="[A-Za-z0-9-]{8,64}" maxlength="64"></label>
         <datalist id="release-devices"></datalist>

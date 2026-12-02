@@ -1,6 +1,18 @@
 // Owner dashboard copy only. Server-provided content is never interpreted as HTML.
 (() => {
   const pairs = {
+  "Tìm tên máy hoặc biệt danh trong danh sách bên dưới, hoặc dán mã máy. Chọn stable để trở về cập nhật mặc định.": "Search for a computer name or nickname below, or paste a device ID. Select stable to return to default updates.",
+  "Tìm máy": "Find a device",
+  "Không tìm thấy máy.": "No devices found.",
+  "Tiếp": "Next",
+  "Biệt danh quản trị": "Admin nickname",
+  "Lưu biệt danh": "Save nickname",
+  "Chủ dự án cần chạy migration server/device-names.sql.": "The owner must run server/device-names.sql.",
+  "Tên máy, biệt danh hoặc mã máy": "Computer name, nickname or device ID",
+  "Đã lưu biệt danh.": "Nickname saved.",
+  "của tôi": "mine",
+  "Tên máy (tự nguyện) / mẫu máy": "Computer name (opt-in) / model",
+
   "Xác nhận": "Confirm",
   "Hủy": "Cancel",
   "Phát hành cho tất cả": "Release to everyone",
