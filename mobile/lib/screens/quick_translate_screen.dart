@@ -75,7 +75,12 @@ class _QuickTranslateScreenState extends State<QuickTranslateScreen> {
           context: context,
           isScrollControlled: true,
           useSafeArea: true,
-          builder: (_) => PhotoSheet(path: path),
+          builder: (_) => PhotoSheet(
+            path: path,
+            api: widget.api,
+            source: _session.source,
+            target: _session.target,
+          ),
         );
         if (!mounted || generation != _shareGeneration) return;
         if (text != null) {

@@ -19,6 +19,7 @@ dependencies:
   shared_preferences: ^2.5.3
   webview_flutter: ^4.13.0
 dev_dependencies:
+  webview_flutter_platform_interface: ^2.15.1
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0

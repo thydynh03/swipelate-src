@@ -158,7 +158,11 @@ class SwipelateApi {
     String source,
     String target,
   ) async {
-    if (!await modelsReady()) throw const ApiError('Cần tải gói Anh – Việt.');
+    if (!await modelsReady()) {
+      throw const ApiError(
+        'Dịch trực tuyến không khả dụng. Mở Cài đặt và tải gói Anh – Việt khi có mạng để dịch ngoại tuyến.',
+      );
+    }
     final identifier = LanguageIdentifier(confidenceThreshold: 0.4);
     final translators = <String, OnDeviceTranslator>{};
     try {
@@ -198,18 +202,21 @@ class SwipelateApi {
   }
 
   Future<bool> modelsReady() async {
-    final models = OnDeviceTranslatorModelManager();
-    return await models.isModelDownloaded('vi') &&
-        await models.isModelDownloaded('en');
+    // English is built into ML Kit and cannot be downloaded or deleted.
+    return OnDeviceTranslatorModelManager().isModelDownloaded('vi');
   }
 
   Future<void> downloadModels() async {
     final models = OnDeviceTranslatorModelManager();
-    for (final code in ['en', 'vi']) {
-      if (!await models.isModelDownloaded(code) &&
-          !await models.downloadModel(code, isWifiRequired: false)) {
-        throw const ApiError('Tải gói ngôn ngữ chưa hoàn tất. Hãy thử lại.');
-      }
+    if (!await models.isModelDownloaded('vi') &&
+        !await models.downloadModel('vi', isWifiRequired: false)) {
+      throw const ApiError('Tải gói ngôn ngữ chưa hoàn tất. Hãy thử lại.');
+    }
+  }
+
+  Future<void> deleteModels() async {
+    if (!await OnDeviceTranslatorModelManager().deleteModel('vi')) {
+      throw const ApiError('Chưa xóa được gói Anh – Việt. Hãy thử lại.');
     }
   }
 }

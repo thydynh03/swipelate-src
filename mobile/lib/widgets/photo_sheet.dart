@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -8,10 +7,25 @@ import 'package:flutter/services.dart';
 
 import '../services.dart';
 import '../theme/tokens.dart';
+import 'app_components.dart';
+import 'photo_region_selector.dart';
+import 'translation_result.dart';
+
+typedef PhotoRecognizer =
+    Future<List<TextRegion>> Function(String, int, int, OcrScript);
 
 class PhotoSheet extends StatefulWidget {
-  const PhotoSheet({super.key, required this.path});
-  final String path;
+  const PhotoSheet({
+    super.key,
+    required this.path,
+    required this.api,
+    this.source = 'auto',
+    this.target = 'auto',
+    this.recognizer = recognize,
+  });
+  final String path, source, target;
+  final SwipelateApi api;
+  final PhotoRecognizer recognizer;
 
   @override
   State<PhotoSheet> createState() => _PhotoSheetState();
@@ -20,11 +34,12 @@ class PhotoSheet extends StatefulWidget {
 class _PhotoSheetState extends State<PhotoSheet> {
   final _edit = TextEditingController();
   OcrScript _script = OcrScript.latin;
+  ui.Image? _image;
   Uint8List? _bytes;
-  int _width = 0, _height = 0;
   List<TextRegion> _regions = [];
-  int? _selected;
-  bool _busy = true;
+  Rect _selection = const Rect.fromLTWH(0, 0, 1, 1);
+  bool _busy = true, _needsRead = false;
+  Translation? _result;
   String? _error;
 
   @override
@@ -43,21 +58,16 @@ class _PhotoSheetState extends State<PhotoSheet> {
       );
       try {
         final frame = await codec.getNextFrame();
-        try {
-          final png = await frame.image.toByteData(
-            format: ui.ImageByteFormat.png,
-          );
-          if (png == null) throw const ApiError('Không mở được ảnh.');
-          if (!mounted) return;
-          setState(() {
-            _bytes = png.buffer.asUint8List();
-            _width = frame.image.width;
-            _height = frame.image.height;
-          });
-          await _read();
-        } finally {
+        if (!mounted) {
           frame.image.dispose();
+          return;
         }
+        _image = frame.image;
+        final png = await _image!.toByteData(format: ui.ImageByteFormat.png);
+        if (!mounted) return;
+        if (png == null) throw const ApiError('Không mở được ảnh.');
+        setState(() => _bytes = png.buffer.asUint8List());
+        await _read();
       } finally {
         codec.dispose();
       }
@@ -75,26 +85,67 @@ class _PhotoSheetState extends State<PhotoSheet> {
     setState(() {
       _busy = true;
       _error = null;
-      _regions = [];
-      _selected = null;
+      _result = null;
       _edit.clear();
     });
     File? file;
     try {
-      file = await tempImage(_bytes!);
-      final regions = await recognize(file.path, _width, _height, _script);
+      final image = _image!;
+      final crop = Rect.fromLTRB(
+        (_selection.left * image.width).floorToDouble(),
+        (_selection.top * image.height).floorToDouble(),
+        (_selection.right * image.width).ceilToDouble(),
+        (_selection.bottom * image.height).ceilToDouble(),
+      );
+      final recorder = ui.PictureRecorder();
+      Canvas(
+        recorder,
+      ).drawImageRect(image, crop, Offset.zero & crop.size, Paint());
+      final picture = recorder.endRecording();
+      final cropped = await picture.toImage(
+        crop.width.toInt(),
+        crop.height.toInt(),
+      );
+      picture.dispose();
+      Uint8List bytes;
+      try {
+        bytes = (await cropped.toByteData(
+          format: ui.ImageByteFormat.png,
+        ))!.buffer.asUint8List();
+      } finally {
+        cropped.dispose();
+      }
+      file = await tempImage(bytes);
+      final regions = await widget.recognizer(
+        file.path,
+        crop.width.toInt(),
+        crop.height.toInt(),
+        _script,
+      );
       if (!mounted) return;
       setState(() {
-        _regions = regions;
+        _regions = regions
+            .map(
+              (r) => TextRegion(
+                r.text,
+                (crop.left + r.x * crop.width) / image.width,
+                (crop.top + r.y * crop.height) / image.height,
+                r.w * crop.width / image.width,
+                r.h * crop.height / image.height,
+              ),
+            )
+            .toList();
         _edit.text = regions.map((r) => r.text).join('\n');
+        _needsRead = false;
         if (regions.isEmpty) {
-          _error = 'Chưa nhận ra chữ. Thử đổi nhóm chữ hoặc chọn ảnh rõ hơn.';
+          _error = 'Chưa nhận ra chữ. Thử chọn lại vùng hoặc đổi nhóm chữ.';
         }
       });
     } on Exception {
       if (mounted) {
         setState(
-          () => _error = 'Nhận diện chữ chưa hoàn tất. Hãy thử nhóm chữ khác.',
+          () =>
+              _error = 'Nhận diện chưa hoàn tất. Hãy chọn lại vùng và thử lại.',
         );
       }
     } finally {
@@ -103,8 +154,48 @@ class _PhotoSheetState extends State<PhotoSheet> {
     }
   }
 
+  void _select(Rect rect) => setState(() {
+    _selection = rect;
+    _needsRead = true;
+    _result = null;
+    _error = null;
+    _edit.clear();
+  });
+
+  Future<void> _translate() async {
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      if (_edit.text.runes.length > maxTranslationChars) {
+        throw const ApiError(
+          'Vùng này vượt 5.000 ký tự. Hãy chọn vùng nhỏ hơn.',
+        );
+      }
+      final results = await widget.api.translate(
+        [_edit.text.trim()],
+        source: widget.source,
+        target: widget.target,
+      );
+      if (mounted) setState(() => _result = results.single);
+    } on Exception catch (e) {
+      if (mounted) {
+        setState(
+          () => _error = e is ApiError
+              ? e.message
+              : 'Chưa dịch được. Hãy thử lại.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   @override
   void dispose() {
+    _image?.dispose();
     _edit.dispose();
     super.dispose();
   }
@@ -113,7 +204,7 @@ class _PhotoSheetState extends State<PhotoSheet> {
   Widget build(BuildContext context) => Padding(
     padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
     child: SizedBox(
-      height: MediaQuery.sizeOf(context).height * .8,
+      height: MediaQuery.sizeOf(context).height * .85,
       child: ListView(
         padding: const EdgeInsets.all(AppSpacing.xl),
         children: [
@@ -132,6 +223,9 @@ class _PhotoSheetState extends State<PhotoSheet> {
               ),
             ],
           ),
+          const Text(
+            'Kéo khung trên ảnh để chọn vùng chữ, hoặc chọn vùng đã nhận diện.',
+          ),
           Wrap(
             spacing: AppSpacing.compact,
             children: [
@@ -149,84 +243,86 @@ class _PhotoSheetState extends State<PhotoSheet> {
                 ),
             ],
           ),
-          if (_busy) const LinearProgressIndicator(),
+          if (_busy)
+            const AppStatus(
+              message: 'Đang xử lý ảnh…',
+              kind: AppStatusKind.loading,
+            ),
           if (_bytes != null)
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final scale = (constraints.maxWidth / _width).clamp(
-                  0.0,
-                  300 / _height,
-                );
-                final width = _width * scale, height = _height * scale;
-                return Center(
-                  child: SizedBox(
-                    width: width,
-                    height: height,
-                    child: Stack(
-                      children: [
-                        Positioned.fill(
-                          child: Image.memory(_bytes!, fit: BoxFit.fill),
-                        ),
-                        for (final (i, region) in _regions.indexed)
-                          Positioned(
-                            left: (region.x * width).clamp(
-                              0,
-                              math.max(0.0, width - AppSpacing.touchTarget),
-                            ),
-                            top: (region.y * height).clamp(
-                              0,
-                              math.max(0.0, height - AppSpacing.touchTarget),
-                            ),
-                            child: IconButton.filledTonal(
-                              style: IconButton.styleFrom(
-                                backgroundColor: _selected == i
-                                    ? Theme.of(context).colorScheme.primary
-                                    : Theme.of(context).colorScheme.surface,
-                                foregroundColor: _selected == i
-                                    ? Theme.of(context).colorScheme.onPrimary
-                                    : Theme.of(context).colorScheme.onSurface,
-                                minimumSize: const Size(
-                                  AppSpacing.touchTarget,
-                                  AppSpacing.touchTarget,
-                                ),
-                              ),
-                              tooltip: 'Vùng chữ ${i + 1}',
-                              onPressed: () => setState(() {
-                                _selected = i;
-                                _edit.text = region.text;
-                              }),
-                              icon: Text((i + 1).toString()),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                );
-              },
+            Center(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: 300 * _image!.width / _image!.height,
+                ),
+                child: PhotoRegionSelector(
+                  bytes: _bytes!,
+                  aspectRatio: _image!.width / _image!.height,
+                  selection: _selection,
+                  onChanged: _busy ? null : _select,
+                ),
+              ),
             ),
+          Wrap(
+            spacing: AppSpacing.sm,
+            children: [
+              AppAction(
+                label: 'Chọn lại vùng',
+                icon: Icons.crop_free,
+                onPressed: _busy || _bytes == null
+                    ? null
+                    : () => _select(const Rect.fromLTWH(0, 0, 1, 1)),
+              ),
+              AppAction(
+                label: 'Đọc vùng đã chọn',
+                icon: Icons.document_scanner_outlined,
+                onPressed: _busy || _bytes == null ? null : _read,
+              ),
+              for (final (i, region) in _regions.indexed)
+                OutlinedButton(
+                  onPressed: _busy
+                      ? null
+                      : () => setState(() {
+                          _selection = Rect.fromLTWH(
+                            region.x,
+                            region.y,
+                            region.w,
+                            region.h,
+                          ).intersect(const Rect.fromLTWH(0, 0, 1, 1));
+                          _needsRead = false;
+                          _result = null;
+                          _error = null;
+                          _edit.text = region.text;
+                        }),
+                  child: Text('Vùng chữ ${i + 1}'),
+                ),
+            ],
+          ),
           if (_error != null)
-            Padding(
-              padding: const EdgeInsets.only(top: AppSpacing.controlGap),
-              child: Text(_error!),
-            ),
+            AppStatus(message: _error!, kind: AppStatusKind.error),
           const SizedBox(height: AppSpacing.md),
-          TextField(
+          AppTextInput(
             controller: _edit,
+            label: 'Sửa chữ trước khi dịch',
             minLines: 2,
-            maxLines: 6,
-            onChanged: (_) => setState(() {}),
-            decoration: const InputDecoration(
-              labelText: 'Sửa chữ trước khi dịch',
-              alignLabelWithHint: true,
-            ),
+            onChanged: (_) => setState(() => _result = null),
           ),
           const SizedBox(height: AppSpacing.md),
-          FilledButton(
-            onPressed: _busy || _edit.text.trim().isEmpty
+          AppAction(
+            label: 'Dịch chữ đã chọn',
+            icon: Icons.translate,
+            primary: true,
+            onPressed: _busy || _needsRead || _edit.text.trim().isEmpty
                 ? null
-                : () => Navigator.pop(context, _edit.text),
-            child: const Text('Dịch chữ đã chọn'),
+                : _translate,
           ),
+          if (_result != null) ...[
+            const SizedBox(height: AppSpacing.md),
+            TranslationResult(result: _result!),
+            TextButton(
+              onPressed: () => Navigator.pop(context, _edit.text),
+              child: const Text('Dùng văn bản trong tab Dịch'),
+            ),
+          ],
         ],
       ),
     ),

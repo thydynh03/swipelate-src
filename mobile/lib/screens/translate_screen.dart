@@ -140,7 +140,12 @@ class _TranslateViewState extends State<TranslateView>
         context: context,
         isScrollControlled: true,
         useSafeArea: true,
-        builder: (_) => PhotoSheet(path: path),
+        builder: (_) => PhotoSheet(
+          path: path,
+          api: widget.api,
+          source: _session.source,
+          target: _session.target,
+        ),
       );
       if (result != null && mounted) {
         _changed(result);
@@ -153,10 +158,10 @@ class _TranslateViewState extends State<TranslateView>
     }
   }
 
-  Future<void> _pick() async {
+  Future<void> _pick([ImageSource source = ImageSource.gallery]) async {
     try {
       final file = await _picker.pickImage(
-        source: ImageSource.gallery,
+        source: source,
         maxWidth: 2400,
         maxHeight: 3600,
       );
@@ -220,7 +225,12 @@ class _TranslateViewState extends State<TranslateView>
             AppAction(
               label: 'Chọn ảnh',
               icon: Icons.image_outlined,
-              onPressed: _pick,
+              onPressed: () => _pick(),
+            ),
+            AppAction(
+              label: 'Chụp ảnh',
+              icon: Icons.camera_alt_outlined,
+              onPressed: () => _pick(ImageSource.camera),
             ),
             if (_session.input.isNotEmpty)
               IconButton(

@@ -6,6 +6,7 @@ import '../theme/tokens.dart';
 import 'copy_result.dart';
 import 'translation_attribution.dart';
 import 'app_components.dart';
+import 'offline_notice.dart';
 
 class TranslationResult extends StatelessWidget {
   const TranslationResult({
@@ -59,6 +60,7 @@ class TranslationResult extends StatelessWidget {
         ),
         const SizedBox(height: AppSpacing.compact),
         if (!result.offline) const TranslationAttribution(),
+        if (result.offline) const OfflineNotice(),
         SelectableText(result.text, style: AppTypography.result),
         Wrap(
           spacing: AppSpacing.compact,
