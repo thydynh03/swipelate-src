@@ -29,6 +29,7 @@
   "Xác nhận": "Confirm",
   "Hủy": "Cancel",
   "Phát hành cho tất cả": "Release to everyone",
+  "Lịch sử phát hành": "Release history",
   "Giao cho máy...": "Assign to device...",
   "Thu hồi": "Roll back",
   "Tệp / chữ ký": "Assets / signature",

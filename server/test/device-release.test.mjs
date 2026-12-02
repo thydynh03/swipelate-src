@@ -64,9 +64,18 @@ test("a failing device trigger rolls back the entire group and audit", async () 
 });
 test("concurrent identical and conflicting groups never apply a partial request", async () => {
  const x = await setup(), b = bulk();
- const responses = await Promise.all([x.call("/admin/device-release", b), x.call("/admin/device-release", b), x.call("/admin/device-release", {...b,device_ids:["device-33333333"]})]);
- assert.deepEqual(responses.map(r=>r.status), [200,200,409]);
- assert.equal(x.sqlite.prepare("SELECT count(*) n FROM device_release_audit").get().n, 2);
+ const conflicting = {...b,device_ids:["device-33333333"]};
+ const responses = await Promise.all([x.call("/admin/device-release", b), x.call("/admin/device-release", b), x.call("/admin/device-release", conflicting)]);
+ const statuses = responses.map(r => r.status);
+ // Authentication hashes can finish in either order. Assert the atomic winner,
+ // not which request happened to reach SQLite first.
+ const identicalWon = statuses[0] === 200;
+ assert.deepEqual(statuses, identicalWon ? [200,200,409] : [409,409,200]);
+ const winner = identicalWon ? b : conflicting;
+ const audit = x.sqlite.prepare("SELECT target,after_value FROM device_release_audit ORDER BY target").all();
+ assert.deepEqual(audit.map(row => ({...row})), winner.device_ids.map(target => ({target,after_value:winner.tag})));
+ const devices = x.sqlite.prepare("SELECT device_id,tag FROM device_release ORDER BY device_id").all();
+ assert.deepEqual(devices.map(row => ({...row})), winner.device_ids.map(device_id => ({device_id,tag:winner.tag})));
 });
 test("owner authentication protects reads and writes", async () => {
  const x = await setup();

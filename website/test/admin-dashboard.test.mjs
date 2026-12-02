@@ -117,6 +117,24 @@ function createAdminDom({ hash = '', storedView = '' } = {}) {
   return { dom, w, apiRequests };
 }
 
+test('rollout audit has a distinct accessible name through VI/EN/VI switches', () => {
+  const { dom, w } = createAdminDom({ hash: '#/channels' });
+  try {
+    const audit = w.document.getElementById('rollout-audit');
+    const releases = w.document.getElementById('rollout-releases');
+    for (const [lang, label] of [['vi', 'Lịch sử phát hành'], ['en', 'Release history'], ['vi', 'Lịch sử phát hành']]) {
+      w.SwipelateI18n.setLanguage(lang);
+      assert.equal(audit.getAttribute('role'), 'region');
+      assert.equal(audit.getAttribute('aria-labelledby'), null);
+      assert.equal(audit.getAttribute('aria-label'), label);
+      const releaseLabel = w.document.getElementById(releases.getAttribute('aria-labelledby')).textContent.trim();
+      assert.notEqual(label, releaseLabel);
+    }
+  } finally {
+    dom.window.close();
+  }
+});
+
 test('sidebar includes grouped navigation, aria-current, and Kênh cập nhật view', () => {
   assert.match(html, /href="#\/channels"[^>]*data-route="channels"/);
   assert.match(html, /Kênh cập nhật/);
