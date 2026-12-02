@@ -11,6 +11,7 @@ import * as admin from "./admin.js";
 import * as deviceNames from "./device-names.js";
 import * as deviceRelease from "./device-release.js";
 import * as releaseRollout from "./release-rollout.js";
+import { storeStats } from "./store-stats.js";
 import { release as updateRelease } from "./update-release.js";
 import * as proAdmin from "./pro-admin.js";
 import { publicPlans, listPlans, savePlan, extrasAudit, signOutDevices } from "./plans.js";
@@ -83,6 +84,7 @@ const ROUTES = {
   "GET /update/channel": deviceRelease.channel,
   "GET /update/release": updateRelease,
   "GET /admin/releases": releaseRollout.list,
+  "GET /admin/store-stats": storeStats,
   "POST /admin/release-rollout": releaseRollout.save,
   "GET /admin/devices": deviceNames.devices,
   "POST /admin/device-name": deviceNames.save,

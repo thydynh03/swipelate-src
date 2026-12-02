@@ -27,6 +27,21 @@ function summary(r, latest) {
    latest: r.id === latest?.id, assets, signature: assets.includes("SHA256SUMS.txt.sig"),
    ready: required.every(a => assets.includes(a))};
 }
+async function releaseInventory() {
+ const releases = [];
+ for (let page = 1; page <= 1000; page++) {
+   const batch = await github("?per_page=30" + (page === 1 ? "" : `&page=${page}`));
+   if (!Array.isArray(batch)) throw new Error("Invalid GitHub releases");
+   releases.push(...batch.filter(r => !r.draft));
+   if (batch.length < 30) return releases;
+ }
+ throw new Error("GitHub pagination limit");
+}
+function downloadTotal(releases) {
+ return releases.reduce((total, r) => total + (r.assets || []).reduce((sum, a) =>
+   sum + (/(?:setup.*\.exe|\.dmg)$/i.test(a.name) && Number.isSafeInteger(a.download_count) && a.download_count >= 0
+     ? a.download_count : 0), 0), 0);
+}
 export const list = adminOnly(async (_request, env) => {
  let stable = null, editable = true, audit = [];
  try {
@@ -35,10 +50,11 @@ export const list = adminOnly(async (_request, env) => {
  } catch(e) { if (!missingTable(e)) throw e; editable = false; }
  try {
    if (!cache || cache.until < Date.now()) {
-     const [releases, latest] = await Promise.all([github("?per_page=30"), github("/latest")]);
-     cache = {until: Date.now() + 30000, releases: releases.filter(r => !r.draft && validTag(r.tag_name)).map(r => summary(r, latest))};
+     const [releases, latest] = await Promise.all([releaseInventory(), github("/latest")]);
+     cache = {until: Date.now() + 30000, downloads_total: downloadTotal(releases),
+       releases: releases.filter(r => validTag(r.tag_name)).slice(0, 30).map(r => summary(r, latest))};
    }
-   return reply({stable, editable, github_enabled: !!env.GITHUB_RELEASE_TOKEN, releases: cache.releases, audit});
+   return reply({stable, editable, github_enabled: !!env.GITHUB_RELEASE_TOKEN, releases: cache.releases, downloads_total: cache.downloads_total, audit});
  } catch { return reply({stable, editable, github_enabled: !!env.GITHUB_RELEASE_TOKEN, releases: [], audit, error: "GitHub unavailable"}); }
 });
 function older(a, b) {
