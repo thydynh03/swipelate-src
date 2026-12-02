@@ -202,15 +202,25 @@ export async function redeem(request, env) {
   const now = Date.now();
   const promo = await env.DB.prepare("SELECT * FROM promo_codes WHERE code = ?").bind(code).first();
   if (!promo || !promo.active || promo.starts_at > now || (promo.expires_at && promo.expires_at < now)) return invalid;
-  const claimed = await env.DB.prepare("INSERT OR IGNORE INTO redemptions (user_id, code, at) VALUES (?, ?, ?)").bind(user.id, code, now).run();
-  if (!claimed.meta.changes) return json({ error: say(request, "promo_used") }, 409);
-  const counted = await env.DB.prepare("UPDATE promo_codes SET used = used + 1 WHERE code = ? AND (max_uses = 0 OR used < max_uses)").bind(code).run();
-  if (!counted.meta.changes) {
-    await env.DB.prepare("DELETE FROM redemptions WHERE user_id = ? AND code = ?").bind(user.id, code).run();
-    return invalid;
+  const [, claimed, , fresh] = await env.DB.batch([
+    env.DB.prepare(
+      "UPDATE users SET plan = 'pro', pro_until = MAX(pro_until, ?1) + (SELECT days FROM promo_codes WHERE code = ?2) * ?3 " +
+        "WHERE id = ?4 AND NOT EXISTS (SELECT 1 FROM redemptions WHERE user_id = ?4 AND code = ?2) " +
+        "AND EXISTS (SELECT 1 FROM promo_codes WHERE code = ?2 AND active = 1 AND starts_at <= ?1 " +
+        "AND (expires_at = 0 OR expires_at >= ?1) AND (max_uses = 0 OR used < max_uses))",
+    ).bind(now, code, DAY, user.id),
+    env.DB.prepare(
+      "INSERT OR IGNORE INTO redemptions (user_id, code, at) " +
+        "SELECT ?1, code, ?2 FROM promo_codes WHERE code = ?3 AND active = 1 AND starts_at <= ?2 " +
+        "AND (expires_at = 0 OR expires_at >= ?2) AND (max_uses = 0 OR used < max_uses) " +
+        "AND EXISTS (SELECT 1 FROM users WHERE id = ?1)",
+    ).bind(user.id, now, code),
+    env.DB.prepare("UPDATE promo_codes SET used = used + 1 WHERE code = ?1 AND changes() = 1").bind(code),
+    env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(user.id),
+  ]);
+  if (!claimed.meta.changes) {
+    const redeemed = await env.DB.prepare("SELECT 1 FROM redemptions WHERE user_id = ? AND code = ?").bind(user.id, code).first();
+    return redeemed ? json({ error: say(request, "promo_used") }, 409) : invalid;
   }
-  await env.DB.prepare("UPDATE users SET plan = 'pro', pro_until = MAX(pro_until, ?) + ? WHERE id = ?")
-    .bind(now, promo.days * DAY, user.id).run();
-  const fresh = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(user.id).first();
-  return json({ ...(await describe(env, fresh)), days: promo.days });
+  return json({ ...(await describe(env, fresh.results[0])), days: promo.days });
 }

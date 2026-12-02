@@ -93,6 +93,37 @@ test('promo preserves a grant made after session lookup', async () => {
   assert.equal(sqlite.prepare('SELECT pro_until FROM users WHERE id=23').get().pro_until,grant+3*DAY);
   assert.equal((await redeem(request('/redeem',{code:'swipelate2026'},token),{DB:observed})).status,409);
 });
+test('promo redeem is atomic across users, redemptions and promo_codes', async () => {
+  const {sqlite, DB} = database();
+  const now = Date.now(), token1 = 'atomic-promo-token-user-1', token2 = 'atomic-promo-token-user-2';
+  sqlite.prepare("INSERT INTO users(id,email,created_at) VALUES(31,'a@example.test',?),(32,'b@example.test',?)").run(now, now);
+  sqlite.prepare("INSERT INTO sessions VALUES (?,31,'',?,?),(?,32,'',?,?)").run(await sha256(token1), now, now, await sha256(token2), now, now);
+  sqlite.prepare("INSERT INTO promo_codes(code,days,max_uses,used,active) VALUES('onceonly',5,1,0,1)").run();
+
+  const authReq = (tok, ip) => new Request('https://local.test/redeem', {
+    method: 'POST',
+    headers: {'content-type':'application/json', authorization:`Bearer ${tok}`, 'cf-connecting-ip': ip},
+    body: JSON.stringify({code:'onceonly'}),
+  });
+
+  // Roll back all three tables if promo_codes update fails mid-batch.
+  sqlite.exec("CREATE TRIGGER fail_promo BEFORE UPDATE ON promo_codes BEGIN SELECT RAISE(ABORT,'boom'); END");
+  await assert.rejects(redeem(authReq(token1, '198.51.100.51'), {DB}));
+  assert.equal(sqlite.prepare('SELECT pro_until FROM users WHERE id=31').get().pro_until, 0);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM redemptions WHERE code='onceonly'").get().n, 0);
+  assert.equal(sqlite.prepare("SELECT used FROM promo_codes WHERE code='onceonly'").get().used, 0);
+  sqlite.exec('DROP TRIGGER fail_promo');
+
+  // Two users racing for max_uses = 1: exactly one wins, promo_codes.used becomes 1.
+  const [r1, r2] = await Promise.all([
+    redeem(authReq(token1, '198.51.100.52'), {DB}),
+    redeem(authReq(token2, '198.51.100.53'), {DB}),
+  ]);
+  assert.deepEqual([r1.status, r2.status].sort(), [200, 400]);
+  assert.equal(sqlite.prepare("SELECT used FROM promo_codes WHERE code='onceonly'").get().used, 1);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM redemptions WHERE code='onceonly'").get().n, 1);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM users WHERE id IN (31,32) AND pro_until > 0").get().n, 1);
+});
 test('fresh schema includes admin tables and immutable audit triggers; migration is repeatable', () => {
   const {sqlite} = database();
   for (const name of ['admin_audit','ai_health','admin_audit_apply','admin_audit_no_update','admin_audit_no_delete']) {
