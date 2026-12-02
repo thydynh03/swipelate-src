@@ -20,6 +20,7 @@ import { contact } from "./contact.js";
 import * as features from "./features.js";
 import { cleanupExpiredTables, cleanupMobileUsage, cleanupPolishLogs } from "./retention.js";
 import { sendExpiryReminders } from "./expiry-reminder.js";
+import * as vocab from "./vocab.js";
 
 const KINDS = new Set(["app", "web"]);
 const ID = DEVICE_ID_RE;
@@ -76,6 +77,7 @@ const isPrivatePath = (path) =>
   path === "/redeem" ||
   path === "/polish" ||
   path === "/v1/mobile/polish" ||
+  path.startsWith("/v1/vocab/") ||
   path === "/billing/checkout";
 
 function applySecurityHeaders(response, request, env, normalizedPath) {
@@ -119,6 +121,8 @@ const ROUTES = {
   "POST /v1/mobile/polish": mobilePolish,
   "GET /v1/mobile/languages": mobileLanguages,
   "POST /v1/mobile/translate": mobileTranslate,
+  "POST /v1/vocab/sync": vocab.sync,
+  "GET /v1/vocab/stats": vocab.stats,
   "POST /billing/checkout": checkout,
   "POST /billing/webhook": webhook,
   "POST /contact": contact,

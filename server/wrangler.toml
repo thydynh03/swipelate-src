@@ -66,6 +66,14 @@ namespace_id = "1005"
   limit = 30
   period = 60
 
+[[ratelimits]]
+name = "VOCAB_LIMITER"
+namespace_id = "1006"
+
+  [ratelimits.simple]
+  limit = 30
+  period = 60
+
 [vars]
 # "on" enables /v1/mobile/* routes; anything else or unset keeps them off (404).
 MOBILE_API = "on"

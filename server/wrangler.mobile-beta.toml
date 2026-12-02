@@ -54,6 +54,14 @@ namespace_id = "1005"
   limit = 30
   period = 60
 
+[[ratelimits]]
+name = "VOCAB_LIMITER"
+namespace_id = "1006"
+
+  [ratelimits.simple]
+  limit = 30
+  period = 60
+
 [vars]
 MOBILE_API = "on"
 MOBILE_POLISH = "off"
