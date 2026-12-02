@@ -712,10 +712,37 @@ html[data-window="popup"] body {
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
 }
 
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .hotkey {
+    background: rgba(255, 255, 255, 0.06);
+    border-color: rgba(255, 255, 255, 0.16);
+    color: #f1f5f9;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  }
+}
+
 .hotkey:focus {
   outline: 2px solid var(--accent);
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.2);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.hotkey-wrap {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+}
+
+.hotkey-invalid,
+.hotkey-invalid:focus {
+  border-color: var(--error, #dc2626);
+  outline-color: var(--error, #dc2626);
+}
+
+.hotkey-feedback {
+  font-size: 11px;
+  color: var(--error, #dc2626);
 }
 
 .pane textarea {

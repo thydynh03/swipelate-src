@@ -421,6 +421,8 @@ export default function Clipboard() {
     return (
       <div
         key={item.id}
+        role="option"
+        aria-selected={position === index}
         className={position === index ? "board-item active" : "board-item"}
         onMouseMove={() => select(position)}
         onClick={() => paste(item)}
@@ -465,6 +467,7 @@ export default function Clipboard() {
           ref={search}
           autoFocus
           spellCheck={false}
+          aria-label={t.clipboard_search_ph}
           placeholder={t.clipboard_search_ph}
           value={query}
           onChange={(event) => {
@@ -481,10 +484,10 @@ export default function Clipboard() {
           <div className="board-empty">{items.length === 0 ? t.clipboard_empty : t.clipboard_no_matches}</div>
         ) : (
           <>
-            <div className="board-list" ref={list}>
-              {recent.length > 0 && <div className="board-section">{t.clipboard_recent}</div>}
+            <div className="board-list" ref={list} role="listbox" aria-label={t.clipboard_recent}>
+              {recent.length > 0 && <div className="board-section" role="presentation">{t.clipboard_recent}</div>}
               {recent.map((item, position) => row(item, position))}
-              {pinned.length > 0 && <div className="board-section">{t.clipboard_pinned}</div>}
+              {pinned.length > 0 && <div className="board-section" role="presentation">{t.clipboard_pinned}</div>}
               {pinned.map((item, position) => row(item, recent.length + position))}
             </div>
             {/* Splitter bar in the middle: drag to resize columns */}
@@ -501,20 +504,20 @@ export default function Clipboard() {
       </div>
       {notice && <div role="status" style={{ padding: "6px 10px" }}>{notice}</div>}
       <div className="board-foot">
-        <button onClick={() => invoke("clipboard_clear")}>{t.clipboard_clear}</button>
-        <button onClick={() => paste(current)}>
+        <button disabled={items.every((item) => item.pinned)} onClick={() => invoke("clipboard_clear")}>{t.clipboard_clear}</button>
+        <button disabled={!current} onClick={() => paste(current)}>
           {t.clipboard_paste}<kbd>↵</kbd>
         </button>
         {!current?.image && (
-          <button onClick={() => translate(current)}>
+          <button disabled={!current} onClick={() => translate(current)}>
             {t.clipboard_translate}<kbd>{MOD}T</kbd>
           </button>
         )}
-        <button onClick={() => pin(current)}>
+        <button disabled={!current} onClick={() => pin(current)}>
           {current?.pinned ? t.clipboard_unpin : t.clipboard_pin}
           <kbd>{MOD}P</kbd>
         </button>
-        <button onClick={() => remove(current)}>
+        <button disabled={!current} onClick={() => remove(current)}>
           {t.clipboard_remove}<kbd>{MOD}⌫</kbd>
         </button>
       </div>

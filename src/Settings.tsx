@@ -13,7 +13,8 @@ import Subtitles from "./Subtitles";
 import Vocab from "./Vocab";
 import { IconBug, IconCopy, IconAbout, IconAccount, IconEngine, IconGeneral, IconGlobe, IconHistory, IconMoon, IconPen, IconSubtitles, IconSun, IconVocab } from "./icons";
 import { AppLanguage, useT } from "./i18n";
-import { formatHotkey, shortcutFrom, IS_MAC } from "./hotkey";
+import { formatHotkey, IS_MAC } from "./hotkey";
+import { HotkeyInput } from "./HotkeyInput";
 import { cleanNotes } from "./notes";
 
 type Tab = "general" | "engine" | "writing" | "subtitles" | "vocab" | "history" | "account" | "about";
@@ -392,7 +393,7 @@ export default function Settings() {
     <div className="settings">
       <nav className="tabs">
         <h1>Swipelate</h1>
-        <div className="tab-list">
+        <div className="tab-list" role="tablist" aria-orientation="vertical">
           {(
             [
               ["general", t.tab_general],
@@ -405,7 +406,15 @@ export default function Settings() {
               ["about", t.tab_about],
             ] as [Tab, string][]
           ).map(([id, name]) => (
-            <button key={id} className={tab === id ? "tab active" : "tab"} onClick={() => setTab(id)}>
+            <button
+              key={id}
+              id={`tab-${id}`}
+              role="tab"
+              aria-selected={tab === id}
+              aria-controls={`panel-${id}`}
+              className={tab === id ? "tab active" : "tab"}
+              onClick={() => setTab(id)}
+            >
               {TAB_ICONS[id]}
               <span>{name}</span>
             </button>
@@ -436,7 +445,7 @@ export default function Settings() {
         </div>
       </nav>
 
-      <main className="pane">
+      <main className="pane" role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
         <div className="pane-top">
           <h2 className="pane-title">
             {tab === "general" && t.tab_general}
@@ -500,30 +509,20 @@ export default function Settings() {
               </h3>
               <label className="row">
                 <span>{t.hotkey_selection}</span>
-                <input
-                  className="hotkey"
-                  value={formatHotkey(config.hotkey)}
-                  readOnly
-                  onKeyDown={(event) => {
-                    event.preventDefault();
-                    const shortcut = shortcutFrom(event);
-                    if (shortcut) update({ hotkey: shortcut });
-                  }}
+                <HotkeyInput
+                  value={config.hotkey}
+                  onChange={(hotkey) => update({ hotkey })}
                   title={t.hotkey_hint}
+                  invalidHint={t.hotkey_invalid}
                 />
               </label>
               <label className="row">
                 <span>{t.hotkey_ocr}</span>
-                <input
-                  className="hotkey"
-                  value={formatHotkey(config.ocr_hotkey)}
-                  readOnly
-                  onKeyDown={(event) => {
-                    event.preventDefault();
-                    const shortcut = shortcutFrom(event);
-                    if (shortcut) update({ ocr_hotkey: shortcut });
-                  }}
+                <HotkeyInput
+                  value={config.ocr_hotkey}
+                  onChange={(ocr_hotkey) => update({ ocr_hotkey })}
                   title={t.hotkey_hint}
+                  invalidHint={t.hotkey_invalid}
                 />
               </label>
               <label className="row">
@@ -583,63 +582,43 @@ export default function Settings() {
                   </h3>
                   <label className="row">
                     <span>{t.window_hotkey}</span>
-                    <input
-                      className="hotkey"
+                    <HotkeyInput
+                      value={config.window_hotkey}
                       title={t.hotkey_hint}
-                      readOnly
-                      value={formatHotkey(config.window_hotkey)}
-                      onKeyDown={(e) => {
-                        e.preventDefault();
-                        if (e.key === "Backspace" || e.key === "Delete") return update({ window_hotkey: "" });
-                        const shortcut = shortcutFrom(e);
-                        if (shortcut) update({ window_hotkey: shortcut });
-                      }}
+                      invalidHint={t.hotkey_invalid}
+                      clearable
+                      onChange={(window_hotkey) => update({ window_hotkey })}
                     />
                   </label>
                   <label className="row">
                     <span>{t.live_hotkey}</span>
-                    <input
-                      className="hotkey"
+                    <HotkeyInput
+                      value={config.live_hotkey}
                       title={t.hotkey_hint}
-                      readOnly
-                      value={formatHotkey(config.live_hotkey)}
-                      onKeyDown={(e) => {
-                        e.preventDefault();
-                        if (e.key === "Backspace" || e.key === "Delete") return update({ live_hotkey: "" });
-                        const shortcut = shortcutFrom(e);
-                        if (shortcut) update({ live_hotkey: shortcut });
-                      }}
+                      invalidHint={t.hotkey_invalid}
+                      clearable
+                      onChange={(live_hotkey) => update({ live_hotkey })}
                     />
                   </label>
                   <label className="row">
                     <span>{t.quit_hotkey}</span>
-                    <input
-                      className="hotkey"
+                    <HotkeyInput
+                      value={config.quit_hotkey}
                       title={t.hotkey_hint}
-                      readOnly
-                      value={formatHotkey(config.quit_hotkey)}
-                      onKeyDown={(e) => {
-                        e.preventDefault();
-                        if (e.key === "Backspace" || e.key === "Delete") return update({ quit_hotkey: "" });
-                        const shortcut = shortcutFrom(e);
-                        if (shortcut) update({ quit_hotkey: shortcut });
-                      }}
+                      invalidHint={t.hotkey_invalid}
+                      clearable
+                      onChange={(quit_hotkey) => update({ quit_hotkey })}
                     />
                   </label>
                   <label className="row">
                     <span>{t.clipboard_hotkey}</span>
-                    <input
-                      className="hotkey"
+                    <HotkeyInput
+                      value={config.clipboard_hotkey}
                       title={t.clipboard_hotkey_hint}
-                      readOnly
                       placeholder={t.clipboard_off}
-                      value={formatHotkey(config.clipboard_hotkey)}
-                      onKeyDown={(e) => {
-                        e.preventDefault();
-                        if (e.key === "Backspace" || e.key === "Delete") return update({ clipboard_hotkey: "" });
-                        const shortcut = shortcutFrom(e);
-                        if (shortcut) update({ clipboard_hotkey: shortcut });
-                      }}
+                      invalidHint={t.hotkey_invalid}
+                      clearable
+                      onChange={(clipboard_hotkey) => update({ clipboard_hotkey })}
                     />
                   </label>
                 </div>
