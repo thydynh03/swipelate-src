@@ -835,7 +835,7 @@ mod tests {
         let runs = vec![Run { text: "Hello".into(), bold: true, italic: false, underline: false }];
         let result = rt.block_on(resolve_marked("Hello", Some(&runs), true,
             |_| async { anyhow::bail!("marked request rejected") },
-            || async { Ok(make_tr("Xin chào")) })).unwrap();
+            || async { Ok(super::super::Translation { text: "Xin chào".into(), ..Default::default() }) })).unwrap();
         assert_eq!(result.text, "Xin chào");
         assert!(result.rich.is_none());
     }
