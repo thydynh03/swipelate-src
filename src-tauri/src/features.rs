@@ -29,6 +29,36 @@ fn allowed(known: &Known) -> bool {
     !known.live_pro_only || known.pro
 }
 
+fn is_fresh_allowed(known: Option<Known>, now: Instant) -> bool {
+    known.is_some_and(|k| now.saturating_duration_since(k.at) < FRESH && allowed(&k))
+}
+
+fn resolve_known(
+    previous: Option<Known>,
+    flags: Result<pro::ProOnly, ()>,
+    account_pro: Option<Result<bool, ()>>,
+    now: Instant,
+) -> Known {
+    match flags {
+        Ok(flags) => {
+            let pro = if flags.live {
+                match account_pro {
+                    Some(Ok(is_pro)) => is_pro,
+                    Some(Err(())) => previous.is_some_and(|k| k.pro),
+                    None => false,
+                }
+            } else {
+                false
+            };
+            Known { live_pro_only: flags.live, pro, at: now }
+        }
+        Err(()) => {
+            let k = previous.unwrap_or(Known { live_pro_only: false, pro: false, at: now });
+            Known { at: now, ..k }
+        }
+    }
+}
+
 /// Fetches the switches and, when live needs Pro, the plan.
 async fn refresh(app: &AppHandle) {
     let (token, ui) = {
@@ -39,25 +69,22 @@ async fn refresh(app: &AppHandle) {
     let previous = *KNOWN.lock();
     let known = match pro::features(&ui).await {
         Ok(flags) => {
-            let pro = if flags.live && !token.is_empty() {
-                match pro::me(&token, &ui).await {
-                    Ok(account) => account.plan == "pro" || !account.grace_until.is_empty(),
+            let account_pro = if flags.live && !token.is_empty() {
+                Some(match pro::me(&token, &ui).await {
+                    Ok(account) => Ok(account.plan == "pro" || !account.grace_until.is_empty()),
                     Err(error) => {
                         crate::log(format!("features: account: {error:#}"));
-                        previous.is_some_and(|k| k.pro)
+                        Err(())
                     }
-                }
+                })
             } else {
-                false
+                None
             };
-            Known { live_pro_only: flags.live, pro, at: Instant::now() }
+            resolve_known(previous, Ok(flags), account_pro, Instant::now())
         }
         Err(error) => {
             crate::log(format!("features: {error:#}"));
-            // Keep what was known; with nothing known, allow. Fresh either way,
-            // so the next attempt does not wait on the network again.
-            let k = previous.unwrap_or(Known { live_pro_only: false, pro: false, at: Instant::now() });
-            Known { at: Instant::now(), ..k }
+            resolve_known(previous, Err(()), None, Instant::now())
         }
     };
     *KNOWN.lock() = Some(known);
@@ -77,10 +104,8 @@ pub fn forget() {
 /// fresh, it is fetched and `then` runs on the main thread if it is allowed;
 /// otherwise the user is told why.
 pub fn live_allowed(app: &AppHandle, then: fn(&AppHandle)) -> bool {
-    if let Some(known) = *KNOWN.lock() {
-        if known.at.elapsed() < FRESH && allowed(&known) {
-            return true;
-        }
+    if is_fresh_allowed(*KNOWN.lock(), Instant::now()) {
+        return true;
     }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -101,4 +126,41 @@ pub fn live_allowed(app: &AppHandle, then: fn(&AppHandle)) -> bool {
         }
     });
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolves_live_access_for_free_pro_and_network_errors() {
+        let now = Instant::now();
+        let open = resolve_known(None, Ok(pro::ProOnly { polish: false, live: false }), None, now);
+        assert!(allowed(&open));
+        assert!(is_fresh_allowed(Some(open), now + Duration::from_secs(60)));
+        assert!(!is_fresh_allowed(Some(open), now + FRESH));
+
+        // Live gated: anonymous or free user is blocked; Pro/Grace user is allowed.
+        let blocked = resolve_known(None, Ok(pro::ProOnly { polish: false, live: true }), None, now);
+        assert!(!allowed(&blocked));
+        let pro_user = resolve_known(None, Ok(pro::ProOnly { polish: false, live: true }), Some(Ok(true)), now);
+        assert!(allowed(&pro_user));
+
+        // Transient /me failure preserves earlier Pro knowledge.
+        let kept_pro = resolve_known(Some(pro_user), Ok(pro::ProOnly { polish: false, live: true }), Some(Err(())), now);
+        assert!(allowed(&kept_pro));
+
+        // /features network failure falls back to open when unknown, or keeps prior state when known.
+        let fallback_open = resolve_known(None, Err(()), None, now);
+        assert!(allowed(&fallback_open));
+        let kept_blocked = resolve_known(Some(blocked), Err(()), None, now);
+        assert!(!allowed(&kept_blocked));
+    }
+
+    #[test]
+    fn forget_clears_cached_feature_state() {
+        *KNOWN.lock() = Some(Known { live_pro_only: false, pro: false, at: Instant::now() });
+        forget();
+        assert!(KNOWN.lock().is_none());
+    }
 }

@@ -24,6 +24,17 @@ const AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.3
 pub async fn translate(text: &str, from: &str, to: &str) -> anyhow::Result<Translation> {
     // QT_GOOGLE_ENDPOINT lets a test point the engine at an unreachable host.
     let endpoint = std::env::var("QT_GOOGLE_ENDPOINT").unwrap_or_else(|_| ENDPOINT.to_string());
+    translate_with_endpoints(&endpoint, SPARE, &REFUSED_UNTIL, text, from, to).await
+}
+
+async fn translate_with_endpoints(
+    endpoint: &str,
+    spare_endpoint: &str,
+    refused_until: &AtomicU64,
+    text: &str,
+    from: &str,
+    to: &str,
+) -> anyhow::Result<Translation> {
     let mut url = format!("{endpoint}?client=gtx&sl={from}&tl={to}&dt=t&dt=rm");
     if lang::is_single_word(text) {
         url.push_str("&dt=bd");
@@ -51,7 +62,7 @@ pub async fn translate(text: &str, from: &str, to: &str) -> anyhow::Result<Trans
     };
     let spare = || async {
         let response = client
-            .post(format!("{SPARE}?client=dict-chrome-ex&sl={from}&tl={to}"))
+            .post(format!("{spare_endpoint}?client=dict-chrome-ex&sl={from}&tl={to}"))
             .timeout(Duration::from_secs(12))
             .header("Content-Type", "application/x-www-form-urlencoded;charset=utf-8")
             .header("User-Agent", AGENT)
@@ -68,7 +79,7 @@ pub async fn translate(text: &str, from: &str, to: &str) -> anyhow::Result<Trans
     // (429, often after a redirect to a challenge page) for a good while. The
     // spare endpoint counts separately, so it answers first until then.
     let now = super::uptime();
-    if REFUSED_UNTIL.load(Ordering::Relaxed) > now {
+    if refused_until.load(Ordering::Relaxed) > now {
         if let Ok(translation) = spare().await {
             return Ok(translation);
         }
@@ -80,7 +91,7 @@ pub async fn translate(text: &str, from: &str, to: &str) -> anyhow::Result<Trans
             let answer = spare().await;
             if answer.is_ok() && refused.load(Ordering::Relaxed) {
                 crate::log(format!("google: main endpoint refused ({}), using the spare one for {REFUSAL_SECS} s", crate::safe_error(error.as_ref())));
-                REFUSED_UNTIL.store(now + REFUSAL_SECS, Ordering::Relaxed);
+                refused_until.store(now + REFUSAL_SECS, Ordering::Relaxed);
             }
             answer.map_err(|_| error)
         }
@@ -252,5 +263,81 @@ mod tests {
     #[test]
     fn empty_is_an_error() {
         assert!(parse(&json!([null, null, "en"]), "auto", "vi").is_err());
+    }
+
+    #[test]
+    fn mock_429_falls_back_to_spare_and_prefers_spare_during_cooldown() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::sync::{Arc, atomic::AtomicUsize};
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let main_hits = Arc::new(AtomicUsize::new(0));
+        let spare_hits = Arc::new(AtomicUsize::new(0));
+        let mh = main_hits.clone();
+        let sh = spare_hits.clone();
+
+        let server = std::thread::spawn(move || {
+            // Expect 4 requests:
+            // 1) /main -> 429
+            // 2) /spare -> 200 [["Xin chao","en"]]
+            // 3) /spare (cooldown skips /main!) -> 200 [["Tam biet","en"]]
+            // 4) /spare -> 500, then 5) /main -> 200 fallback
+            for _ in 0..5 {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut buf = [0u8; 4096];
+                let n = stream.read(&mut buf).unwrap();
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let first_line = req.lines().next().unwrap_or("");
+                let resp = if first_line.contains("POST /main") {
+                    let hit = mh.fetch_add(1, Ordering::SeqCst);
+                    if hit == 0 {
+                        "HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string()
+                    } else {
+                        let body = r#"[[["Quay lai","Back",null,null,10]],null,"en"]"#;
+                        format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())
+                    }
+                } else {
+                    let hit = sh.fetch_add(1, Ordering::SeqCst);
+                    if hit == 0 {
+                        let body = r#"[["Xin chao","en"]]"#;
+                        format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())
+                    } else if hit == 1 {
+                        let body = r#"[["Tam biet","en"]]"#;
+                        format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())
+                    } else {
+                        "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string()
+                    }
+                };
+                stream.write_all(resp.as_bytes()).unwrap();
+            }
+        });
+
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let main_url = format!("http://{addr}/main");
+        let spare_url = format!("http://{addr}/spare");
+        let refused_until = AtomicU64::new(0);
+
+        // Call 1: main returns 429 -> spare succeeds & sets cooldown.
+        let r1 = rt.block_on(translate_with_endpoints(&main_url, &spare_url, &refused_until, "Hello", "auto", "vi")).unwrap();
+        assert_eq!(r1.text, "Xin chao");
+        assert_eq!(main_hits.load(Ordering::SeqCst), 1);
+        assert_eq!(spare_hits.load(Ordering::SeqCst), 1);
+        assert!(refused_until.load(Ordering::SeqCst) > super::super::uptime());
+
+        // Call 2: during cooldown, spare answers directly without hitting main again.
+        let r2 = rt.block_on(translate_with_endpoints(&main_url, &spare_url, &refused_until, "Bye", "auto", "vi")).unwrap();
+        assert_eq!(r2.text, "Tam biet");
+        assert_eq!(main_hits.load(Ordering::SeqCst), 1);
+        assert_eq!(spare_hits.load(Ordering::SeqCst), 2);
+
+        // Call 3: spare returns 500 -> falls back to main which succeeds.
+        let r3 = rt.block_on(translate_with_endpoints(&main_url, &spare_url, &refused_until, "Back", "auto", "vi")).unwrap();
+        assert_eq!(r3.text, "Quay lai");
+        assert_eq!(main_hits.load(Ordering::SeqCst), 2);
+        assert_eq!(spare_hits.load(Ordering::SeqCst), 3);
+
+        server.join().unwrap();
     }
 }
