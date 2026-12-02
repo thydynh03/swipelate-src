@@ -58,6 +58,7 @@ class _WritingViewState extends State<WritingView> {
   bool _hasResult = false;
   bool _vietnameseDraft = true;
   String _language = 'en', _tone = 'polite';
+  String _before = '';
   int _meaningGeneration = 0;
   int? _remaining;
   bool? _available;
@@ -65,6 +66,7 @@ class _WritingViewState extends State<WritingView> {
   @override
   void initState() {
     super.initState();
+    _language = widget.requestedLanguage ?? 'en';
     if (widget.active) {
       _initialized = true;
       unawaited(_working(_checkAvailability));
@@ -251,18 +253,30 @@ class _WritingViewState extends State<WritingView> {
     if (!mounted || _language != language || _draft.text.trim() != draft) {
       return;
     }
-    final response = await widget.api.request(
-      '/v1/mobile/polish',
-      token: _token,
-      body: {
-        'text': input,
-        if (previous != null && previous.isNotEmpty) 'previous': previous,
-        if (fromVietnamese) 'source': draft,
-        'tone': _tone,
-        'lang': language,
-        'ui': 'vi',
-      },
-    );
+    final Json response;
+    try {
+      response = await widget.api.request(
+        '/v1/mobile/polish',
+        token: _token,
+        body: {
+          'text': input,
+          if (previous != null && previous.isNotEmpty) 'previous': previous,
+          if (fromVietnamese) 'source': draft,
+          'tone': _tone,
+          'lang': language,
+          'ui': 'vi',
+        },
+      );
+    } on ApiError catch (error) {
+      if (error.status != 404) rethrow;
+      if (mounted) {
+        setState(() {
+          _available = false;
+          _error = null;
+        });
+      }
+      return;
+    }
     if (!mounted) return;
     setState(() {
       _warning = response['warning'] as String?;
@@ -274,6 +288,7 @@ class _WritingViewState extends State<WritingView> {
         _changes = (response['changes'] as List? ?? [])
             .whereType<Json>()
             .toList();
+        _before = draft;
         _result.text = response['text'] as String;
         _hasResult = true;
       }
@@ -340,7 +355,9 @@ class _WritingViewState extends State<WritingView> {
         AppStatus(
           message: _available == false
               ? 'Trau chuốt trên điện thoại chưa được bật. Bạn vẫn có thể dùng tab Dịch; chưa cần đăng nhập.'
-              : 'Đang kiểm tra dịch vụ trau chuốt…',
+              : _busy
+              ? 'Đang kiểm tra dịch vụ trau chuốt…'
+              : 'Chưa kiểm tra được dịch vụ trau chuốt.',
           kind: _busy ? AppStatusKind.loading : AppStatusKind.empty,
           onRetry: _busy ? null : () => _working(_checkAvailability),
         )
@@ -518,6 +535,7 @@ class _WritingViewState extends State<WritingView> {
       ),
     ),
     const SizedBox(height: AppSpacing.xs),
+    const Text('Giọng văn', style: AppTypography.emphasis),
     Wrap(
       spacing: AppSpacing.compact,
       children: [
@@ -543,6 +561,24 @@ class _WritingViewState extends State<WritingView> {
     ),
     if (_hasResult) ...[
       const SizedBox(height: AppSpacing.xl),
+      Container(
+        padding: const EdgeInsets.all(AppSpacing.lg),
+        decoration: BoxDecoration(
+          color: Theme.of(context).colorScheme.surfaceContainer,
+          borderRadius: BorderRadius.circular(AppRadius.card),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Trước khi trau chuốt', style: AppTypography.emphasis),
+            const SizedBox(height: AppSpacing.sm),
+            SelectableText(_before),
+          ],
+        ),
+      ),
+      const SizedBox(height: AppSpacing.md),
+      const Text('Sau khi trau chuốt', style: AppTypography.emphasis),
+      const SizedBox(height: AppSpacing.sm),
       TextField(
         controller: _result,
         minLines: 2,
@@ -591,6 +627,24 @@ class _WritingViewState extends State<WritingView> {
                 _loadingMeaning ? 'Đang đối chiếu…' : 'Đối chiếu tiếng Việt',
               ),
             ),
+          AppAction(
+            label: 'Áp dụng vào bản nháp',
+            icon: Icons.check,
+            primary: true,
+            onPressed:
+                _busy ||
+                    _result.text.trim().isEmpty ||
+                    _result.text.runes.length > 1000
+                ? null
+                : () {
+                    setState(() {
+                      _draft.text = _result.text;
+                      _vietnameseDraft = _language == 'vi';
+                      _clearResult();
+                    });
+                    showAppToast(context, 'Đã áp dụng vào bản nháp.');
+                  },
+          ),
           TextButton.icon(
             onPressed: _result.text.trim().isEmpty
                 ? null
