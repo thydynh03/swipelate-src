@@ -1,5 +1,7 @@
 # LESSONS
 
+- 2026-12-02: ort-sys rc.13 linked clang_rt.osx for Apple Darwin; rc.15 removed that prerequisite from build/static_link/mod.rs while its aarch64 Darwin distribution still contains CoreML. Undefined ___isPlatformVersionAtLeast therefore needs compiler-rt, not a disabled execution provider or a deployment-target bump. Compare the local Cargo registry sources and upstream https://github.com/pykeio/ort/pull/600/files. Newer-macOS object warnings are separate: a successful link does not prove macOS 11 runtime compatibility. Exercise the release LTO/DMG build before tagging, not only cargo test.
+
 - Khai báo nhiều cửa sổ trong `tauri.conf.json` làm WebView2 lỗi `0x800700AA` lúc khởi động. Tạo popup và lớp OCR bằng code trong `setup`.
 - `tokenizer.json` của Xenova có normalizer `Precompiled` rỗng; thay bằng NFKC khi nạp.
 - Opus-MT dịch từ đơn lẻ có thể ra chuỗi rỗng: cấm EOS ở token đầu, và tra danh sách từ trước khi gọi model.

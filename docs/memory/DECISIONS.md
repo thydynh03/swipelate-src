@@ -1,5 +1,7 @@
 # DECISIONS
 
+- 2026-12-02: Restore macOS compiler-rt linkage in src-tauri/build.rs for ort rc.15, selecting CARGO_CFG_TARGET_OS (not the build-script host). Resolve lib/darwin/libclang_rt.osx.a via xcrun clang --print-resource-dir, fail clearly if unavailable, and emit a native static library dependency so binaries/tests inherit it. Preserve ort features, Windows functionality and the declared macOS minimum. Add a desktop-filtered macos-release CI job matching the release DMG command; the required ci gate checks its success or intentional skip with the existing desktop selector. macOS linking/runtime must be verified by CI/a Mac; local Windows tests cannot prove them.
+
 | Ngày | Quyết định | Lý do |
 |---|---|---|
 | 2026-10 | Tauri 2 thay vì Electron | Bộ cài khoảng 7 MB, gọi được API hệ điều hành từ Rust |
