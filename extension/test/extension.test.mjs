@@ -10,7 +10,7 @@ const SCRIPT = fs.readFileSync(path.join(__dirname, "..", "main.js"), "utf8");
 
 function mountExtension(url = "https://www.youtube.com/watch?v=AAA") {
   const dom = new JSDOM(
-    `<div id="movie_player"><video></video><button class="ytp-subtitles-button" aria-pressed="false"></button></div>`,
+    `<div id="movie_player"><video></video><div class="ytp-right-controls"><button class="ytp-subtitles-button" aria-pressed="false"></button></div></div>`,
     { url, runScripts: "outside-only" },
   );
   const { window } = dom;
@@ -22,9 +22,12 @@ function mountExtension(url = "https://www.youtube.com/watch?v=AAA") {
   window.fetch = async (input) => {
     const reqUrl = typeof input === "string" ? input : input.href ?? input.url;
     fetches.push(reqUrl);
+    const parsed = new URL(reqUrl, "https://www.youtube.com");
+    const tlang = parsed.searchParams.get("tlang");
+    const text = tlang === "ja" ? "こんにちは" : tlang === "vi" ? "Xin chào" : "Hello";
     return {
       json: async () => ({
-        events: [{ tStartMs: 0, dDurationMs: 5000, segs: [{ utf8: "Xin chào" }] }],
+        events: [{ tStartMs: 0, dDurationMs: 5000, segs: [{ utf8: text }] }],
       }),
     };
   };
@@ -54,7 +57,6 @@ test("ignores cross-origin and non-/api/timedtext URLs", async () => {
 
   await window.fetch("https://evil.example/api/timedtext?v=AAA&lang=en");
   await window.fetch("https://www.youtube.com/other/api/timedtext?v=AAA&lang=en");
-  // Only the two direct calls to nativeFetch should exist; no translated tlang=vi fetches.
   assert.equal(fetches.length - initialCount, 2);
   assert.equal(fetches.some((u) => u.includes("qt_translated=1")), false);
 
@@ -75,21 +77,59 @@ test("resets asked, subtitle box, and pending timer on yt-navigate-start so retu
   const requestCaptions = intervals.find((i) => i.ms === 1000).fn;
   const tick = intervals.find((i) => i.ms === 100).fn;
 
-  // Video A: subtitles already pressed -> clicks once and schedules reopen timer.
   btn.setAttribute("aria-pressed", "true");
   requestCaptions();
   assert.equal(clicks, 1);
   assert.equal(timeouts.size, 1);
 
-  // Navigate away to Home -> clears pending timer and resets asked.
   window.document.dispatchEvent(new window.Event("yt-navigate-start"));
   assert.equal(timeouts.size, 0);
   tick();
   const box = window.document.querySelector("#qt-subtitle");
   if (box) assert.equal(box.style.display, "none");
 
-  // Return to Video A -> requestCaptions clicks again!
   btn.setAttribute("aria-pressed", "false");
   requestCaptions();
   assert.equal(clicks, 2);
+});
+
+test("switches target language and bilingual mode live without page reload", async () => {
+  const { window, intervals, fetches } = mountExtension("https://www.youtube.com/watch?v=BBB");
+  const tick = intervals.find((i) => i.ms === 100).fn;
+
+  // Initial English video -> Vietnamese single line
+  await window.fetch("https://www.youtube.com/api/timedtext?v=BBB&lang=en");
+  await new Promise((r) => setTimeout(r, 15));
+  tick();
+  const box = window.document.querySelector("#qt-subtitle");
+  assert.ok(box);
+  assert.equal(box.style.display, "block");
+  assert.equal(box.querySelector(".qt-sub-trans").textContent, "Xin chào");
+  assert.equal(box.querySelector(".qt-sub-orig").style.display, "none");
+
+  // Switch live to Japanese + bilingual via postMessage (same origin)
+  window.dispatchEvent(
+    new window.MessageEvent("message", {
+      source: window,
+      origin: "https://www.youtube.com",
+      data: { type: "SWIPELATE_YT_CONFIG", config: { enabled: true, target: "ja", bilingual: true } },
+    }),
+  );
+  await new Promise((r) => setTimeout(r, 20));
+  tick();
+  assert.equal(fetches.some((u) => u.includes("tlang=ja")), true);
+  assert.equal(box.querySelector(".qt-sub-orig").style.display, "block");
+  assert.equal(box.querySelector(".qt-sub-orig").textContent, "Hello");
+  assert.equal(box.querySelector(".qt-sub-trans").textContent, "こんにちは");
+
+  // Disable hides box immediately
+  window.dispatchEvent(
+    new window.MessageEvent("message", {
+      source: window,
+      origin: "https://www.youtube.com",
+      data: { type: "SWIPELATE_YT_CONFIG", config: { enabled: false, target: "ja", bilingual: true } },
+    }),
+  );
+  tick();
+  assert.equal(box.style.display, "none");
 });
