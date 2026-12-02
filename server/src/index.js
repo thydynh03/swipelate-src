@@ -11,6 +11,7 @@ import * as admin from "./admin.js";
 import * as deviceNames from "./device-names.js";
 import * as deviceRelease from "./device-release.js";
 import * as releaseRollout from "./release-rollout.js";
+import { release as updateRelease } from "./update-release.js";
 import * as proAdmin from "./pro-admin.js";
 import { publicPlans, listPlans, savePlan, extrasAudit, signOutDevices } from "./plans.js";
 import { health } from "./ai-health.js";
@@ -80,6 +81,7 @@ const isMobilePolishPath = (path) => path === "/v1/mobile/polish" || path.starts
 
 const ROUTES = {
   "GET /update/channel": deviceRelease.channel,
+  "GET /update/release": updateRelease,
   "GET /admin/releases": releaseRollout.list,
   "POST /admin/release-rollout": releaseRollout.save,
   "GET /admin/devices": deviceNames.devices,

@@ -1,6 +1,19 @@
 // Owner dashboard copy only. Server-provided content is never interpreted as HTML.
 (() => {
   const pairs = {
+  "Chọn tối đa 200 máy, kể cả trên các trang khác nhau. Chọn stable để trở về cập nhật mặc định.": "Select up to 200 devices across pages. Select stable to return to default updates.",
+  "Chọn tất cả trang này": "Select all on this page",
+  "Bỏ chọn tất cả": "Clear selection",
+  "Máy đã chọn": "Selected devices",
+  "Thêm máy": "Add device",
+  "Chọn một máy để sửa biệt danh.": "Select one device to edit its nickname.",
+  "Đã chọn {0}/200 máy": "{0}/200 devices selected",
+  "Bỏ chọn {0}": "Deselect {0}",
+  "Chỉ được chọn tối đa 200 máy.": "Select no more than 200 devices.",
+  "Trang {0}": "Page {0}",
+  "stable (mặc định)": "stable (default)",
+  "Đã lưu chỉ định cho {0} máy.": "Assignment saved for {0} devices.",
+  "Không tải được phiên bản. Bấm Làm mới để thử lại.": "Could not load releases. Select Refresh to try again.",
   "Tìm tên máy hoặc biệt danh trong danh sách bên dưới, hoặc dán mã máy. Chọn stable để trở về cập nhật mặc định.": "Search for a computer name or nickname below, or paste a device ID. Select stable to return to default updates.",
   "Tìm máy": "Find a device",
   "Không tìm thấy máy.": "No devices found.",

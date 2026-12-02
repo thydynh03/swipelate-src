@@ -704,35 +704,45 @@
           <section class="card" aria-labelledby="h-rollout">
             <h2 id="h-rollout">Phát hành cho tất cả</h2>
             <p id="rollout-state" role="status" aria-live="polite"></p>
-            <div class="table-wrap" id="rollout-releases"></div>
-            <form id="rollout-form" hidden>
-              <p id="rollout-confirm"></p>
+            <div class="table-wrap" id="rollout-releases" tabindex="0" role="region" aria-labelledby="h-rollout"></div>
+            <form id="rollout-form" class="promo-form" hidden>
+              <p id="rollout-confirm" class="wide"></p>
               <label>Lý do <input id="rollout-reason" required maxlength="500"></label>
               <button id="rollout-submit" type="submit" class="primary-btn">Xác nhận</button>
               <button id="rollout-cancel" type="button">Hủy</button>
             </form>
-            <div class="table-wrap" id="rollout-audit"></div>
+            <div class="table-wrap" id="rollout-audit" tabindex="0" role="region" aria-labelledby="h-rollout"></div>
           </section>
           <div id="channels-slot">    <section class="card" aria-labelledby="h-device-release">
       <div class="panel-head"><h2 id="h-device-release">Phiên bản theo thiết bị</h2></div>
-      <p>Tìm tên máy hoặc biệt danh trong danh sách bên dưới, hoặc dán mã máy. Chọn stable để trở về cập nhật mặc định.</p>
-      <label>Tìm máy <input id="device-picker-search" type="search" placeholder="Tên máy, biệt danh hoặc mã máy"></label>
-      <div id="device-picker" class="table-wrap" aria-live="polite"></div>
-      <div class="table-pager"><button type="button" id="device-picker-prev">Trước</button><button type="button" id="device-picker-next">Tiếp</button></div>
+      <p>Chọn tối đa 200 máy, kể cả trên các trang khác nhau. Chọn stable để trở về cập nhật mặc định.</p>
+      <div class="table-toolbar"><label class="field-label">Tìm máy <input id="device-picker-search" type="search" placeholder="Tên máy, biệt danh hoặc mã máy" maxlength="120"></label></div>
+      <div class="selection-toolbar">
+        <label class="check"><input id="device-picker-all" type="checkbox"> Chọn tất cả trang này</label>
+        <span id="device-selected-count" role="status" aria-live="polite"></span>
+        <button id="device-selection-clear" type="button">Bỏ chọn tất cả</button>
+      </div>
+      <div id="device-picker" aria-live="polite"></div>
+      <div class="table-pager"><span id="device-picker-page"></span><div class="pager-nav"><button type="button" id="device-picker-prev">Trước</button><button type="button" id="device-picker-next">Tiếp</button></div></div>
+      <div id="device-selected" class="device-selected" aria-label="Máy đã chọn"></div>
+      <form id="device-add-form" class="promo-form">
+        <label>Mã thiết bị <input id="release-device" list="release-devices" required pattern="[A-Za-z0-9-]{8,64}" maxlength="64"></label>
+        <datalist id="release-devices"></datalist>
+        <button type="submit">Thêm máy</button>
+      </form>
       <form id="device-name-form" class="promo-form">
         <label>Biệt danh quản trị <input id="device-nickname" maxlength="64"></label>
         <button type="submit" id="device-name-save">Lưu biệt danh</button>
-        <span id="device-name-state" role="status"></span>
+        <span id="device-name-state" class="wide meta" role="status"></span>
       </form>
       <form id="device-release-form" class="promo-form">
-        <label>Mã thiết bị <input id="release-device" list="release-devices" required pattern="[A-Za-z0-9-]{8,64}" maxlength="64"></label>
-        <datalist id="release-devices"></datalist>
-        <label>Phiên bản <input id="release-tag" value="stable" placeholder="v0.1.44-beta.1" required maxlength="100"></label>
+        <label>Phiên bản <select id="release-tag" required><option value="stable">stable (mặc định)</option></select></label>
         <label>Lý do <input id="release-reason" required maxlength="500"></label>
         <button type="submit" class="primary-btn" id="release-save">Lưu chỉ định</button>
       </form>
+      <p id="release-options-state" class="meta" role="status"></p>
       <p id="release-state" role="status" aria-live="polite"></p>
-      <div class="table-toolbar"><input id="release-search" type="search" placeholder="Tìm thiết bị, phiên bản, lý do" aria-label="Tìm chỉ định"></div><div class="table-wrap" id="release-table"></div><div class="table-pager" id="release-pager"></div>
+      <div class="table-toolbar"><input id="release-search" type="search" placeholder="Tìm thiết bị, phiên bản, lý do" aria-label="Tìm chỉ định"></div><div class="table-wrap" id="release-table" tabindex="0" role="region" aria-labelledby="h-device-release"></div><div class="table-pager" id="release-pager"></div>
     </section></div>
         </section>
 
