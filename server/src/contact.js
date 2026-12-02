@@ -105,9 +105,10 @@ export async function contact(request, env) {
   // Báo cho chủ dự án nếu đã đặt CONTACT_NOTIFY (một địa chỉ email). Lỗi gửi thư không làm hỏng việc lưu tin.
   if (env.CONTACT_NOTIFY) {
     try {
+      const safeName = m.name.replace(/[\r\n]+/g, " ").trim();
       await sendMail(env, {
         to: env.CONTACT_NOTIFY,
-        subject: `[Swipelate] ${TOPIC_NAMES[m.topic] || m.topic}${m.name ? ` từ ${m.name}` : ""}`,
+        subject: `[Swipelate] ${TOPIC_NAMES[m.topic] || m.topic}${safeName ? ` từ ${safeName}` : ""}`,
         text: [
           `Chủ đề: ${TOPIC_NAMES[m.topic] || m.topic}`,
           `Tên: ${m.name || "(không ghi)"}`,

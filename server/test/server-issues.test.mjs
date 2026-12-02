@@ -191,3 +191,41 @@ test("expired user sessions return 401 and admin/me responses set no-store and s
  await worker.scheduled({}, {DB});
  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM sessions WHERE token_hash='expired-hash'").get().n, 0);
 });
+
+test("Claude and Resend requests carry AbortSignal timeouts and contact strips newlines from email subjects", async t => {
+ const {sqlite,DB}=database(), now=Date.now(), token="timeout-test-session-token-123";
+ sqlite.prepare("INSERT INTO users(id,email,trial_left,created_at) VALUES(77,'t@example.test',5,?)").run(now);
+ sqlite.prepare("INSERT INTO sessions VALUES(?,77,'',?,?)").run(await sha256(token),now,now);
+ sqlite.exec("UPDATE features SET pro_only=1 WHERE name='polish'");
+
+ const seenSignals = [];
+ let sentMailBody = null;
+ t.mock.method(globalThis, "fetch", async (url, init) => {
+  seenSignals.push({ url: String(url), hasSignal: init?.signal instanceof AbortSignal });
+  if (String(url).includes("anthropic")) throw new DOMException("Timed out", "TimeoutError");
+  if (String(url).includes("resend")) {
+   sentMailBody = JSON.parse(init.body);
+   return Response.json({ id: "mail-1" });
+  }
+  return new Response("unexpected", { status: 500 });
+ });
+
+ const polishRes = await worker.fetch(new Request("https://test.local/polish", {
+  method: "POST",
+  headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+  body: JSON.stringify({ text: "Hello world", tone: "fix" }),
+ }), { DB, ANTHROPIC_KEY: "test-key" });
+ assert.equal(polishRes.status, 503);
+ assert.equal(sqlite.prepare("SELECT trial_left FROM users WHERE id=77").get().trial_left, 5);
+ assert.ok(seenSignals.some(s => s.url.includes("anthropic") && s.hasSignal));
+
+ const contactRes = await contact(new Request("https://test.local/contact", {
+  method: "POST",
+  headers: { "content-type": "application/json", "cf-connecting-ip": "192.0.2.210" },
+  body: JSON.stringify({ topic: "bug", name: "Alice\r\nBcc: evil@example.com", message: "This is a valid bug report message", elapsed: 5000 }),
+ }), { DB, CONTACT_NOTIFY: "owner@swipelate.com", RESEND_KEY: "re_test" });
+ assert.equal(contactRes.status, 200);
+ assert.ok(seenSignals.some(s => s.url.includes("resend") && s.hasSignal));
+ assert.ok(sentMailBody && !/[\r\n]/.test(sentMailBody.subject));
+ assert.match(sentMailBody.subject, /Alice Bcc: evil@example\.com/);
+});
