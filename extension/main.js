@@ -5,29 +5,55 @@
 // token), so this script watches the player's subtitle request and asks for
 // the same file again, translated.
 (() => {
-  const TARGET = "vi";
+  const DEFAULT_TARGET = "vi";
+  const LANG_STORAGE_KEY = "qt_yt_lang";
   const MARK = "qt_translated";
   const nativeFetch = window.fetch;
+
+  function getTargetLang() {
+    try {
+      const saved = localStorage.getItem(LANG_STORAGE_KEY);
+      if (saved && /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/.test(saved)) return saved;
+    } catch {}
+    return DEFAULT_TARGET;
+  }
 
   /** Subtitle lines of the current video: { start, end, text } in milliseconds. */
   let cues = [];
   let loadedFor = "";
   let box = null;
   let shown = "";
+  let asked = "";
+  let reopenTimer = null;
 
-  const isSubtitles = (url) => String(url).includes("/api/timedtext") && !String(url).includes(MARK);
+  function parseSubtitlesUrl(raw) {
+    if (!raw) return null;
+    try {
+      const url = new URL(String(raw), location.origin);
+      if (url.origin !== location.origin) return null;
+      if (url.pathname !== "/api/timedtext") return null;
+      if (url.searchParams.has(MARK)) return null;
+      return url;
+    } catch {
+      return null;
+    }
+  }
+
+  const isSubtitles = (url) => parseSubtitlesUrl(url) !== null;
 
   async function load(address) {
-    const url = new URL(address, location.origin);
+    const url = parseSubtitlesUrl(address);
+    if (!url) return;
+    const target = getTargetLang();
     const from = url.searchParams.get("lang") || "";
-    const key = `${url.searchParams.get("v")}|${from}|${url.searchParams.get("kind") || ""}`;
+    const key = `${url.searchParams.get("v")}|${from}|${url.searchParams.get("kind") || ""}|${target}`;
     if (key === loadedFor) return;
     loadedFor = key;
     cues = [];
     // Already in the reader's language: YouTube's own subtitles are enough.
-    if (from.split("-")[0] === TARGET) return;
+    if (from.split("-")[0].toLowerCase() === target.split("-")[0].toLowerCase()) return;
     url.searchParams.set("fmt", "json3");
-    url.searchParams.set("tlang", TARGET);
+    url.searchParams.set("tlang", target);
     url.searchParams.set(MARK, "1");
     try {
       const data = await (await nativeFetch(url)).json();
@@ -72,6 +98,14 @@
     return box;
   }
 
+  function hideBox() {
+    shown = "";
+    if (box) {
+      box.textContent = "";
+      box.style.display = "none";
+    }
+  }
+
   function tick() {
     const player = document.querySelector("#movie_player");
     const video = player && player.querySelector("video");
@@ -94,8 +128,7 @@
 
   // The player only asks for subtitles when they are switched on: switch them
   // on once per video, so the translation can be fetched.
-  let asked = "";
-  setInterval(() => {
+  function requestCaptions() {
     const id = new URLSearchParams(location.search).get("v");
     if (!id || id === asked || location.pathname !== "/watch") return;
     const button = document.querySelector(".ytp-subtitles-button");
@@ -107,13 +140,27 @@
     } else if (!loadedFor.startsWith(`${id}|`)) {
       // Already on before this script could watch: ask the player to load them again.
       button.click();
-      setTimeout(() => button.click(), 400);
+      if (reopenTimer) clearTimeout(reopenTimer);
+      reopenTimer = setTimeout(() => {
+        reopenTimer = null;
+        if (new URLSearchParams(location.search).get("v") === id) {
+          button.click();
+        }
+      }, 400);
     }
-  }, 1000);
+  }
+  setInterval(requestCaptions, 1000);
 
-  // Moving to another video inside the same page.
-  document.addEventListener("yt-navigate-start", () => {
+  // Moving to another video (or home and back to the same video) inside YouTube's SPA.
+  function resetNavigation() {
     cues = [];
     loadedFor = "";
-  });
+    asked = "";
+    if (reopenTimer) {
+      clearTimeout(reopenTimer);
+      reopenTimer = null;
+    }
+    hideBox();
+  }
+  document.addEventListener("yt-navigate-start", resetNavigation);
 })();
