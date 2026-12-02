@@ -271,7 +271,7 @@ unsafe extern "C-unwind" fn did_stop(
         let mut guard = STATE.lock();
         if !guard.as_ref().is_some_and(|session| session.stream.0 == _stream as usize) { return; }
         let session = guard.take().unwrap();
-        let message = nserror_message(error, "System audio capture stopped");
+        let message = nserror_message(error, crate::i18n::text("Đã dừng thu âm thanh hệ thống", "System audio capture stopped"));
         *ERROR.lock() = Some((session.session_gen, message));
         session
     };
