@@ -96,7 +96,7 @@ test("retention failures cannot affect requests or CORS preflight", async t => {
 test("retention removes more than the former 10000-row ceiling", async () => {
   const { sqlite, DB } = database();
   await account(sqlite);
-  sqlite.exec("WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<10001) INSERT INTO polish_logs(user_id,at,tone,lang) SELECT 1,1,'fix','en' FROM n");
+  sqlite.exec("WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<10001) INSERT INTO polish_logs(user_id,at,tone,lang,input,output) SELECT 1,1,'fix','en','','' FROM n");
   await cleanupPolishLogs({ DB });
   assert.equal(sqlite.prepare("SELECT COUNT(*) n FROM polish_logs").get().n, 0);
 });
