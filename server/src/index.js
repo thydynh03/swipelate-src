@@ -204,7 +204,7 @@ export default {
       if (known) return json({ ok: true });
       const owner = await env.DB.prepare("SELECT 1 FROM owner_ids WHERE id = ?").bind(body.id).first();
 
-      const from = await dailySender(env, day, address);
+      const from = await dailySender(env.DB, day, address);
       // Đọc trước khi ghi: địa chỉ đã hết lượt thì không tốn lượt ghi nào của cơ sở dữ liệu.
       const used = await env.DB.prepare("SELECT n FROM senders WHERE day = ? AND sender = ?").bind(day, from).first();
       if (used && used.n >= DAILY_NEW_IDS) return json({ error: "too many requests" }, 429);

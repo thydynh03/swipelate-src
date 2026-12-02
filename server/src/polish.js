@@ -8,7 +8,7 @@
 
 import { describe, sessionUser } from "./account.js";
 import { category, providerError, recordHealth, unavailable } from "./ai-health.js";
-import { day, quota, record, refusal, weight } from "./quota.js";
+import { cost, day, quota, record, reserve, settle, weight } from "./quota.js";
 import { proOnly } from "./features.js";
 import { say, text as message, uiOf } from "./messages.js";
 import { json, limited, minuteCounter, readJson } from "./util.js";
@@ -165,17 +165,22 @@ export function validate(body) {
   return { text, source, previous, tone, lang, ui };
 }
 
-async function callClaude(env, input) {
+function claudeBody(input) {
+  return {
+    model: MODEL,
+    max_tokens: Math.ceil(chars(input.text) / 4) * 3 + 1500,
+    system: system(input.tone, language(input.lang), language(input.ui)),
+    output_config: { effort: "low", format: { type: "json_schema", schema: schema(input.tone) } },
+    messages: [{ role: "user", content: question(input.text, input.source, input.previous) }],
+  };
+}
+
+async function callClaude(env, body) {
   const response = await fetch(env.ANTHROPIC_URL || "https://api.anthropic.com/v1/messages", {
     method: "POST",
+    signal: AbortSignal.timeout(60000),
     headers: { "x-api-key": env.ANTHROPIC_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-    body: JSON.stringify({
-      model: MODEL,
-      max_tokens: Math.ceil(chars(input.text) / 4) * 3 + 1500,
-      system: system(input.tone, language(input.lang), language(input.ui)),
-      output_config: { effort: "low", format: { type: "json_schema", schema: schema(input.tone) } },
-      messages: [{ role: "user", content: question(input.text, input.source, input.previous) }],
-    }),
+    body: JSON.stringify(body),
   }).catch(() => { throw providerError(0); });
   const data = await response.json().catch((error) => {
     if (error instanceof SyntaxError) return null;
@@ -210,6 +215,10 @@ async function runPolish(request, env) {
   const open = !(await proOnly(env, now)).polish;
   const q = await quota(env, user, now, open);
   const trial = q.kind === "trial";
+  const body = claudeBody(input);
+  // Byte count (including prompt/schema/context) plus protocol overhead is a
+  // conservative input allowance; output is bounded by the provider max_tokens.
+  const allowance = cost(new TextEncoder().encode(JSON.stringify(body)).length + 1024, body.max_tokens);
   if (trial) {
     // Taken before the call, so parallel requests cannot spend the same trial call twice.
     const taken = await env.DB.prepare("UPDATE users SET trial_left = trial_left - ?1 WHERE id = ?2 AND trial_left >= ?1").bind(w, user.id).run();
@@ -217,23 +226,26 @@ async function runPolish(request, env) {
       return json({ error: say(request, user.trial_left > 0 ? "trial_long" : "trial_over") }, 402);
     }
   } else {
-    const refused = refusal(q, w, now, uiOf(request));
+    const refused = await reserve(env, user, q, w, allowance, now, uiOf(request));
     if (refused) return json({ error: refused[1] }, refused[0]);
   }
 
   let result;
   try {
-    result = await callClaude(env, input);
+    result = await callClaude(env, body);
   } catch (error) {
     const outage = typeof error.status === "number";
     if (outage) await recordHealth(env, category(error.status));
     if (trial) await env.DB.prepare("UPDATE users SET trial_left = trial_left + ? WHERE id = ?").bind(w, user.id).run();
+    else await settle(env, user, w, allowance, null, now);
     return outage
       ? json({ error: unavailable(request) }, 503)
       : json({ error: say(request, "polish_failed") }, 502);
   }
   await recordHealth(env, 'ok');
-  await record(env, user, w, { input: result.input_tokens, output: result.output_tokens }, now);
+  const tokens = { input: result.input_tokens, output: result.output_tokens };
+  if (trial) await record(env, user, w, tokens, now);
+  else await settle(env, user, w, allowance, tokens, now);
   // Empty legacy NOT NULL columns preserve schema compatibility without a
   // destructive migration. Older content rows age out through retention.js.
   await env.DB.prepare(

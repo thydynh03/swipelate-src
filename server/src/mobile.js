@@ -77,7 +77,7 @@ export async function mobileTranslate(request, env) {
   const detect = source === "auto" && target === "auto";
   const day = new Date().toISOString().slice(0, 10);
   const database = env.MOBILE_DB ?? env.DB;
-  const network = await dailySender({ DB: database }, day, address);
+  const network = await dailySender(database, day, address);
   const cost = chars * (detect ? 2 : 1);
   const held = [];
   const refund = () => held.length ? database.batch(held.map(bucket => database.prepare(

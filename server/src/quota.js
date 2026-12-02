@@ -23,6 +23,7 @@ export const month = (now = Date.now()) => new Date(now).toISOString().slice(0, 
 export const day = (now = Date.now()) => new Date(now).toISOString().slice(0, 10);
 export const weight = (text) => ([...text].length > LONG_CHARS ? 2 : 1);
 export const cost = (input, output) => (input * PRICE.input + output * PRICE.output) / 1e6;
+const costCap = (env, limit) => (Number(env.COST_CAP_USD) || COST_CAP_USD) * (limit / MONTHLY_LIMIT);
 
 export const isPro = (user, now = Date.now()) => user.pro_until > now;
 /** Pro has ended less than GRACE_DAYS ago. */
@@ -75,7 +76,7 @@ export async function quota(env, user, now = Date.now(), open = false) {
   const u = used.results[0] ?? {};
   const extra = (topups.results[0]?.n ?? 0) * TOPUP_CALLS;
   const limit = MONTHLY_LIMIT + extra;
-  const cap = (Number(env.COST_CAP_USD) || COST_CAP_USD) * (limit / MONTHLY_LIMIT);
+  const cap = costCap(env, limit);
   return {
     kind,
     month_used: u.calls ?? 0,
@@ -107,6 +108,44 @@ export function refusal(q, w, now = Date.now(), ui = "vi") {
   }
   if (q.over_cost) return [402, text(ui, "over_cost")];
   return null;
+}
+
+/** Reserve both call counters and in-flight cost in one D1 transaction.
+ * changes() links the daily update to the immediately preceding monthly update;
+ * no other request can interleave statements within this batch.
+ */
+export async function reserve(env, user, q, w, allowance, now, ui = "vi") {
+  const rows = await env.DB.batch([
+    env.DB.prepare("INSERT OR IGNORE INTO usage(user_id, month) VALUES (?, ?)").bind(user.id, month(now)),
+    env.DB.prepare("INSERT OR IGNORE INTO usage_daily(user_id, day) VALUES (?, ?)").bind(user.id, day(now)),
+    env.DB.prepare(`UPDATE usage SET calls = calls + ?1, reserved_cost = reserved_cost + ?2
+      WHERE user_id = ?3 AND month = ?4 AND calls + ?1 <= ?5
+      AND (input_tokens * ?6 + output_tokens * ?7) / 1000000 + reserved_cost + ?2 <= ?8
+      AND (SELECT calls FROM usage_daily WHERE user_id = ?3 AND day = ?9) + ?1 <= ?10`)
+      .bind(w, allowance, user.id, month(now), q.month_limit, PRICE.input, PRICE.output,
+        costCap(env, q.month_limit), day(now), q.day_limit),
+    env.DB.prepare("UPDATE usage_daily SET calls = calls + ? WHERE user_id = ? AND day = ? AND changes() = 1")
+      .bind(w, user.id, day(now)),
+    env.DB.prepare("SELECT calls FROM usage WHERE user_id = ? AND month = ?").bind(user.id, month(now)),
+    env.DB.prepare("SELECT calls FROM usage_daily WHERE user_id = ? AND day = ?").bind(user.id, day(now)),
+  ]);
+  if (rows[2].meta.changes === 1) return null;
+  // Use the transaction's snapshot for the refusal, even if another call refunds later.
+  return refusal({ ...q, month_used: rows[4].results[0].calls,
+    day_used: rows[5].results[0].calls, over_cost: true }, w, now, ui);
+}
+
+/** Release the hold; failed upstream requests also return their call credits. */
+export function settle(env, user, w, allowance, tokens, now) {
+  const refund = tokens ? 0 : w;
+  return env.DB.batch([
+    env.DB.prepare(`UPDATE usage SET calls = MAX(0, calls - ?),
+      reserved_cost = MAX(0, reserved_cost - ?), input_tokens = input_tokens + ?, output_tokens = output_tokens + ?
+      WHERE user_id = ? AND month = ?`)
+      .bind(refund, allowance, tokens?.input ?? 0, tokens?.output ?? 0, user.id, month(now)),
+    env.DB.prepare("UPDATE usage_daily SET calls = MAX(0, calls - ?) WHERE user_id = ? AND day = ?")
+      .bind(refund, user.id, day(now)),
+  ]);
 }
 
 /** Counts `w` calls and their tokens for this month and today. */
