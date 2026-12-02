@@ -72,7 +72,7 @@ class TranslationSession extends ChangeNotifier {
     busy = false;
     result = null;
     error = input.runes.length > maxTranslationChars
-        ? 'Mỗi lần dịch tối đa 5.000 ký tự.'
+        ? api.messages.translationTooLong
         : null;
     notifyListeners();
     if (!composing && input.trim().isNotEmpty && error == null) {
@@ -171,7 +171,7 @@ class TranslationSession extends ChangeNotifier {
       if (!_disposed && generation == _generation) error = e.message;
     } on Exception {
       if (!_disposed && generation == _generation) {
-        error = 'Chưa dịch được văn bản. Hãy thử lại.';
+        error = api.messages.translationError;
       }
     } finally {
       if (!_disposed && generation == _generation) {

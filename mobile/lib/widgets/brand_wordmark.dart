@@ -19,7 +19,13 @@ class BrandWordmark extends StatelessWidget {
         ),
       ),
       SizedBox(width: AppSpacing.sm),
-      Text('Swipelate', style: AppTypography.wordmark),
+      Flexible(
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text('Swipelate', style: AppTypography.wordmark),
+        ),
+      ),
     ],
   );
 }

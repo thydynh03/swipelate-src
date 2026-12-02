@@ -1,3 +1,4 @@
+import '../l10n/localization.dart';
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -50,7 +51,7 @@ class _QuickTranslateScreenState extends State<QuickTranslateScreen> {
       if (mounted) {
         setState(() {
           _receiving = false;
-          _receiveError = 'Chưa nhận được văn bản.';
+          _receiveError = context.l10n.noSharedText;
         });
       }
     }
@@ -63,7 +64,7 @@ class _QuickTranslateScreenState extends State<QuickTranslateScreen> {
     setState(() {
       _receiving = false;
       _canReplace = value['canReplace'] == 'true';
-      _receiveError = value['error'] as String?;
+      _receiveError = sharedError(widget.api.messages, value['error']);
     });
     if (value['text'] case final String text) {
       _session.edit(text);
@@ -87,7 +88,7 @@ class _QuickTranslateScreenState extends State<QuickTranslateScreen> {
           _session.edit(text);
           await _session.translate();
         } else {
-          setState(() => _receiveError = 'Chưa chọn chữ trong ảnh.');
+          setState(() => _receiveError = context.l10n.noSelectedImageText);
         }
       } finally {
         await File(path).delete().catchError((Object _) => File(path));
@@ -100,7 +101,7 @@ class _QuickTranslateScreenState extends State<QuickTranslateScreen> {
       await bridge.invokeMethod<void>(method, arguments);
     } on Exception {
       if (mounted) {
-        showAppToast(context, 'Thao tác chưa hoàn tất. Hãy thử lại.');
+        showAppToast(context, context.l10n.operationError);
       }
     }
   }
@@ -127,7 +128,7 @@ class _QuickTranslateScreenState extends State<QuickTranslateScreen> {
           children: [
             Positioned.fill(
               child: Semantics(
-                label: 'Đóng và quay lại ứng dụng trước',
+                label: context.l10n.closeReturnSemantics,
                 button: true,
                 child: GestureDetector(
                   onTap: () => _native('closeShared'),
@@ -159,12 +160,12 @@ class _QuickTranslateScreenState extends State<QuickTranslateScreen> {
                             children: [
                               Expanded(
                                 child: Text(
-                                  'Dịch với Swipelate',
+                                  context.l10n.translateWithSwipelate,
                                   style: Theme.of(context).textTheme.titleLarge,
                                 ),
                               ),
                               IconButton(
-                                tooltip: 'Đóng và quay lại',
+                                tooltip: context.l10n.closeReturn,
                                 onPressed: () => _native('closeShared'),
                                 icon: const Icon(Icons.close),
                               ),
@@ -189,8 +190,8 @@ class _QuickTranslateScreenState extends State<QuickTranslateScreen> {
                             const SizedBox(height: AppSpacing.md),
                           ],
                           if (_receiving || _session.busy)
-                            const AppStatus(
-                              message: 'Đang dịch…',
+                            AppStatus(
+                              message: context.l10n.translating,
                               kind: AppStatusKind.loading,
                             ),
                           if (_receiveError != null)
@@ -215,7 +216,7 @@ class _QuickTranslateScreenState extends State<QuickTranslateScreen> {
                                   : null,
                             ),
                           AppAction(
-                            label: 'Mở trong ứng dụng',
+                            label: context.l10n.openInApp,
                             icon: Icons.open_in_new,
                             onPressed: () =>
                                 _native('openInApp', {'text': _session.input}),

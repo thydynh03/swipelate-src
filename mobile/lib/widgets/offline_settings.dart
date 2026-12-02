@@ -1,3 +1,4 @@
+import '../l10n/localization.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -46,7 +47,7 @@ class _OfflineSettingsState extends State<OfflineSettings> {
       final ready = await widget.api.modelsReady();
       if (operation != _Operation.check &&
           ready != (operation == _Operation.download)) {
-        throw const ApiError('Thao tác chưa hoàn tất. Hãy thử lại.');
+        throw ApiError(widget.api.messages.operationError);
       }
       if (mounted) setState(() => _ready = ready);
     } on Exception {
@@ -54,10 +55,9 @@ class _OfflineSettingsState extends State<OfflineSettings> {
         setState(() {
           _ready = null;
           _error = switch (operation) {
-            _Operation.check => 'Chưa kiểm tra được gói ngôn ngữ. Hãy thử lại.',
-            _Operation.download =>
-              'Chưa tải được gói. Kiểm tra kết nối và dung lượng trống rồi thử lại.',
-            _Operation.delete => 'Chưa xóa được gói. Hãy thử lại.',
+            _Operation.check => context.l10n.packCheckError,
+            _Operation.download => context.l10n.packDownloadRecovery,
+            _Operation.delete => context.l10n.packDeleteRecovery,
           };
           _retry = operation;
         });
@@ -71,18 +71,16 @@ class _OfflineSettingsState extends State<OfflineSettings> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Xóa gói Anh – Việt?'),
-        content: const Text(
-          'Bạn sẽ cần tải lại gói khi có mạng để dịch ngoại tuyến. Dịch trực tuyến vẫn dùng được.',
-        ),
+        title: Text(context.l10n.deletePackTitle),
+        content: Text(context.l10n.deletePackDescription),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('Giữ lại'),
+            child: Text(context.l10n.keepPack),
           ),
           TextButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Xóa gói'),
+            child: Text(context.l10n.deletePack),
           ),
         ],
       ),
@@ -99,29 +97,55 @@ class _OfflineSettingsState extends State<OfflineSettings> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (LocaleSettings.of(context) case final settings?) ...[
+              DropdownButtonFormField<String>(
+                key: ValueKey(settings.value),
+                initialValue: settings.value,
+                isExpanded: true,
+                decoration: InputDecoration(
+                  labelText: context.l10n.interfaceLanguage,
+                ),
+                items: [
+                  DropdownMenuItem(
+                    value: 'system',
+                    child: Text(context.l10n.systemLanguage),
+                  ),
+                  DropdownMenuItem(
+                    value: 'vi',
+                    child: Text(context.l10n.nativeVietnamese),
+                  ),
+                  DropdownMenuItem(
+                    value: 'en',
+                    child: Text(context.l10n.nativeEnglish),
+                  ),
+                ],
+                onChanged: (value) {
+                  if (value != null) unawaited(settings.onChanged(value));
+                },
+              ),
+              const SizedBox(height: AppSpacing.xl),
+            ],
             Text(
-              'Dịch ngoại tuyến',
+              context.l10n.offlineTranslation,
               style: Theme.of(context).textTheme.titleLarge,
             ),
             const SizedBox(height: AppSpacing.sm),
-            const Text(
-              'App ưu tiên dịch trực tuyến. Khi không kết nối được dịch vụ, app tự dùng gói đã tải và báo trên bản dịch.',
-            ),
+            Text(context.l10n.offlineDescription),
             const SizedBox(height: AppSpacing.xl),
-            const Text('Anh – Việt', style: AppTypography.emphasis),
+            Text(context.l10n.englishVietnamese, style: AppTypography.emphasis),
             const SizedBox(height: AppSpacing.sm),
             // ML Kit documents models as roughly 30 MB. The Flutter plugin
             // exposes neither exact installed size nor byte download progress.
-            const Text('Khoảng 30 MB · Dịch hai chiều'),
-            const Text('Tiếng Anh có sẵn; chỉ cần tải gói tiếng Việt.'),
+            Text(context.l10n.packSize),
+            Text(context.l10n.englishBundled),
             const SizedBox(height: AppSpacing.sm),
-            const Text('Công nghệ Google. Dung lượng thực tế có thể thay đổi.'),
+            Text(context.l10n.packTechnology),
             if (_operation != null)
               AppStatus(
                 message: switch (_operation!) {
-                  _Operation.check => 'Đang kiểm tra gói ngôn ngữ…',
-                  _Operation.download => 'Đang tải gói Anh – Việt…',
-                  _Operation.delete => 'Đang xóa gói Anh – Việt…',
+                  _Operation.check => context.l10n.checkingPack,
+                  _Operation.download => context.l10n.downloadingPack,
+                  _Operation.delete => context.l10n.deletingPack,
                 },
                 kind: AppStatusKind.loading,
               )
@@ -134,22 +158,20 @@ class _OfflineSettingsState extends State<OfflineSettings> {
             else ...[
               AppStatus(
                 message: _ready == true
-                    ? 'Đã tải · Sẵn sàng ngoại tuyến'
-                    : 'Chưa tải',
+                    ? context.l10n.packReady
+                    : context.l10n.packMissing,
               ),
               if (_ready == true)
                 AppAction(
-                  label: 'Xóa gói Anh – Việt',
+                  label: context.l10n.deleteEnglishVietnamese,
                   icon: Icons.delete_outline,
                   onPressed: _delete,
                 )
               else ...[
-                const Text(
-                  'Nên tải qua Wi-Fi. Nếu dùng dữ liệu di động, nhà mạng có thể tính phí.',
-                ),
+                Text(context.l10n.wifiRecommendation),
                 const SizedBox(height: AppSpacing.md),
                 AppAction(
-                  label: 'Tải gói Anh – Việt',
+                  label: context.l10n.downloadEnglishVietnamese,
                   icon: Icons.download_outlined,
                   primary: true,
                   onPressed: () => _run(_Operation.download),

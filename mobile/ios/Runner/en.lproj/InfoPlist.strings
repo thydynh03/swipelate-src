@@ -1,0 +1,3 @@
+// Generated from lib/l10n/app_*.arb. Do not edit.
+"NSPhotoLibraryUsageDescription" = "Choose an image to recognize and translate text.";
+"NSCameraUsageDescription" = "Take a photo to recognize and translate text.";

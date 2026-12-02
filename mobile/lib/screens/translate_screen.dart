@@ -1,3 +1,4 @@
+import '../l10n/localization.dart';
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -20,12 +21,14 @@ class TranslateView extends StatefulWidget {
     required this.shared,
     required this.onReply,
     required this.preferences,
+    this.imagePicker,
   });
   final SwipelateApi api;
   final Map<String, String> languages;
   final Json? shared;
   final ValueChanged<String> onReply;
   final SharedPreferences preferences;
+  final ImagePicker? imagePicker;
   @override
   State<TranslateView> createState() => _TranslateViewState();
 }
@@ -34,7 +37,7 @@ class _TranslateViewState extends State<TranslateView>
     with WidgetsBindingObserver {
   final _input = TextEditingController();
   TextEditingValue _lastEdit = TextEditingValue.empty;
-  final _picker = ImagePicker();
+  late final _picker = widget.imagePicker ?? ImagePicker();
   late final _session = TranslationSession(widget.api, widget.preferences);
   @override
   void initState() {
@@ -72,7 +75,7 @@ class _TranslateViewState extends State<TranslateView>
         _changed(text);
         unawaited(_session.translate());
       } else if (shared['error'] case final String error) {
-        showAppToast(context, error);
+        showAppToast(context, sharedError(context.l10n, error)!);
       }
     });
   }
@@ -119,18 +122,15 @@ class _TranslateViewState extends State<TranslateView>
       if (!mounted) return;
       if (clip?.text case final String text) {
         if (text.runes.length > maxTranslationChars) {
-          showAppToast(
-            context,
-            'Đoạn văn bản vượt 5.000 ký tự. Hãy chia nhỏ trước khi dán.',
-          );
+          showAppToast(context, context.l10n.pasteTooLong);
         } else {
           _changed(text);
         }
       } else {
-        showAppToast(context, 'Bộ nhớ tạm chưa có văn bản.');
+        showAppToast(context, context.l10n.clipboardEmpty);
       }
     } on Exception {
-      if (mounted) showAppToast(context, 'Chưa đọc được bộ nhớ tạm.');
+      if (mounted) showAppToast(context, context.l10n.clipboardReadError);
     }
   }
 
@@ -166,8 +166,22 @@ class _TranslateViewState extends State<TranslateView>
         maxHeight: 3600,
       );
       if (file != null && mounted) await _image(file.path);
+    } on PlatformException catch (error) {
+      if (mounted) {
+        showAppToast(
+          context,
+          source == ImageSource.camera &&
+                  {
+                    'camera_access_denied',
+                    'camera_access_denied_without_prompt',
+                    'camera_access_restricted',
+                  }.contains(error.code)
+              ? context.l10n.cameraDenied
+              : context.l10n.imagePickError,
+        );
+      }
     } on Exception {
-      if (mounted) showAppToast(context, 'Không mở được ảnh. Hãy chọn lại.');
+      if (mounted) showAppToast(context, context.l10n.imagePickError);
     }
   }
 
@@ -192,9 +206,12 @@ class _TranslateViewState extends State<TranslateView>
         AppSpacing.xxl,
       ),
       children: [
-        Text('Dịch nhanh', style: Theme.of(context).textTheme.displaySmall),
+        Text(
+          context.l10n.quickTranslate,
+          style: Theme.of(context).textTheme.displaySmall,
+        ),
         const SizedBox(height: AppSpacing.sm),
-        const Text('Gõ hoặc dán văn bản. Bản dịch tự hiện khi bạn ngừng gõ.'),
+        Text(context.l10n.translateDescription),
         const SizedBox(height: AppSpacing.lg),
         LanguageBar(
           source: _session.source,
@@ -218,23 +235,23 @@ class _TranslateViewState extends State<TranslateView>
           runSpacing: AppSpacing.sm,
           children: [
             AppAction(
-              label: 'Dán',
+              label: context.l10n.paste,
               icon: Icons.content_paste,
               onPressed: _paste,
             ),
             AppAction(
-              label: 'Chọn ảnh',
+              label: context.l10n.chooseImage,
               icon: Icons.image_outlined,
               onPressed: () => _pick(),
             ),
             AppAction(
-              label: 'Chụp ảnh',
+              label: context.l10n.takePhoto,
               icon: Icons.camera_alt_outlined,
               onPressed: () => _pick(ImageSource.camera),
             ),
             if (_session.input.isNotEmpty)
               IconButton(
-                tooltip: 'Xóa văn bản',
+                tooltip: context.l10n.clearText,
                 onPressed: () => _changed(''),
                 icon: const Icon(Icons.close),
               ),
@@ -242,7 +259,7 @@ class _TranslateViewState extends State<TranslateView>
         ),
         const SizedBox(height: AppSpacing.sm),
         AppAction(
-          label: 'Dịch với Google',
+          label: context.l10n.translateWithGoogle,
           icon: Icons.translate,
           primary: true,
           onPressed: _session.busy || _session.input.trim().isEmpty
@@ -253,7 +270,10 @@ class _TranslateViewState extends State<TranslateView>
                 },
         ),
         if (_session.busy)
-          const AppStatus(message: 'Đang dịch…', kind: AppStatusKind.loading),
+          AppStatus(
+            message: context.l10n.translating,
+            kind: AppStatusKind.loading,
+          ),
         if (_session.error != null)
           AppStatus(
             message: _session.error!,
@@ -267,28 +287,25 @@ class _TranslateViewState extends State<TranslateView>
           TranslationResult(result: result, onReply: widget.onReply),
         ],
         if (_session.input.isEmpty)
-          const AppStatus(
-            message:
-                'Bạn cũng có thể chọn chữ trong ứng dụng khác rồi chọn Swipelate để dịch ngay.',
-          ),
+          AppStatus(message: context.l10n.selectionHint),
         if (_session.history.isNotEmpty) ...[
           const SizedBox(height: AppSpacing.lg),
           Row(
             children: [
               Expanded(
                 child: Text(
-                  'Gần đây',
+                  context.l10n.recent,
                   style: Theme.of(context).textTheme.titleLarge,
                 ),
               ),
               IconButton(
-                tooltip: 'Xóa lịch sử dịch',
+                tooltip: context.l10n.clearHistory,
                 icon: const Icon(Icons.delete_outline),
                 onPressed: _session.clearHistory,
               ),
             ],
           ),
-          const Text('Chỉ lưu trên thiết bị này.'),
+          Text(context.l10n.historyLocalOnly),
           for (final entry in _session.history.take(5))
             ListTile(
               contentPadding: EdgeInsets.zero,
@@ -298,8 +315,8 @@ class _TranslateViewState extends State<TranslateView>
                 overflow: TextOverflow.ellipsis,
               ),
               subtitle: Text(
-                '${widget.languages[entry.result.source] ?? entry.result.source} → '
-                '${widget.languages[entry.result.target] ?? entry.result.target}',
+                '${localizedLanguages(context.l10n)[entry.result.source] ?? entry.result.source} → '
+                '${localizedLanguages(context.l10n)[entry.result.target] ?? entry.result.target}',
               ),
               trailing: const Icon(Icons.history),
               onTap: () {

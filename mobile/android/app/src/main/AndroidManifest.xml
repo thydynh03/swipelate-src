@@ -22,7 +22,7 @@
         </activity>
         <activity
             android:name=".QuickTranslateActivity"
-            android:label="Dịch với Swipelate"
+            android:label="@string/translate_with_swipelate"
             android:exported="true"
             android:launchMode="standard"
             android:excludeFromRecents="true"
@@ -31,7 +31,7 @@
             android:hardwareAccelerated="true"
             android:windowSoftInputMode="adjustResize">
             <meta-data android:name="io.flutter.embedding.android.NormalTheme" android:resource="@style/QuickTranslateTheme" />
-            <intent-filter android:label="Dịch với Swipelate">
+            <intent-filter android:label="@string/translate_with_swipelate">
                 <action android:name="android.intent.action.PROCESS_TEXT" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />

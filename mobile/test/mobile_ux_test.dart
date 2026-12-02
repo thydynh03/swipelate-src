@@ -50,7 +50,10 @@ class TestApi extends SwipelateApi {
 void main() {
   late SharedPreferences prefs;
   setUp(() async {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({
+      'ui_locale': 'vi',
+      'onboarding_completed_v1': true,
+    });
     prefs = await SharedPreferences.getInstance();
   });
   Future<void> show(

@@ -1,3 +1,4 @@
+import '../l10n/localization.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -16,13 +17,6 @@ import '../widgets/app_components.dart';
 import '../widgets/offline_notice.dart';
 
 const _sessionKey = 'swipelate_pro_session';
-const _tones = {
-  'fix': 'Sửa lỗi',
-  'polite': 'Lịch sự',
-  'professional': 'Chuyên nghiệp',
-  'concise': 'Ngắn gọn',
-  'friendly': 'Thân thiện',
-};
 
 class WritingView extends StatefulWidget {
   const WritingView({
@@ -44,6 +38,13 @@ class WritingView extends StatefulWidget {
 }
 
 class _WritingViewState extends State<WritingView> {
+  Map<String, String> get _tones => {
+    'fix': context.l10n.toneFix,
+    'polite': context.l10n.tonePolite,
+    'professional': context.l10n.toneProfessional,
+    'concise': context.l10n.toneConcise,
+    'friendly': context.l10n.toneFriendly,
+  };
   bool get _ios => defaultTargetPlatform == TargetPlatform.iOS;
   final _storage = const FlutterSecureStorage();
   final _email = TextEditingController();
@@ -135,14 +136,14 @@ class _WritingViewState extends State<WritingView> {
       if (mounted) {
         setState(() {
           _error = _ios && failure.status == 402
-              ? 'Bạn đã dùng hết lượt hiện có.'
+              ? context.l10n.noUsesLeft
               : failure.message;
           _upgradeNeeded = !_ios && failure.status == 402;
         });
       }
     } on Exception {
       if (mounted) {
-        setState(() => _error = 'Thao tác chưa hoàn tất. Hãy thử lại.');
+        setState(() => _error = context.l10n.operationError);
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -240,7 +241,7 @@ class _WritingViewState extends State<WritingView> {
     final draft = _draft.text.trim();
     if (draft.isEmpty) return;
     if (draft.runes.length > 1000) {
-      throw const ApiError('Mỗi lần Trau chuốt tối đa 1.000 ký tự.');
+      throw ApiError(context.l10n.polishTooLong);
     }
     FocusScope.of(context).unfocus();
     final language = _language;
@@ -266,7 +267,7 @@ class _WritingViewState extends State<WritingView> {
           if (fromVietnamese) 'source': draft,
           'tone': _tone,
           'lang': language,
-          'ui': 'vi',
+          'ui': context.l10n.localeName,
         },
       );
     } on ApiError catch (error) {
@@ -302,7 +303,7 @@ class _WritingViewState extends State<WritingView> {
     final text = _result.text.trim();
     if (_language == 'vi' || text.isEmpty || _loadingMeaning) return;
     if (text.runes.length > maxTranslationChars) {
-      setState(() => _error = 'Văn bản đối chiếu quá dài.');
+      setState(() => _error = context.l10n.comparisonTooLong);
       return;
     }
     final generation = ++_meaningGeneration;
@@ -352,17 +353,20 @@ class _WritingViewState extends State<WritingView> {
       AppSpacing.xxxl,
     ),
     children: [
-      Text('Trau chuốt', style: Theme.of(context).textTheme.displaySmall),
+      Text(
+        context.l10n.polish,
+        style: Theme.of(context).textTheme.displaySmall,
+      ),
       const SizedBox(height: AppSpacing.sm),
-      const Text('Sửa câu và kiểm tra lại nghĩa trước khi trả lời khách.'),
+      Text(context.l10n.polishDescription),
       const SizedBox(height: AppSpacing.xxl),
       if (_available != true)
         AppStatus(
           message: _available == false
-              ? 'Trau chuốt trên điện thoại chưa được bật. Bạn vẫn có thể dùng tab Dịch; chưa cần đăng nhập.'
+              ? context.l10n.polishDisabled
               : _busy
-              ? 'Đang kiểm tra dịch vụ trau chuốt…'
-              : 'Chưa kiểm tra được dịch vụ trau chuốt.',
+              ? context.l10n.checkingPolish
+              : context.l10n.polishNotChecked,
           kind: _busy ? AppStatusKind.loading : AppStatusKind.empty,
           onRetry: _busy ? null : () => _working(_checkAvailability),
         )
@@ -371,7 +375,7 @@ class _WritingViewState extends State<WritingView> {
       else if (_token != null)
         FilledButton(
           onPressed: _busy ? null : () => _working(_loadAccount),
-          child: const Text('Tải thông tin tài khoản'),
+          child: Text(context.l10n.loadAccount),
         )
       else
         ..._signIn(),
@@ -383,7 +387,7 @@ class _WritingViewState extends State<WritingView> {
       if (_upgradeNeeded)
         TextButton(
           onPressed: _openUpgrade,
-          child: const Text('Hết lượt thử. Xem hướng dẫn nâng cấp Pro'),
+          child: Text(context.l10n.trialUsedUp),
         ),
       if (_error != null)
         Padding(
@@ -397,14 +401,14 @@ class _WritingViewState extends State<WritingView> {
   );
 
   List<Widget> _signIn() => [
-    const Text('Đăng nhập bằng email Swipelate của bạn.'),
+    Text(context.l10n.signInDescription),
     const SizedBox(height: AppSpacing.md),
     TextField(
       controller: _email,
       enabled: !_busy && _emailSent == null,
       keyboardType: TextInputType.emailAddress,
       autofillHints: const [AutofillHints.email],
-      decoration: const InputDecoration(labelText: 'Email'),
+      decoration: InputDecoration(labelText: context.l10n.email),
     ),
     if (_emailSent != null) ...[
       const SizedBox(height: AppSpacing.md),
@@ -417,7 +421,7 @@ class _WritingViewState extends State<WritingView> {
           FilteringTextInputFormatter.digitsOnly,
           LengthLimitingTextInputFormatter(6),
         ],
-        decoration: const InputDecoration(labelText: 'Mã 6 chữ số'),
+        decoration: InputDecoration(labelText: context.l10n.sixDigitCode),
       ),
     ],
     const SizedBox(height: AppSpacing.md),
@@ -425,7 +429,9 @@ class _WritingViewState extends State<WritingView> {
       onPressed: _busy
           ? null
           : () => _working(_emailSent == null ? _sendCode : _verify),
-      child: Text(_emailSent == null ? 'Gửi mã đăng nhập' : 'Đăng nhập'),
+      child: Text(
+        _emailSent == null ? context.l10n.sendSignInCode : context.l10n.signIn,
+      ),
     ),
     if (_emailSent != null)
       Wrap(
@@ -438,11 +444,11 @@ class _WritingViewState extends State<WritingView> {
                     _emailSent = null;
                     _error = null;
                   }),
-            child: const Text('Đổi email'),
+            child: Text(context.l10n.changeEmail),
           ),
           TextButton(
             onPressed: _busy ? null : () => _working(_sendCode),
-            child: const Text('Gửi lại mã'),
+            child: Text(context.l10n.resendCode),
           ),
         ],
       ),
@@ -454,37 +460,34 @@ class _WritingViewState extends State<WritingView> {
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         Text(_account!['plan'] == 'pro' ? 'Swipelate Pro' : 'Swipelate'),
-        if (_remaining != null) Text('Còn $_remaining lượt'),
+        if (_remaining != null) Text(context.l10n.remainingUses(_remaining!)),
         TextButton(
           onPressed: _busy ? null : () => _working(_loadAccount),
-          child: const Text('Làm mới tài khoản'),
+          child: Text(context.l10n.refreshAccount),
         ),
         TextButton(
           onPressed: _busy ? null : () => _working(_logout),
-          child: const Text('Đăng xuất'),
+          child: Text(context.l10n.signOut),
         ),
       ],
     ),
     for (final field in ['pro_until', 'grace_until'])
       if (DateTime.tryParse(_account![field] as String? ?? '') case final date?)
         Text(
-          '${field == 'pro_until' ? 'Pro đến' : 'Gia hạn đến'}: '
+          '${field == 'pro_until' ? context.l10n.proUntil : context.l10n.graceUntil}: '
           '${date.toLocal().day}/${date.toLocal().month}/${date.toLocal().year}',
         ),
     if (!_ios) ...[
-      TextButton(
-        onPressed: _openUpgrade,
-        child: const Text('Nâng cấp Swipelate Pro'),
-      ),
+      TextButton(onPressed: _openUpgrade, child: Text(context.l10n.upgradePro)),
       TextField(
         controller: _promo,
         enabled: !_busy,
         maxLength: 40,
-        decoration: const InputDecoration(labelText: 'Mã khuyến mãi'),
+        decoration: InputDecoration(labelText: context.l10n.promoCode),
       ),
       TextButton(
         onPressed: _busy ? null : () => _working(_redeem),
-        child: const Text('Áp dụng mã'),
+        child: Text(context.l10n.applyCode),
       ),
     ],
     const SizedBox(height: AppSpacing.compact),
@@ -504,7 +507,7 @@ class _WritingViewState extends State<WritingView> {
         spacing: AppSpacing.sm,
         children: [
           ChoiceChip(
-            label: const Text('Nháp tiếng Việt'),
+            label: Text(context.l10n.vietnameseDraft),
             selected: _vietnameseDraft,
             onSelected: _busy
                 ? null
@@ -514,7 +517,7 @@ class _WritingViewState extends State<WritingView> {
                   }),
           ),
           ChoiceChip(
-            label: const Text('Câu ngoại ngữ'),
+            label: Text(context.l10n.foreignSentence),
             selected: !_vietnameseDraft,
             onSelected: _busy
                 ? null
@@ -533,14 +536,14 @@ class _WritingViewState extends State<WritingView> {
       maxLines: 8,
       maxLength: 1000,
       onChanged: (_) => setState(_clearResult),
-      decoration: const InputDecoration(
-        labelText: 'Bản nháp',
-        hintText: 'Viết ý bằng tiếng Việt hoặc dán câu cần chỉnh.',
+      decoration: InputDecoration(
+        labelText: context.l10n.draft,
+        hintText: context.l10n.draftHint,
         alignLabelWithHint: true,
       ),
     ),
     const SizedBox(height: AppSpacing.xs),
-    const Text('Giọng văn', style: AppTypography.emphasis),
+    Text(context.l10n.tone, style: AppTypography.emphasis),
     Wrap(
       spacing: AppSpacing.compact,
       children: [
@@ -562,7 +565,7 @@ class _WritingViewState extends State<WritingView> {
       onPressed: _busy || _draft.text.trim().isEmpty
           ? null
           : () => _working(_polish),
-      child: const Text('Trau chuốt câu'),
+      child: Text(context.l10n.polishSentence),
     ),
     if (_hasResult) ...[
       const SizedBox(height: AppSpacing.xl),
@@ -575,14 +578,14 @@ class _WritingViewState extends State<WritingView> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Trước khi trau chuốt', style: AppTypography.emphasis),
+            Text(context.l10n.beforePolish, style: AppTypography.emphasis),
             const SizedBox(height: AppSpacing.sm),
             SelectableText(_before),
           ],
         ),
       ),
       const SizedBox(height: AppSpacing.md),
-      const Text('Sau khi trau chuốt', style: AppTypography.emphasis),
+      Text(context.l10n.afterPolish, style: AppTypography.emphasis),
       const SizedBox(height: AppSpacing.sm),
       TextField(
         controller: _result,
@@ -592,8 +595,8 @@ class _WritingViewState extends State<WritingView> {
           _invalidateMeaning();
           _changes = [];
         }),
-        decoration: const InputDecoration(
-          labelText: 'Câu trả lời',
+        decoration: InputDecoration(
+          labelText: context.l10n.reply,
           alignLabelWithHint: true,
         ),
       ),
@@ -609,7 +612,7 @@ class _WritingViewState extends State<WritingView> {
         onPressed: _busy || _result.text.trim().isEmpty
             ? null
             : () => _working(() => _polish(alternative: true)),
-        child: const Text('Viết kiểu khác'),
+        child: Text(context.l10n.alternativeWording),
       ),
       if (_warning?.isNotEmpty == true)
         Padding(
@@ -618,7 +621,7 @@ class _WritingViewState extends State<WritingView> {
         ),
       if (_meaning != null) ...[
         const SizedBox(height: AppSpacing.md),
-        const Text('Nghĩa tiếng Việt', style: AppTypography.emphasis),
+        Text(context.l10n.vietnameseMeaning, style: AppTypography.emphasis),
         if (_meaningOffline)
           const OfflineNotice()
         else
@@ -632,11 +635,13 @@ class _WritingViewState extends State<WritingView> {
             TextButton(
               onPressed: _loadingMeaning ? null : _backTranslate,
               child: Text(
-                _loadingMeaning ? 'Đang đối chiếu…' : 'Đối chiếu tiếng Việt',
+                _loadingMeaning
+                    ? context.l10n.comparing
+                    : context.l10n.compareVietnamese,
               ),
             ),
           AppAction(
-            label: 'Áp dụng vào bản nháp',
+            label: context.l10n.applyToDraft,
             icon: Icons.check,
             primary: true,
             onPressed:
@@ -650,7 +655,7 @@ class _WritingViewState extends State<WritingView> {
                       _vietnameseDraft = _language == 'vi';
                       _clearResult();
                     });
-                    showAppToast(context, 'Đã áp dụng vào bản nháp.');
+                    showAppToast(context, context.l10n.appliedToDraft);
                   },
           ),
           TextButton.icon(
@@ -658,7 +663,7 @@ class _WritingViewState extends State<WritingView> {
                 ? null
                 : () => copyResult(context, _result.text),
             icon: const Icon(Icons.copy, size: 16),
-            label: const Text('Sao chép'),
+            label: Text(context.l10n.copy),
           ),
         ],
       ),

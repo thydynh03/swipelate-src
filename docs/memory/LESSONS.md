@@ -95,3 +95,7 @@
 - 2026-12-02: PowerShell piping Unicode source into Python requires $OutputEncoding = [System.Text.UTF8Encoding]::new($false); otherwise Vietnamese literals become question marks. Corrected before commit and verified widget labels. Prefer apply_patch for Unicode edits.
 
 - 2026-12-02 (mobile C6): ML Kit English is built in; checking/downloading it as a remote model blocks valid English-Vietnamese offline readiness. Manage only vi for this pair. Official Android reference: https://developers.google.com/android/reference/com/google/mlkit/nl/translate/TranslateRemoteModel (same restriction on iOS). Native-channel regression tests reject any managed model other than vi. Reader cached translations must retain their offline flag so reconstruction still explains fallback.
+
+- 2026-12-02 (mobile D4): Test localization at narrow phone widths as well as 200% text scale. A fixed-width app-bar wordmark overflowed by 12px at 390dp even though the 411dp emulator looked correct. Flexible + FittedBox(scaleDown) keeps branding within its title slot while leaving body text and controls fully scaled.
+
+- 2026-12-02 (mobile D3): Device integration tests cannot assume an offscreen ListView child remains built, especially at 200% text scale. Scroll lazy content into view before finding/tapping it. pumpAndSettle only waits for scheduled frames, so a stationary copy snackbar can still cover the next action; wait for dismissal and make hit-test warnings fatal. Keep HTTP/preferences/intent fixtures explicit when reporting native OCR and clipboard coverage.

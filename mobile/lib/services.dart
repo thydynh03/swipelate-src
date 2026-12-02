@@ -1,3 +1,5 @@
+import 'l10n/localization.dart';
+import 'l10n/app_localizations_vi.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -46,12 +48,13 @@ class Translation {
 class SwipelateApi {
   SwipelateApi({http.Client? client}) : _client = client ?? http.Client();
   final http.Client _client;
+  AppLocalizations messages = AppLocalizationsVi();
 
   Future<Json> request(String path, {Json? body, String? token}) async {
     final url = Uri.parse('$apiEndpoint$path');
     final headers = {
       'Content-Type': 'application/json',
-      'Accept-Language': 'vi',
+      'Accept-Language': messages.localeName,
       if (token != null) 'Authorization': 'Bearer $token',
     };
     try {
@@ -61,15 +64,19 @@ class SwipelateApi {
                   : _client.post(url, headers: headers, body: jsonEncode(body)))
               .timeout(const Duration(seconds: 24));
       if (response.statusCode == 404 && path.startsWith('/v1/mobile/')) {
-        throw const ApiError(
-          'Dịch vụ mobile chưa được bật trên máy chủ. Hãy thử lại sau.',
-          404,
-        );
+        throw ApiError(messages.serviceDisabled, 404);
+      }
+      // Classify status before decoding: proxies can return HTML or an empty body.
+      if (response.statusCode == 429) {
+        throw ApiError(messages.quotaExceeded, 429);
+      }
+      if (response.statusCode >= 500) {
+        throw ApiError(messages.serverUnavailable, response.statusCode);
       }
       final decoded = jsonDecode(utf8.decode(response.bodyBytes)) as Json;
       if (response.statusCode >= 400) {
         throw ApiError(
-          decoded['error'] as String? ?? 'Dịch vụ đang tạm ngưng.',
+          decoded['error'] as String? ?? messages.serviceUnavailable,
           response.statusCode,
         );
       }
@@ -77,7 +84,7 @@ class SwipelateApi {
     } on ApiError {
       rethrow;
     } on Exception {
-      throw const ApiError('Không kết nối được dịch vụ. Hãy thử lại.');
+      throw ApiError(messages.networkError);
     }
   }
 
@@ -102,15 +109,11 @@ class SwipelateApi {
       await response.stream.drain<void>();
       if (response.statusCode == 404) return false;
       if (response.statusCode >= 200 && response.statusCode < 300) return true;
-      throw const ApiError(
-        'Chưa kiểm tra được dịch vụ trau chuốt. Hãy thử lại.',
-      );
+      throw ApiError(messages.polishCheckError);
     } on ApiError {
       rethrow;
     } on Exception {
-      throw const ApiError(
-        'Chưa kiểm tra được dịch vụ trau chuốt. Hãy thử lại.',
-      );
+      throw ApiError(messages.polishCheckError);
     }
   }
 
@@ -125,14 +128,14 @@ class SwipelateApi {
         body: {'items': items, 'source': source, 'target': target},
       );
       if (data['translations'] is! List) {
-        throw const ApiError('Dịch vụ trả kết quả không hợp lệ.', 502);
+        throw ApiError(messages.invalidResponse, 502);
       }
       final results = (data['translations'] as List)
           .cast<Json>()
           .map(Translation.fromJson)
           .toList();
       if (results.length != items.length) {
-        throw const ApiError('Dịch vụ trả kết quả thiếu.');
+        throw ApiError(messages.incompleteResponse);
       }
       return results;
     } on ApiError catch (error) {
@@ -144,9 +147,12 @@ class SwipelateApi {
       }
       try {
         return await _offline(items, source, target);
-      } on ApiError {
+      } on ApiError catch (offlineError) {
         if (error.status == 404) throw error;
-        rethrow;
+        throw ApiError(
+          '${error.message}\n${offlineError.message}',
+          error.status,
+        );
       } on Exception {
         throw error;
       }
@@ -159,9 +165,7 @@ class SwipelateApi {
     String target,
   ) async {
     if (!await modelsReady()) {
-      throw const ApiError(
-        'Dịch trực tuyến không khả dụng. Mở Cài đặt và tải gói Anh – Việt khi có mạng để dịch ngoại tuyến.',
-      );
+      throw ApiError(messages.missingOfflinePack);
     }
     final identifier = LanguageIdentifier(confidenceThreshold: 0.4);
     final translators = <String, OnDeviceTranslator>{};
@@ -173,7 +177,7 @@ class SwipelateApi {
             : source;
         final to = target == 'auto' ? (from == 'vi' ? 'en' : 'vi') : target;
         if (!{'en', 'vi'}.contains(from) || !{'en', 'vi'}.contains(to)) {
-          throw const ApiError('Gói offline hiện hỗ trợ Anh – Việt hai chiều.');
+          throw ApiError(messages.unsupportedOffline);
         }
         final text = from == to
             ? value
@@ -210,13 +214,13 @@ class SwipelateApi {
     final models = OnDeviceTranslatorModelManager();
     if (!await models.isModelDownloaded('vi') &&
         !await models.downloadModel('vi', isWifiRequired: false)) {
-      throw const ApiError('Tải gói ngôn ngữ chưa hoàn tất. Hãy thử lại.');
+      throw ApiError(messages.packDownloadError);
     }
   }
 
   Future<void> deleteModels() async {
     if (!await OnDeviceTranslatorModelManager().deleteModel('vi')) {
-      throw const ApiError('Chưa xóa được gói Anh – Việt. Hãy thử lại.');
+      throw ApiError(messages.packDeleteError);
     }
   }
 }
@@ -236,13 +240,17 @@ class TextRegion {
 }
 
 enum OcrScript {
-  latin('Latin'),
-  chinese('Trung'),
-  japanese('Nhật'),
-  korean('Hàn');
+  latin,
+  chinese,
+  japanese,
+  korean;
 
-  const OcrScript(this.label);
-  final String label;
+  String label(AppLocalizations messages) => switch (this) {
+    latin => messages.scriptLatin,
+    chinese => messages.scriptChinese,
+    japanese => messages.scriptJapanese,
+    korean => messages.scriptKorean,
+  };
 }
 
 Future<List<TextRegion>> recognize(
@@ -277,15 +285,28 @@ Future<File> tempImage(Uint8List bytes) async {
   return File('${dir.path}/image.png').writeAsBytes(bytes);
 }
 
-const fallbackLanguages = {
-  'vi': 'Tiếng Việt',
-  'en': 'Tiếng Anh',
-  'ja': 'Tiếng Nhật',
-  'zh-CN': 'Tiếng Trung (Giản thể)',
-  'zh-TW': 'Tiếng Trung (Phồn thể)',
-  'ko': 'Tiếng Hàn',
-  'fr': 'Tiếng Pháp',
-  'de': 'Tiếng Đức',
-  'th': 'Tiếng Thái',
-  'es': 'Tiếng Tây Ban Nha',
+Map<String, String> localizedLanguages(AppLocalizations messages) => {
+  'vi': messages.languageVietnamese,
+  'en': messages.languageEnglish,
+  'ja': messages.languageJapanese,
+  'zh-CN': messages.languageChineseSimplified,
+  'zh-TW': messages.languageChineseTraditional,
+  'ko': messages.languageKorean,
+  'fr': messages.languageFrench,
+  'de': messages.languageGerman,
+  'th': messages.languageThai,
+  'es': messages.languageSpanish,
+  'pt': messages.languagePortuguese,
+  'it': messages.languageItalian,
+  'ru': messages.languageRussian,
+  'id': messages.languageIndonesian,
+  'ms': messages.languageMalay,
+  'hi': messages.languageHindi,
+  'ar': messages.languageArabic,
+  'tr': messages.languageTurkish,
+  'nl': messages.languageDutch,
+  'pl': messages.languagePolish,
+  'uk': messages.languageUkrainian,
 };
+
+final fallbackLanguages = localizedLanguages(AppLocalizationsVi());

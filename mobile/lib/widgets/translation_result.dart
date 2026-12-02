@@ -1,3 +1,4 @@
+import '../l10n/localization.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -26,14 +27,21 @@ class TranslationResult extends StatelessWidget {
       await bridge.invokeMethod<void>(method, {
         'text': result.text,
         'language': result.target,
+        'chooserTitle': context.l10n.shareTranslation,
       });
     } on PlatformException catch (e) {
       if (context.mounted) {
-        showAppToast(context, e.message ?? 'Chưa thực hiện được. Hãy thử lại.');
+        showAppToast(context, switch (e.code) {
+          'busy' => context.l10n.speechBusy,
+          'language' => context.l10n.speechLanguage,
+          'speech' => context.l10n.speechError,
+          'readonly' => context.l10n.readOnly,
+          _ => context.l10n.nativeActionError,
+        });
       }
     } on MissingPluginException {
       if (context.mounted) {
-        showAppToast(context, 'Thao tác này hiện hỗ trợ trên Android.');
+        showAppToast(context, context.l10n.androidOnly);
       }
     }
   }
@@ -55,7 +63,9 @@ class TranslationResult extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          result.offline ? 'Bản dịch ngoại tuyến' : 'Bản dịch',
+          result.offline
+              ? context.l10n.offlineResult
+              : context.l10n.translation,
           style: AppTypography.emphasis,
         ),
         const SizedBox(height: AppSpacing.compact),
@@ -68,25 +78,25 @@ class TranslationResult extends StatelessWidget {
             TextButton.icon(
               onPressed: () => copyResult(context, result.text),
               icon: const Icon(Icons.copy, size: 16),
-              label: const Text('Sao chép'),
+              label: Text(context.l10n.copy),
             ),
             if (onReplace != null)
               TextButton.icon(
                 onPressed: onReplace,
                 icon: const Icon(Icons.find_replace),
-                label: const Text('Thay thế'),
+                label: Text(context.l10n.replace),
               ),
             if (!compact)
               TextButton.icon(
                 onPressed: () => _action(context, 'shareText'),
                 icon: const Icon(Icons.share_outlined),
-                label: const Text('Chia sẻ'),
+                label: Text(context.l10n.share),
               ),
             if (!compact)
               TextButton.icon(
                 onPressed: () => _action(context, 'speakText'),
                 icon: const Icon(Icons.volume_up_outlined),
-                label: const Text('Nghe đọc'),
+                label: Text(context.l10n.listen),
               ),
             if (onReply != null)
               TextButton.icon(
@@ -96,7 +106,7 @@ class TranslationResult extends StatelessWidget {
                       : result.source,
                 ),
                 icon: const Icon(Icons.edit_outlined, size: 16),
-                label: const Text('Soạn phản hồi'),
+                label: Text(context.l10n.composeReply),
               ),
           ],
         ),

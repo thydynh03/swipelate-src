@@ -1,3 +1,4 @@
+import '../l10n/localization.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -130,7 +131,7 @@ class _ReaderViewState extends State<ReaderView> {
           onWebResourceError: (error) {
             if (error.isForMainFrame == true && mounted) {
               setState(() {
-                _error = 'Không mở được trang. Kiểm tra địa chỉ và kết nối.';
+                _error = context.l10n.pageOpenError;
                 _loaded = false;
               });
             }
@@ -164,9 +165,7 @@ class _ReaderViewState extends State<ReaderView> {
       address.contains('://') ? address : 'https://$address',
     );
     if (!demo && (uri == null || !_https(uri))) {
-      setState(
-        () => _error = 'Nhập địa chỉ HTTPS hợp lệ, ví dụ example.com/chapter',
-      );
+      setState(() => _error = context.l10n.invalidUrl);
       return;
     }
     FocusScope.of(context).unfocus();
@@ -190,7 +189,7 @@ class _ReaderViewState extends State<ReaderView> {
       await _enable();
     } on Exception {
       if (mounted) {
-        setState(() => _error = 'Chưa đổi được chế độ dịch. Hãy thử lại.');
+        setState(() => _error = context.l10n.translationModeError);
       }
     } finally {
       if (mounted) setState(() => _configuring = false);
@@ -212,6 +211,7 @@ class _ReaderViewState extends State<ReaderView> {
     final js = await rootBundle.loadString('assets/reader.js');
     if (!mounted || revision != _revision) return;
     await _web.runJavaScript(
+      'window.swipelateReaderTranslationLabel = ${jsonEncode(widget.api.messages.translation)};\n'
       'window.swipelateReaderTheme = ${jsonEncode(readerOverlayThemeCss())};\n$js',
     );
     if (!mounted || revision != _revision) return;
@@ -231,7 +231,7 @@ class _ReaderViewState extends State<ReaderView> {
       if (mounted) setState(() => _bilingual = show);
     } on Exception {
       if (mounted) {
-        setState(() => _error = 'Chưa đổi được cách xem. Hãy thử lại.');
+        setState(() => _error = context.l10n.viewModeError);
       }
     }
   }
@@ -268,9 +268,7 @@ class _ReaderViewState extends State<ReaderView> {
         } else {
           final count = value.runes.length;
           if (count > maxTranslationChars) {
-            updates[key] = {
-              'text': 'Đoạn này quá dài. Hãy chọn và chia sẻ một phần văn bản.',
-            };
+            updates[key] = {'text': widget.api.messages.paragraphTooLong};
             results.add({...item, ...updates[key]!});
           } else if (characters + count <= maxTranslationChars) {
             texts.add((key, item));
@@ -334,7 +332,7 @@ class _ReaderViewState extends State<ReaderView> {
         setState(
           () => _error = failure is ApiError
               ? failure.message
-              : 'Không đọc được nội dung trang. Hãy thử lại.',
+              : context.l10n.pageReadError,
         );
       }
     } finally {
@@ -402,7 +400,7 @@ class _ReaderViewState extends State<ReaderView> {
     OcrScript script,
   ) async {
     final bytes = await _imageBytes(chapter, url);
-    if (bytes == null) throw const ApiError('Không tải được ảnh. Hãy thử lại.');
+    if (bytes == null) throw ApiError(widget.api.messages.imageDownloadError);
     final codec = await ui.instantiateImageCodec(
       bytes,
       targetWidth: 1280,
@@ -415,7 +413,7 @@ class _ReaderViewState extends State<ReaderView> {
           format: ui.ImageByteFormat.png,
         );
         if (png == null) {
-          throw const ApiError('Không giải mã được ảnh. Hãy thử lại.');
+          throw ApiError(widget.api.messages.imageDecodeError);
         }
         final image = await tempImage(png.buffer.asUint8List());
         try {
@@ -479,9 +477,9 @@ class _ReaderViewState extends State<ReaderView> {
               Expanded(
                 child: TextField(
                   controller: _address,
-                  decoration: const InputDecoration(
-                    hintText: 'example.com/chapter',
-                    labelText: 'Địa chỉ trang web',
+                  decoration: InputDecoration(
+                    hintText: context.l10n.urlExample,
+                    labelText: context.l10n.webAddress,
                     isDense: true,
                     contentPadding: EdgeInsets.symmetric(
                       horizontal: AppSpacing.md,
@@ -497,7 +495,7 @@ class _ReaderViewState extends State<ReaderView> {
               const SizedBox(width: AppSpacing.sm),
               IconButton.filled(
                 onPressed: _open,
-                tooltip: 'Mở liên kết',
+                tooltip: context.l10n.openLink,
                 icon: const Icon(Icons.arrow_forward),
               ),
             ],
@@ -506,7 +504,7 @@ class _ReaderViewState extends State<ReaderView> {
         if (_opened && !_loaded && _error == null)
           LinearProgressIndicator(
             value: _pageProgress / 100,
-            semanticsLabel: 'Đang tải trang',
+            semanticsLabel: context.l10n.loadingPageLabel,
             semanticsValue: '$_pageProgress%',
           ),
         if (_opened)
@@ -514,15 +512,15 @@ class _ReaderViewState extends State<ReaderView> {
             contentPadding: const EdgeInsets.symmetric(
               horizontal: AppSpacing.xl,
             ),
-            title: const Text('Dịch khi cuộn'),
+            title: Text(context.l10n.translateOnScroll),
             subtitle: Text(
               !_loaded
-                  ? 'Đang tải trang…'
+                  ? context.l10n.loadingPage
                   : !_supported
-                  ? 'Trang này chưa hỗ trợ dịch khi cuộn'
+                  ? context.l10n.unsupportedPage
                   : _enabled
-                  ? 'Đang bật · tự dịch nội dung khi cuộn'
-                  : 'Đang tắt · chỉ đọc bản gốc',
+                  ? context.l10n.scrollTranslationOn
+                  : context.l10n.scrollTranslationOff,
             ),
             value: _enabled,
             onChanged: _supported && _loaded && !_configuring
@@ -530,14 +528,16 @@ class _ReaderViewState extends State<ReaderView> {
                 : null,
           ),
         if (_enabled && _translating)
-          const LinearProgressIndicator(semanticsLabel: 'Đang dịch nội dung'),
+          LinearProgressIndicator(
+            semanticsLabel: context.l10n.translatingContentLabel,
+          ),
         if (_enabled)
           Semantics(
             liveRegion: true,
             child: Text(
               _translating
-                  ? 'Đang dịch nội dung…'
-                  : 'Đã dịch ${_translatedIds.length} đoạn / vùng ảnh',
+                  ? context.l10n.translatingContent
+                  : context.l10n.translatedRegions(_translatedIds.length),
             ),
           ),
         if (_opened)
@@ -548,17 +548,17 @@ class _ReaderViewState extends State<ReaderView> {
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 ChoiceChip(
-                  label: const Text('Song ngữ'),
+                  label: Text(context.l10n.bilingual),
                   selected: _enabled && _bilingual,
                   onSelected: _enabled ? (_) => _showBilingual(true) : null,
                 ),
                 ChoiceChip(
-                  label: const Text('Bản gốc'),
+                  label: Text(context.l10n.original),
                   selected: !_enabled || !_bilingual,
                   onSelected: _enabled ? (_) => _showBilingual(false) : null,
                 ),
                 PopupMenuButton<OcrScript>(
-                  tooltip: 'Chữ trong ảnh',
+                  tooltip: context.l10n.imageText,
                   initialValue: _script,
                   onSelected: (script) {
                     if (script == _script) return;
@@ -574,11 +574,18 @@ class _ReaderViewState extends State<ReaderView> {
                     }
                   },
                   itemBuilder: (_) => OcrScript.values
-                      .map((s) => PopupMenuItem(value: s, child: Text(s.label)))
+                      .map(
+                        (s) => PopupMenuItem(
+                          value: s,
+                          child: Text(s.label(context.l10n)),
+                        ),
+                      )
                       .toList(),
                   child: Padding(
                     padding: const EdgeInsets.all(AppSpacing.controlGap),
-                    child: Text('Ảnh: ${_script.label}'),
+                    child: Text(
+                      context.l10n.imageScript(_script.label(context.l10n)),
+                    ),
                   ),
                 ),
               ],
@@ -592,7 +599,7 @@ class _ReaderViewState extends State<ReaderView> {
               await _web.runJavaScript('window.swipelateReader?.reset()');
               if (mounted) setState(_imageAttempts.retry);
             },
-            child: const Text('Thử lại ảnh chưa dịch'),
+            child: Text(context.l10n.retryImages),
           ),
         if (_error != null)
           Padding(
@@ -612,17 +619,15 @@ class _ReaderViewState extends State<ReaderView> {
                     setState(() => _error = null);
                     if (!_loaded) unawaited(_web.reload());
                   },
-                  child: const Text('Thử lại'),
+                  child: Text(context.l10n.retry),
                 ),
               ],
             ),
           ),
         if (_opened && _loaded && !_supported)
-          const Padding(
+          Padding(
             padding: EdgeInsets.all(AppSpacing.md),
-            child: Text(
-              'Trang chưa được kiểm thử. Hãy chia sẻ chữ hoặc dùng ảnh chụp để dịch.',
-            ),
+            child: Text(context.l10n.untestedPage),
           ),
         if (!_opened)
           Expanded(
@@ -635,18 +640,16 @@ class _ReaderViewState extends State<ReaderView> {
               ),
               children: [
                 Text(
-                  'Đọc tiếp bằng\ntiếng Việt.',
+                  context.l10n.readerTitle,
                   style: Theme.of(context).textTheme.displaySmall,
                 ),
                 const SizedBox(height: AppSpacing.md),
-                const Text(
-                  'Dịch khi cuộn hiện hỗ trợ chương mẫu và các trang đã được kiểm thử. Với trang khác, hãy chọn chữ hoặc chia sẻ ảnh chụp để dịch.',
-                ),
+                Text(context.l10n.readerDescription),
                 const SizedBox(height: AppSpacing.xxxl),
                 OutlinedButton.icon(
                   onPressed: () => _open(demo: true),
                   icon: const Icon(Icons.auto_stories_outlined),
-                  label: const Text('Mở chương mẫu'),
+                  label: Text(context.l10n.openSample),
                 ),
               ],
             ),

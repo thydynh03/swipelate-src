@@ -1,3 +1,4 @@
+import '../l10n/localization.dart';
 import 'package:flutter/material.dart';
 import '../theme/tokens.dart';
 
@@ -14,7 +15,7 @@ class TranslationAttribution extends StatelessWidget {
       'assets/google-translate.png',
       width: 132,
       alignment: Alignment.centerLeft,
-      semanticLabel: 'Powered by Google Translate',
+      semanticLabel: context.l10n.translationAttribution,
     ),
   );
 }
