@@ -178,13 +178,15 @@ export default function Vocab({ lang = "vi" }: { lang?: AppLanguage }) {
     if (!card || typeof window === "undefined" || !("speechSynthesis" in window)) return;
     try {
       window.speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(card.front);
-      utter.lang = VOICE_LANGS[card.from] || card.from || "en-US";
+      const text = reverse ? card.back : card.front;
+      const voiceCode = reverse ? card.to : card.from;
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = VOICE_LANGS[voiceCode] || voiceCode || "en-US";
       window.speechSynthesis.speak(utter);
     } catch {
       // Ignore missing SpeechSynthesisUtterance in headless environments
     }
-  }, []);
+  }, [reverse]);
 
   const handleGrade = useCallback(
     async (grade: SrsGrade) => {

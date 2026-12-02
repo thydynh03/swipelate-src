@@ -79,7 +79,8 @@ test("learn service worker precaches exact versioned HTML assets and purges stal
   await pending;
   assert.ok(!deleted.includes(expectedCache), "must keep current cache");
   assert.ok(!deleted.includes("unrelated"), "must keep unrelated caches");
-  assert.ok(deleted.includes("qt-learn-v1"), "must delete old caches");
+  assert.ok(deleted.includes("qt-learn-v1"), "must delete qt-learn-v1");
+  assert.ok(deleted.includes("qt-learn-v2"), "must delete qt-learn-v2");
 
   // Every asset referenced in learn.html must be precached with its EXACT query version string!
   const assets = [...read("learn.html").matchAll(/(?:src|href)="(assets\/[^"?]+(?:\?[^" ]+)?)"/g)].map((m) => m[1]);

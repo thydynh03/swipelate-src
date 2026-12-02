@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS vocab_stats (
   updated_at INTEGER NOT NULL,
   PRIMARY KEY (user_id, day)
 );
+CREATE INDEX IF NOT EXISTS vocab_stats_user_updated ON vocab_stats (user_id, updated_at);
 
 CREATE TABLE IF NOT EXISTS vocab_prefs (
   user_id INTEGER PRIMARY KEY,

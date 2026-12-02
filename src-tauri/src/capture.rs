@@ -725,7 +725,7 @@ impl Listening {
                 }
                 let result = translate(&said);
                 if result.trim().is_empty() {
-                    self.cache.insert(key, LiveCacheEntry::Failed(now));
+                    self.cache.insert(key, LiveCacheEntry::Failed(Instant::now()));
                     return self.text.clone();
                 }
                 self.cache.insert(key, LiveCacheEntry::Ok(result.clone()));

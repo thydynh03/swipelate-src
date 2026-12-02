@@ -224,12 +224,17 @@ pub fn load(app: &AppHandle) -> Settings {
 /// Writes `settings.json` atomically with restricted file permissions so
 /// stored API keys and session tokens are only readable by the current user.
 fn write_private_file(target: &Path, bytes: &[u8]) -> anyhow::Result<()> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+
     let parent = target.parent().unwrap_or_else(|| Path::new("."));
     fs::create_dir_all(parent)?;
+    let seq = SEQ.fetch_add(1, Ordering::Relaxed);
     let tmp = parent.join(format!(
-        "{}.tmp.{}",
+        "{}.tmp.{}.{}",
         target.file_name().and_then(|n| n.to_str()).unwrap_or("settings.json"),
-        std::process::id()
+        std::process::id(),
+        seq
     ));
 
     let write_res = (|| -> anyhow::Result<()> {

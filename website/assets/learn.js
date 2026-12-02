@@ -23,6 +23,7 @@
     days: [],
     stats: {},
     reverse: false,
+    prefsUpdatedAt: 0,
     fresh: { day: "", count: 0 },
     lastSyncAt: 0,
   });
@@ -728,25 +729,37 @@
           new_learned: s.new_learned || 0,
         }));
 
+      const SYNC_BATCH = 200;
+      const chunks = [];
+      for (let i = 0; i < dirtyCards.length; i += SYNC_BATCH) {
+        chunks.push(dirtyCards.slice(i, i + SYNC_BATCH));
+      }
+      if (!chunks.length) chunks.push([]);
+
       let since = db.lastSyncAt || 0;
-      let first = true;
       let totalPulled = 0;
       let totalPushed = 0;
       let serverTime = Date.now();
+      let chunkIdx = 0;
 
-      for (let page = 0; page < 20; page++) {
+      for (let page = 0; page < 40; page++) {
+        const batch = chunkIdx < chunks.length ? chunks[chunkIdx] : [];
+        const isFirst = page === 0;
+        const payload = {
+          since,
+          cards: batch,
+          stats: isFirst ? statsList : [],
+        };
+        if (isFirst && (db.prefsUpdatedAt || 0) > 0) {
+          payload.prefs = { new_per_day: NEW_PER_DAY, reverse: Boolean(db.reverse), updated_at: db.prefsUpdatedAt };
+        }
         const res = await fetch(`${apiBase()}/v1/vocab/sync`, {
           method: "POST",
           headers: {
             "content-type": "application/json",
             authorization: `Bearer ${auth.token}`,
           },
-          body: JSON.stringify({
-            since,
-            cards: first ? dirtyCards : [],
-            stats: first ? statsList : [],
-            prefs: first ? { new_per_day: NEW_PER_DAY, reverse: Boolean(db.reverse), updated_at: Date.now() } : undefined,
-          }),
+          body: JSON.stringify(payload),
         });
         if (res.status === 401) {
           setAuth(null);
@@ -756,14 +769,18 @@
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
 
-        if (first) totalPushed = Number(data.accepted) || dirtyCards.length;
-        serverTime = Number(data.server_time) || serverTime;
+        totalPushed += batch.length;
+        chunkIdx++;
+        serverTime = Number(data.server_now ?? data.server_time) || serverTime;
 
         const remoteCards = Array.isArray(data.cards) ? data.cards : [];
         totalPulled += remoteCards.length;
+        let maxCardUpdated = since;
         for (const rc of remoteCards) {
           const k = rc.key || keyOf(rc);
           const local = db.cards[k];
+          const updatedAt = Number(rc.updated_at) || Date.now();
+          if (updatedAt > maxCardUpdated) maxCardUpdated = updatedAt;
           const normalizedRemote = {
             key: k,
             front: rc.front,
@@ -772,7 +789,7 @@
             from: rc.from || "",
             to: rc.to || "",
             created_at: Number(rc.created_at) || Date.now(),
-            updated_at: Number(rc.updated_at) || Date.now(),
+            updated_at: updatedAt,
             deleted_at: rc.deleted_at ?? null,
             srs: normalizeSrs(rc.srs),
           };
@@ -798,13 +815,20 @@
           }
         }
 
-        if (data.prefs && typeof data.prefs.reverse === "boolean" && !first) {
-          db.reverse = data.prefs.reverse;
+        if (data.prefs && typeof data.prefs.reverse === "boolean") {
+          const remotePrefsAt = Number(data.prefs.updated_at) || 0;
+          if (remotePrefsAt > (db.prefsUpdatedAt || 0)) {
+            db.reverse = data.prefs.reverse;
+            db.prefsUpdatedAt = remotePrefsAt;
+          }
         }
 
-        first = false;
-        if (data.has_more && data.next_since) {
-          since = Number(data.next_since);
+        if (data.has_more) {
+          const nextSince = Number(data.next_since) || maxCardUpdated;
+          if (nextSince <= since && chunkIdx >= chunks.length) break;
+          if (nextSince > since) since = nextSince;
+        } else if (chunkIdx < chunks.length) {
+          since = serverTime;
         } else {
           break;
         }
@@ -906,6 +930,20 @@
           }
         }
         nextDb.days = [...new Set([...db.days, ...list(data.days)])].sort().slice(-400);
+        if (data.stats && typeof data.stats === "object" && !Array.isArray(data.stats)) {
+          for (const [day, stat] of Object.entries(data.stats)) {
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) continue;
+            const prev = nextDb.stats[day] || {};
+            const reviewed = Math.max(prev.reviewed || 0, Number(stat?.reviewed) || 0);
+            nextDb.stats[day] = {
+              day,
+              reviewed,
+              correct: Math.min(reviewed, Math.max(prev.correct || 0, Number(stat?.correct) || 0)),
+              new_learned: Math.max(prev.new_learned || 0, Number(stat?.new_learned) || 0),
+              updated_at: Math.max(prev.updated_at || 0, Number(stat?.updated_at) || 0),
+            };
+          }
+        }
         nextDb.removed = [...new Set([...db.removed, ...list(data.removed)])].slice(-2000);
         if (data.fresh?.day === today() && data.fresh.count > (db.fresh.day === today() ? db.fresh.count : 0)) {
           nextDb.fresh = data.fresh;
@@ -948,6 +986,7 @@
   $("import").onchange = (e) => e.target.files[0] && importFile(e.target.files[0]);
   $("reverse").onclick = () => {
     db.reverse = !db.reverse;
+    db.prefsUpdatedAt = Date.now();
     save();
     home();
   };

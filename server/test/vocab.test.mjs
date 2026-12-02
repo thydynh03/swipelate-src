@@ -185,6 +185,12 @@ test("enforces max 200 cards per batch and max 5000 active cards per user", asyn
     cards: [{ front: "seed-0", back: "updated", from: "en", to: "vi", updated_at: now + 2000 }],
   });
   assert.equal(rUpdate.status, 200);
+
+  const rDelete = await call(env, "POST", "/v1/vocab/sync", token, {
+    since: now + 2000,
+    cards: [{ front: "seed-1", back: "b", from: "en", to: "vi", updated_at: now + 3000, deleted_at: now + 3000 }],
+  });
+  assert.equal(rDelete.status, 200);
 });
 
 test("GET /v1/vocab/stats computes streaks, retention, mastered count, and 30-day history", async () => {

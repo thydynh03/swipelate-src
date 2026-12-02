@@ -98,15 +98,22 @@ test("learn.html keeps #import keyboard-focusable (.sr-only, not hidden) and pag
 });
 
 test("corrupted #d= hash is preserved on error while valid #d= clears hash after unpack", async () => {
+  const waitUntil = async (fn, timeoutMs = 2000) => {
+    const start = Date.now();
+    while (!fn() && Date.now() - start < timeoutMs) {
+      await new Promise((r) => setTimeout(r, 15));
+    }
+  };
+
   const badDom = bootLearn({ hash: "#d=not_valid_deflate_payload" });
-  await new Promise((r) => setTimeout(r, 40));
+  await waitUntil(() => badDom.window.document.getElementById("toast").hidden === false);
   assert.equal(badDom.window.location.hash, "#d=not_valid_deflate_payload", "corrupted hash must not be wiped");
   assert.equal(badDom.window.document.getElementById("toast").hidden, false);
   badDom.window.close();
 
   const packed = await packRows([["hello", "xin chào", "", "en", "vi"]]);
   const goodDom = bootLearn({ hash: `#d=${packed}` });
-  await new Promise((r) => setTimeout(r, 60));
+  await waitUntil(() => goodDom.window.location.hash === "" && goodDom.window.document.getElementById("s-total").textContent === "1");
   assert.equal(goodDom.window.location.hash, "", "valid hash cleared after successful unpack");
   assert.equal(goodDom.window.document.getElementById("s-total").textContent, "1");
   goodDom.window.close();

@@ -22,6 +22,7 @@
 .file-btn { position: relative; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
 .file-btn:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
 .sync-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.sync-row[hidden] { display: none; }
 .sync-row input { flex: 1 1 180px; min-width: 0; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--tone); background: var(--paper); color: var(--ink); font: inherit; }
 .sync-row .btn { flex: 0 0 auto; }
 .sync-user { margin: 8px 0; overflow-wrap: anywhere; }

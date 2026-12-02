@@ -142,13 +142,19 @@ function dayStringUtc(ms) {
   return new Date(ms).toISOString().slice(0, 10);
 }
 
+function isValidDay(dayStr) {
+  if (typeof dayStr !== "string" || !DAY_RE.test(dayStr)) return false;
+  const ms = Date.parse(`${dayStr}T00:00:00Z`);
+  return !Number.isNaN(ms) && dayStringUtc(ms) === dayStr;
+}
+
 function prevDay(dayStr) {
   const ms = Date.parse(`${dayStr}T00:00:00Z`);
   return Number.isNaN(ms) ? "" : dayStringUtc(ms - DAY_MS);
 }
 
 export function computeStatsSummary(cards, statRows, now = Date.now(), todayOverride = null) {
-  const today = todayOverride && DAY_RE.test(todayOverride) ? todayOverride : dayStringUtc(now);
+  const today = isValidDay(todayOverride) ? todayOverride : dayStringUtc(now);
   let total = 0;
   let new_count = 0;
   let due_count = 0;

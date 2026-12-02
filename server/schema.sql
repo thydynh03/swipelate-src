@@ -329,7 +329,7 @@ CREATE TABLE IF NOT EXISTS device_release (
   device_id TEXT PRIMARY KEY,
   tag TEXT NOT NULL,
   note TEXT,
-  locked INTEGER NOT NULL DEFAULT 0,
+  locked INTEGER NOT NULL DEFAULT 0 CHECK(locked IN (0, 1)),
   updated_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS device_release_audit (
@@ -341,7 +341,7 @@ CREATE TABLE IF NOT EXISTS device_release_audit (
   reason TEXT NOT NULL CHECK(length(trim(reason)) BETWEEN 1 AND 500),
   before_value TEXT NOT NULL,
   after_value TEXT NOT NULL,
-  locked INTEGER NOT NULL DEFAULT 0,
+  locked INTEGER NOT NULL DEFAULT 0 CHECK(locked IN (0, 1)),
   at INTEGER NOT NULL
 );
 CREATE TRIGGER IF NOT EXISTS device_release_audit_no_update BEFORE UPDATE ON device_release_audit
@@ -431,6 +431,7 @@ CREATE TABLE IF NOT EXISTS vocab_stats (
   updated_at INTEGER NOT NULL,
   PRIMARY KEY (user_id, day)
 );
+CREATE INDEX IF NOT EXISTS vocab_stats_user_updated ON vocab_stats (user_id, updated_at);
 
 CREATE TABLE IF NOT EXISTS vocab_prefs (
   user_id INTEGER PRIMARY KEY,

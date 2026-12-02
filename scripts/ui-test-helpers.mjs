@@ -64,6 +64,14 @@ if (!dom.window.document.fonts) {
   });
 }
 if (!globalThis.speechSynthesis) globalThis.speechSynthesis = dom.window.speechSynthesis;
+if (!globalThis.SpeechSynthesisUtterance) {
+  globalThis.SpeechSynthesisUtterance = class SpeechSynthesisUtterance {
+    constructor(text = "") {
+      this.text = text;
+      this.lang = "";
+    }
+  };
+}
 if (!globalThis.localStorage) globalThis.localStorage = dom.window.localStorage;
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 

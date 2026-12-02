@@ -142,13 +142,15 @@ pub fn batches(texts: &[String]) -> Vec<std::ops::Range<usize>> {
 /// Recognized ISO 639-1 / 639-2 subtitle language suffixes so non-language
 /// segments like `.sub.` or `.web.` in `movie.sub.srt` are preserved.
 const KNOWN_LANG_CODES: &[&str] = &[
-    "ar", "ara", "bg", "bul", "ca", "cat", "chi", "cs", "ces", "cze", "da", "dan", "de", "deu",
-    "ger", "el", "ell", "gre", "en", "eng", "es", "spa", "fa", "fas", "per", "fi", "fin", "fil",
-    "fr", "fra", "fre", "he", "heb", "hi", "hin", "hr", "hrv", "hu", "hun", "id", "ind", "it",
-    "ita", "ja", "jpn", "km", "khm", "ko", "kor", "lo", "lao", "ms", "msa", "may", "my", "mya",
-    "bur", "nl", "nld", "dut", "no", "nor", "pl", "pol", "pt", "por", "ro", "ron", "rum", "ru",
-    "rus", "sk", "slk", "sl", "slv", "sr", "srp", "sv", "swe", "th", "tha", "tl", "tgl", "tr",
-    "tur", "uk", "ukr", "vi", "vie", "zh", "zho",
+    "af", "ar", "ara", "az", "bg", "bn", "ben", "bs", "bul", "ca", "cat", "chi", "cs", "ces",
+    "cze", "da", "dan", "de", "deu", "ger", "el", "ell", "gre", "en", "eng", "es", "spa", "et",
+    "est", "eu", "fa", "fas", "per", "fi", "fin", "fil", "fr", "fra", "fre", "gl", "he", "heb",
+    "hi", "hin", "hr", "hrv", "hu", "hun", "hy", "id", "ind", "is", "isl", "ice", "it", "ita",
+    "ja", "jpn", "ka", "kk", "km", "khm", "ko", "kor", "lo", "lao", "lt", "lit", "lv", "lav",
+    "mk", "mn", "ms", "msa", "may", "my", "mya", "bur", "nb", "ne", "nl", "nld", "dut", "nn",
+    "no", "nor", "pl", "pol", "pt", "por", "ro", "ron", "rum", "ru", "rus", "si", "sk", "slk",
+    "sl", "slv", "sq", "sr", "srp", "sv", "swe", "sw", "ta", "tam", "te", "tel", "th", "tha",
+    "tl", "tgl", "tr", "tur", "uk", "ukr", "ur", "urd", "uz", "vi", "vie", "zh", "zho",
 ];
 
 fn is_known_lang_code(code: &str, target_lang: &str) -> bool {

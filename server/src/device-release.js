@@ -12,7 +12,7 @@ export function compareTag(a, b) {
  if (x.length === 4 && x[3] !== y[3]) return x[3] < y[3] ? -1 : 1;
  return 0;
 }
-const missingColumn = e => /no such column/i.test(String(e?.message || e));
+const missingColumn = e => /no such column|has no column named/i.test(String(e?.message || e));
 const recent = new Map();
 export async function channel(request, env) {
  const key = clientNetwork(request), now = Date.now();

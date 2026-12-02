@@ -836,13 +836,14 @@ pub async fn vocab_sync(app: AppHandle, window: tauri::WebviewWindow) -> Result<
         let cards = read(&app)?;
         let meta = read_meta(&app);
         let dirty: Vec<Card> = cards.into_iter().filter(|c| c.dirty).collect();
-        let recent_stats: Vec<DailyStat> = meta
+        let mut recent_stats: Vec<DailyStat> = meta
             .stats
             .iter()
             .filter(|s| s.updated_at >= meta.last_sync_at || meta.last_sync_at == 0)
             .cloned()
-            .take(90)
             .collect();
+        recent_stats.sort_by(|a, b| b.day.cmp(&a.day));
+        recent_stats.truncate(90);
         (dirty, recent_stats, meta.last_sync_at)
     };
 

@@ -1010,6 +1010,8 @@ export default function Settings() {
                   onChange={(e) => {
                     setHistoryQuery(e.target.value);
                     resetHistoryPage();
+                    setConfirmClear(null);
+                    if (confirmTimer.current) clearTimeout(confirmTimer.current);
                   }}
                 />
                 {filteredHistory.length === 0 ? (

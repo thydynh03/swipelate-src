@@ -303,7 +303,8 @@ pub fn selection_via_copy() -> Option<Copied> {
         std::thread::sleep(Duration::from_millis(20));
         if clipboard_change() == before { continue; }
         if clipboard_concealed() {
-            return None;
+            text = None;
+            break;
         }
         if let Ok(copied) = clipboard.get_text() {
             if !copied.is_empty() {

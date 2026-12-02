@@ -23,7 +23,7 @@
 
   if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.local) {
     chrome.storage.local.get(STORAGE_KEY, (items) => {
-      push(items && items[STORAGE_KEY]);
+      if (items && items[STORAGE_KEY]) push(items[STORAGE_KEY]);
     });
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area === "local" && changes[STORAGE_KEY]) {

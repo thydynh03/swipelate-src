@@ -332,6 +332,8 @@ export default function Clipboard() {
       setQuery("");
       setNotice("");
       setActive(0);
+      setConfirmClear(false);
+      if (confirmTimer.current) clearTimeout(confirmTimer.current);
       load();
       invoke<{ app_language?: string }>("get_settings").then((s) => {
         if (s.app_language === "en" || s.app_language === "vi") setAppLang(s.app_language as AppLanguage);
