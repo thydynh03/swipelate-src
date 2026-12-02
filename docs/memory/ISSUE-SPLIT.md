@@ -9,3 +9,9 @@ Lượt 1: Codex #151–#155 (fix/server-sec-1), agy #150, #179–#182 (fix/webs
 Đã merge: #208 (#151,#152), #209 (#150,#179-#183). PR #210 (#184) chờ CI.
 Codex và agy đều hết credit. Còn lại: server #148,#153-#163,#188; desktop #164-#178,#189,#190; website #149,#185-#187; flashcard #196-#203; feature #191-#194.
 Server chưa deploy sau #208: chạy `cd server && npx wrangler deploy`.
+
+## Không giao cho Trung (trungctde180766)
+- Đã xong (Codex/agy, assign thydynh03): #150 #151 #152 #179–#184
+- agy đang làm dở ở ../qt-agy (fix/website-3): #185 README
+- Codex đã nhận (chờ credit, ../qt-codex fix/mobile-issues): #159 #186 #191 #192 #200 #201
+- macOS #128–#147 của Tiến
