@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { database } from "./database.mjs";
-import { verify } from "../src/account.js";
+import { start, verify } from "../src/account.js";
 import { login } from "../src/admin.js";
 import beta from "../src/mobile-beta.js";
 import { sha256 } from "../src/util.js";
@@ -119,4 +119,14 @@ test("admin expired windows reset atomically", async t => {
   const count = comparisons(t, value => value === "wrong-pin");
   await Promise.all(Array.from({ length: 20 }, () => login(request({ pin: "wrong-pin" }), { DB, ADMIN_PIN: "secret" })));
   assert.equal(count(), 5);
+});
+
+test("failed OTP delivery refunds the daily reservation", async t => {
+  const { sqlite, DB } = database();
+  sqlite.exec("CREATE TABLE IF NOT EXISTS otp_daily(day TEXT PRIMARY KEY, count INTEGER NOT NULL)");
+  t.mock.method(globalThis, "fetch", async () => new Response("failed", { status: 500 }));
+  t.mock.method(console, "log", () => {});
+  const response = await start(request({email: "refund@example.test"}, "192.0.2.231"), { DB, OTP_DAILY_CAP: "1", RESEND_KEY: "test", MAIL_PROVIDER: "resend" });
+  assert.equal(response.status, 502);
+  assert.equal(sqlite.prepare("SELECT count FROM otp_daily").get().count, 0);
 });
