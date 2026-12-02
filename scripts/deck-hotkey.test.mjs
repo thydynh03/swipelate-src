@@ -3,7 +3,7 @@ import test from "node:test";
 import { component } from "./ui-test-helpers.mjs";
 
 const { deckLink, LEARN_URL, qrDeck } = await component("deck.ts");
-const { formatHotkey, shortcutFrom } = await component("hotkey.ts");
+const { formatHotkey, IS_MAC, shortcutFrom } = await component("hotkey.ts");
 
 async function unpackDeckLink(url) {
   const hash = url.slice(`${LEARN_URL}#d=`.length);
@@ -64,12 +64,15 @@ test("shortcutFrom requires modifiers and accepts letters, digits, F-keys, and S
     ...overrides,
   });
 
+  const alt = IS_MAC ? "Option" : "Alt";
+  const ctrl = IS_MAC ? "Control" : "Ctrl";
+
   assert.equal(shortcutFrom(ev({})), null);
   assert.equal(shortcutFrom(ev({ key: "Control", code: "ControlLeft", ctrlKey: true })), null);
-  assert.equal(shortcutFrom(ev({ altKey: true, code: "KeyQ", key: "q" })), "Alt+Q");
-  assert.equal(shortcutFrom(ev({ ctrlKey: true, shiftKey: true, code: "Digit5", key: "5" })), "Ctrl+Shift+5");
-  assert.equal(shortcutFrom(ev({ ctrlKey: true, code: "F12", key: "F12" })), "Ctrl+F12");
-  assert.equal(shortcutFrom(ev({ altKey: true, code: "Space", key: " " })), "Alt+Space");
+  assert.equal(shortcutFrom(ev({ altKey: true, code: "KeyQ", key: "q" })), `${alt}+Q`);
+  assert.equal(shortcutFrom(ev({ ctrlKey: true, shiftKey: true, code: "Digit5", key: "5" })), `${ctrl}+Shift+5`);
+  assert.equal(shortcutFrom(ev({ ctrlKey: true, code: "F12", key: "F12" })), `${ctrl}+F12`);
+  assert.equal(shortcutFrom(ev({ altKey: true, code: "Space", key: " " })), `${alt}+Space`);
   assert.equal(shortcutFrom(ev({ ctrlKey: true, code: "Tab", key: "Tab" })), null);
 });
 
