@@ -55,7 +55,7 @@ test("desktop and mobile persist only metadata, including provider error paths",
   }
 });
 
-test("cleanup is deterministic, bounded, indexed and runs on the daily schedule only", async t => {
+test("cleanup is deterministic, indexed and runs on the daily schedule only", async t => {
   const { sqlite, DB } = database();
   const now = 1800000000000;
   t.mock.method(Date, "now", () => now);
