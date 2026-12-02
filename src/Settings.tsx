@@ -16,6 +16,8 @@ import { AppLanguage, getStrings, useT } from "./i18n";
 import { formatHotkey, IS_MAC } from "./hotkey";
 import { HotkeyInput } from "./HotkeyInput";
 import { cleanNotes } from "./notes";
+import { usePagination } from "./usePagination";
+import { useUpdateProgress } from "./useUpdateProgress";
 
 type Tab = "general" | "engine" | "writing" | "subtitles" | "vocab" | "history" | "account" | "about";
 const TABS: Tab[] = ["general", "engine", "writing", "subtitles", "vocab", "history", "account", "about"];
@@ -59,9 +61,7 @@ function About({
   const [copyStatus, setCopyStatus] = useState("");
   const [version, setVersion] = useState("");
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
-  const [status, setStatus] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [progress, setProgress] = useState<number | null>(null);
+  const { busy, setBusy, progress, status, setStatus, install } = useUpdateProgress(t);
   // Installed from the Microsoft Store, which does the updating.
   const [store, setStore] = useState(false);
 
@@ -79,22 +79,6 @@ function About({
     }
   };
 
-  const install = async () => {
-    setBusy(true);
-    setProgress(0);
-    setStatus(t.update_downloading);
-    try {
-      await invoke("update_install");
-      // Windows quits here to run the installer; macOS opens the disk image.
-      setStatus(t.update_mac_opened);
-    } catch (error) {
-      setStatus(t.update_failed(String(error)));
-    } finally {
-      setBusy(false);
-      setProgress(null);
-    }
-  };
-
   useEffect(() => {
     getVersion().then(setVersion);
     invoke<string>("device_id").then(setDeviceId).catch(() => setCopyStatus(t.device_id_unavailable));
@@ -109,13 +93,6 @@ function About({
         void check();
       }
     });
-    const progressed = listen<{ done: number; total: number }>("update-progress", (event) => {
-      const { done, total } = event.payload;
-      setProgress(total ? Math.round((done / total) * 100) : null);
-    });
-    return () => {
-      progressed.then((off) => off());
-    };
   }, []);
 
   return (
@@ -296,7 +273,7 @@ export default function Settings() {
   const [busy, setBusy] = useState(false);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [historyQuery, setHistoryQuery] = useState("");
-  const [historyVisibleCount, setHistoryVisibleCount] = useState(40);
+  const { visibleCount: historyVisibleCount, loadMore: loadMoreHistory, reset: resetHistoryPage } = usePagination(40);
   const [confirmClear, setConfirmClear] = useState<"filtered" | "all" | null>(null);
   const confirmTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const armConfirm = (kind: "filtered" | "all") => {
@@ -346,7 +323,7 @@ export default function Settings() {
     if (tab !== "history") return;
     const loadHistory = () => invoke<HistoryEntry[]>("history_list").then(setHistory).catch(() => {});
     loadHistory();
-    setHistoryVisibleCount(40);
+    resetHistoryPage();
     const unlisten = listen("history-changed", loadHistory);
     return () => {
       unlisten.then((off) => off());
@@ -999,7 +976,7 @@ export default function Settings() {
                         setConfirmClear(null);
                         const count = await invoke<number>("history_clear_matches", { query: historyQuery.trim() });
                         setHistoryQuery("");
-                        setHistoryVisibleCount(40);
+                        resetHistoryPage();
                         setStatus(t.settings_message_12(count));
                         setHistory(await invoke<HistoryEntry[]>("history_list"));
                       }}
@@ -1030,7 +1007,7 @@ export default function Settings() {
                   value={historyQuery}
                   onChange={(e) => {
                     setHistoryQuery(e.target.value);
-                    setHistoryVisibleCount(40);
+                    resetHistoryPage();
                   }}
                 />
                 {filteredHistory.length === 0 ? (
@@ -1055,7 +1032,7 @@ export default function Settings() {
                     </ul>
                     {filteredHistory.length > historyVisibleCount && (
                       <div className="pagination">
-                        <button onClick={() => setHistoryVisibleCount((c) => c + 40)}>
+                        <button onClick={loadMoreHistory}>
                           {t.load_more(40, filteredHistory.length - historyVisibleCount)}
                         </button>
                       </div>

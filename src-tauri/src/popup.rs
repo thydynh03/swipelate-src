@@ -297,12 +297,6 @@ fn translate_selected_rich(
     translate_with_html(app, text, html, context, Some(anchor), true, TargetAction::Specific(target), None);
 }
 
-/// Like `translate_text`; a short `text` is also explained through `context`,
-/// the sentence it was selected in.
-pub fn translate_in_context(app: &AppHandle, text: String, context: Option<String>, anchor: Option<Rect>) {
-    translate_with_html(app, text, None, context, anchor, false, TargetAction::Clear, None);
-}
-
 fn translate_with_html(
     app: &AppHandle,
     text: String,

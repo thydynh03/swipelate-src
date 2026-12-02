@@ -15,7 +15,7 @@ import { json, limited, minuteCounter, readJson } from "./util.js";
 
 const MODEL = "claude-haiku-5-5";
 const MAX_CHARS = 1000;
-const TONES = ["fix", "professional", "polite", "concise", "friendly"];
+export const TONES = ["fix", "professional", "polite", "concise", "friendly"];
 const LANGUAGES = {
   vi: "Vietnamese",
   en: "English",

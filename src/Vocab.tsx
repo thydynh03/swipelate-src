@@ -5,6 +5,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { deckLink, qrDeck } from "./deck";
 import type { Card } from "./types";
 import { AppLanguage, useT } from "./i18n";
+import { usePagination } from "./usePagination";
 
 /** Saved words: search, remove, export, import, and send to the phone as flashcards. */
 export default function Vocab({ lang = "vi" }: { lang?: AppLanguage }) {
@@ -13,7 +14,7 @@ export default function Vocab({ lang = "vi" }: { lang?: AppLanguage }) {
   const [query, setQuery] = useState("");
   const [qr, setQr] = useState<{ count: number; svg: string } | null>(null);
   const [note, setNote] = useState("");
-  const [visibleCount, setVisibleCount] = useState(40);
+  const { visibleCount, loadMore, reset: resetPage } = usePagination(40);
   const [confirmClearMatches, setConfirmClearMatches] = useState(false);
   const confirmTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -149,7 +150,7 @@ export default function Vocab({ lang = "vi" }: { lang?: AppLanguage }) {
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
-              setVisibleCount(40);
+              resetPage();
               setQr(null);
             }}
           />
@@ -213,7 +214,7 @@ export default function Vocab({ lang = "vi" }: { lang?: AppLanguage }) {
               </ul>
               {shown.length > visibleCount && (
                 <div className="pagination">
-                  <button onClick={() => setVisibleCount((c) => c + 40)}>
+                  <button onClick={loadMore}>
                     {t.load_more(40, shown.length - visibleCount)}
                   </button>
                 </div>

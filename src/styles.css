@@ -563,35 +563,6 @@ html[data-window="popup"] body {
   color: var(--text);
 }
 
-.enhanced-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 5px 12px;
-  border: 1px solid var(--border);
-  border-radius: 20px;
-  background: var(--surface);
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
-  user-select: none;
-}
-
-.enhanced-btn:hover {
-  border-color: var(--accent);
-  color: var(--text);
-}
-
-.enhanced-btn.active {
-  background: color-mix(in srgb, var(--accent) 15%, var(--bg));
-  border-color: var(--accent);
-  color: var(--accent);
-  font-weight: 600;
-  box-shadow: 0 0 12px color-mix(in srgb, var(--accent) 25%, transparent);
-}
-
 .card-box {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -1038,32 +1009,6 @@ html[data-window="popup"] body {
   border-radius: 3px;
   background: var(--added);
   text-decoration: none;
-}
-
-.tabs {
-  display: inline-flex;
-  margin: 2px 0 6px;
-  padding: 2px;
-  border-radius: 8px;
-  background: var(--surface);
-}
-
-.tab {
-  padding: 2px 12px;
-  border: 0;
-  border-radius: 6px;
-  background: none;
-  color: var(--muted);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.tab.on {
-  background: var(--bg);
-  color: var(--text);
-  font-weight: 600;
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
 }
 
 /* Settings → Writing and Account */
@@ -2071,23 +2016,6 @@ html[data-window="clipboard"] body {
   line-height: 1.65;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-.preview-text-line {
-  margin: 0;
-  min-height: 1.65em;
-}
-
-/* ---- Inline elements ---- */
-.preview-inline-code {
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: var(--fill);
-  font: 12px/1.5 ui-monospace, "SF Mono", Consolas, monospace;
-  color: #0369a1;
-}
-:root[data-theme="dark"] .preview-inline-code { color: #38bdf8; }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .preview-inline-code { color: #38bdf8; }
 }
 
 .board-meta {
