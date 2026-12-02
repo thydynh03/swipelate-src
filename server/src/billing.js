@@ -137,8 +137,9 @@ export async function webhook(request, env) {
   const ref = String(data.orderCode ?? "");
   const payment = await env.DB.prepare("SELECT * FROM payments WHERE provider = 'payos' AND provider_ref = ?").bind(ref).first();
   if (!payment || payment.status === "paid") return json({ ok: true });
-  if (Number(data.amount) < payment.amount) {
-    console.log(`payos ${ref}: paid ${data.amount}, expected ${payment.amount}`);
+  const paidAmount = Number(data.amount);
+  if (typeof data.amount === "boolean" || !Number.isSafeInteger(paidAmount) || paidAmount <= 0 || paidAmount < payment.amount) {
+    console.log(`payos ${ref}: invalid or insufficient amount, expected ${payment.amount}`);
     return json({ ok: true });
   }
 

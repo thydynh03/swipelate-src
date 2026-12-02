@@ -113,3 +113,16 @@ test("mobile network refusal does not submit an empty D1 batch", async () => {
  const result=await mobileTranslate(request({items:["Hello"],target:"vi"}),{DB:guarded,MOBILE_TRANSLATION_PROVIDER:"desktop-google",MOBILE_TRANSLATION_DAILY_CHARS:"1"});
  assert.equal(result.status,429);
 });
+
+test("PayOS webhook rejects missing, non-numeric, negative, fractional or insufficient amounts", async () => {
+ for (const badAmount of [undefined, null, "abc", "", 0, -39000, 39000.5, true, 38999]) {
+  const {sqlite,DB}=database();
+  sqlite.exec("INSERT INTO users(id,email,created_at) VALUES(1,'nan@example.test',0)");
+  sqlite.exec("INSERT INTO payments(user_id,provider,provider_ref,plan,amount,currency,status,created_at) VALUES(1,'payos','999','month',39000,'VND','pending',0)");
+  const data = badAmount === undefined ? {orderCode:999,code:"00"} : {orderCode:999,amount:badAmount,code:"00"};
+  const res = await webhook(request({code:"00",success:true,data,signature:await sign("test",data)}),{DB,PAYOS_CHECKSUM_KEY:"test"});
+  assert.equal(res.status,200);
+  assert.equal(sqlite.prepare("SELECT status FROM payments WHERE provider_ref='999'").get().status,"pending");
+  assert.equal(sqlite.prepare("SELECT pro_until FROM users WHERE id=1").get().pro_until,0);
+ }
+});
