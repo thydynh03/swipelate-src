@@ -15,7 +15,6 @@ const name = (path: string) => path.split(/[\\/]/).pop() ?? path;
 /** Translates dropped subtitle files ahead of time, so a player shows them with no delay. */
 export default function Subtitles({ lang = "vi" }: { lang?: AppLanguage }) {
   const t = useT(lang);
-  const isEn = lang === "en";
   const [jobs, setJobs] = useState<Job[]>([]);
   const [over, setOver] = useState(false);
   // Files are translated one after the other, so an online engine is not flooded.
@@ -67,18 +66,16 @@ export default function Subtitles({ lang = "vi" }: { lang?: AppLanguage }) {
               {t.sub_translating(job.done, job.total)}
             </span>
           ) : (
-            <span>{isEn ? "Waiting…" : "Đang chờ…"}</span>
+            <span>{t.subtitles_message_1}</span>
           )}
           {!job.output && !job.error && <progress max={job.total || 1} value={job.done} />}
         </div>
       ))}
-      <h2>{isEn ? "YouTube subtitles" : "Phụ đề YouTube"}</h2>
+      <h2>{t.subtitles_message_2}</h2>
       <p className="hint">
-        {isEn
-          ? "YouTube video subtitles can be fetched with zero latency using the companion extension for Chrome or Edge. The extension runs independently."
-          : "Video YouTube cần một extension cho Chrome hoặc Edge: nó lấy phụ đề tiếng Việt của cả video một lần rồi hiện đúng thời điểm, nên không có độ trễ. Extension chạy độc lập, không cần mở ứng dụng này."}
+        {t.subtitles_message_3}
       </p>
-      <button onClick={() => openUrl(EXTENSION_URL)}>{isEn ? "Install extension for YouTube" : "Cài extension cho YouTube"}</button>
+      <button onClick={() => openUrl(EXTENSION_URL)}>{t.subtitles_message_4}</button>
     </section>
   );
 }

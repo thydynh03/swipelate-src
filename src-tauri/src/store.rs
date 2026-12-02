@@ -67,9 +67,9 @@ fn set_startup(on: bool) -> Result<bool, String> {
         StartupTaskState::Enabled | StartupTaskState::EnabledByPolicy => Ok(true),
         // Turned off in Task Manager or the Settings app: only the user can turn it back on there.
         StartupTaskState::DisabledByUser => {
-            Err("Bạn đã tắt Swipelate trong mục Khởi động của Windows. Bật lại ở Cài đặt › Ứng dụng › Khởi động.".into())
+            Err(crate::i18n::text("Bạn đã tắt Swipelate trong mục Khởi động của Windows. Bật lại ở Cài đặt › Ứng dụng › Khởi động.", "Swipelate is disabled in Windows Startup. Enable it in Settings > Apps > Startup.").into())
         }
-        _ => Err("Windows không cho Swipelate khởi động cùng hệ thống.".into()),
+        _ => Err(crate::i18n::text("Windows không cho Swipelate khởi động cùng hệ thống.", "Windows did not allow Swipelate to start at sign-in.").into()),
     }
 }
 

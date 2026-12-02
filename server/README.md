@@ -45,6 +45,8 @@ Chạy ngay trong worker, nên dùng được cả ở địa chỉ `workers.dev
 
 ## Tài khoản và Swipelate Pro (Trau chuốt)
 
+Quản trị Pro, migration và vận hành: [hướng dẫn chủ dự án](../docs/PRO-ADMIN.md).
+
 Cùng worker, thêm các route (chi tiết: `docs/plan-writing-assist.md` mục 11):
 
 - `POST /auth/start {email}`: gửi mã 6 số (hết hạn 10 phút; mỗi email một lần mỗi phút; mỗi mạng 5 lần mỗi phút).
@@ -80,3 +82,24 @@ npx wrangler deploy
 ```
 
 Sau đó trong my.payos.vn đặt webhook là `https://<địa chỉ worker>/billing/webhook`. Đặt giới hạn chi tiêu hằng tháng trong Anthropic Console.
+
+## API cho Swipelate Mobile
+
+- GET /v1/mobile/languages trả danh sách mã và tên ngôn ngữ tiếng Việt từ Google.
+- POST /v1/mobile/translate nhận {items, source, target}, tối đa 20 mục và 5.000 ký tự mỗi lần. Dùng auto làm đích để chọn Việt → Anh hoặc ngoại ngữ → Việt. Ngân sách UTC hằng ngày chỉ lưu số ký tự.
+- POST /v1/mobile/polish dùng mã phiên, quyền Pro và hạn mức của endpoint desktop. Nhật ký mobile chỉ giữ dữ liệu vận hành và hạn mức.
+
+Chủ dự án cập nhật DB tài khoản bằng schema.sql và MOBILE_DB riêng bằng mobile-beta.sql: `npx wrangler d1 execute swipelate-mobile-beta --config wrangler.mobile-beta.toml --remote --file mobile-beta.sql` (chủ dự án tự chạy). Chỉ provider Google Cloud Translation cần secret GOOGLE_TRANSLATION_KEY; desktop-google của beta không cần key. Đặt MOBILE_TRANSLATION_DAILY_CHARS trong Worker beta. Giá trị 0 tắt dịch trực tuyến. Google Cloud Translation Basic là dịch vụ cung cấp bản dịch. Dùng Worker staging và dữ liệu thử cho đợt QA trước khi cập nhật production.
+
+Công tắc đường dẫn mobile trong `src/index.js` (tắt mặc định trong `wrangler.toml`):
+- `MOBILE_API`: chỉ giá trị `"on"` mới bật các route `/v1/mobile/*`; mọi giá trị khác hoặc chưa đặt đều trả 404 (như route không tồn tại) ngay tại router cho mọi phương thức gồm `OPTIONS`/`HEAD` và mọi biến thể đường dẫn (dấu `/` cuối, chữ hoa/thường, mã hoá phần trăm), trước khi chạm auth, D1 hay AI.
+- `MOBILE_POLISH`: chỉ giá trị `"on"` (và `MOBILE_API = "on"`) mới bật `/v1/mobile/polish`; mặc định `"off"` (404). Các route desktop/web/admin và route dùng chung (`/auth/*`, `/me`) không bị ảnh hưởng.
+
+Kiểm tra API bằng Node 24 từ thư mục repo với node --test server/test/mobile.test.mjs.
+
+
+### Worker mobile beta
+
+Beta dùng Version URL của quick-translate-stats. Upload với cấu hình wrangler.mobile-beta.toml và alias mobile-beta. `wrangler.mobile-beta.toml` đặt `MOBILE_API = "on"` và `MOBILE_POLISH = "off"`. Production tiếp tục chạy phiên bản đã triển khai. MOBILE_DB có schema mobile-beta.sql cho hạn mức dịch. DB dùng chung tài khoản và hạn mức Pro với desktop.
+
+Beta dùng Google Translate không cần khóa như desktop. Sau khi upload, thử cả GET /v1/mobile/languages và POST /v1/mobile/translate. Trần beta hiện tại là 10.000 ký tự tính hạn mức mỗi ngày UTC. Cấu hình Google Cloud Translation áp dụng khi chuyển sang API chính thức.

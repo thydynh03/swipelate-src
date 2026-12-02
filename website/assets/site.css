@@ -1352,8 +1352,31 @@ details p {
   100% { translate: 0 0; }
 }
 
+:root[data-theme="dark"] .s-clip {
+  background:
+    radial-gradient(60% 80% at 15% 20%, #7a3cff 0, transparent 60%),
+    radial-gradient(50% 70% at 85% 15%, #0a6cff 0, transparent 60%),
+    radial-gradient(60% 80% at 70% 90%, #ff5f6d 0, transparent 60%),
+    radial-gradient(60% 80% at 20% 90%, #e07050 0, transparent 60%), #0c0f1a;
+}
+
+:root[data-theme="dark"] .s-glass {
+  border-color: rgba(255, 255, 255, 0.18);
+  background: rgba(28, 28, 32, 0.42);
+  color: rgba(255, 255, 255, 0.92);
+}
+
+:root[data-theme="dark"] .s-find {
+  border-color: rgba(235, 235, 245, 0.14);
+  color: rgba(235, 235, 245, 0.42);
+}
+
+:root[data-theme="dark"] .s-pick {
+  background: rgba(10, 132, 255, 0.5);
+}
+
 @media (prefers-color-scheme: dark) {
-  .s-clip {
+  :root:not([data-theme="light"]) .s-clip {
     background:
       radial-gradient(60% 80% at 15% 20%, #7a3cff 0, transparent 60%),
       radial-gradient(50% 70% at 85% 15%, #0a6cff 0, transparent 60%),
@@ -1361,18 +1384,18 @@ details p {
       radial-gradient(60% 80% at 20% 90%, #e07050 0, transparent 60%), #0c0f1a;
   }
 
-  .s-glass {
+  :root:not([data-theme="light"]) .s-glass {
     border-color: rgba(255, 255, 255, 0.18);
     background: rgba(28, 28, 32, 0.42);
     color: rgba(255, 255, 255, 0.92);
   }
 
-  .s-find {
+  :root:not([data-theme="light"]) .s-find {
     border-color: rgba(235, 235, 245, 0.14);
     color: rgba(235, 235, 245, 0.42);
   }
 
-  .s-pick {
+  :root:not([data-theme="light"]) .s-pick {
     background: rgba(10, 132, 255, 0.5);
   }
 }

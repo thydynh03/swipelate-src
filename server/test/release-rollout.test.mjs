@@ -1,0 +1,111 @@
+import assert from "node:assert/strict";
+import {test} from "node:test";
+import {readFileSync} from "node:fs";
+import {database} from "./database.mjs";
+import worker from "../src/index.js";
+import {sha256} from "../src/util.js";
+const token = "owner-session-token-for-rollout";
+let address = 0;
+async function setup(migrate = true) {
+ const {sqlite, DB} = database();
+ sqlite.exec(readFileSync(new URL("../device-release.sql", import.meta.url), "utf8"));
+ if (migrate) {
+  const sql = readFileSync(new URL("../release-rollout.sql", import.meta.url), "utf8");
+  sqlite.exec(sql); sqlite.exec(sql);
+ }
+ sqlite.prepare("INSERT INTO admin_sessions VALUES(?,?,?)").run(await sha256(token), Date.now(), Date.now()+60000);
+ const ip = "203.0.113." + (++address);
+ return {sqlite, call: (path, body, extra = {}, auth = true) => worker.fetch(new Request("https://test"+path, {
+  method: body ? "POST" : "GET", headers: {"CF-Connecting-IP": ip, ...(auth ? {authorization:"Bearer "+token} : {})},
+  ...(body ? {body:JSON.stringify(body)} : {})
+ }), {DB,...extra})};
+}
+const body = (tag="v0.1.43") => ({tag,action:"promote",reason:"Owner verified",request_id:crypto.randomUUID()});
+const release = tag => ({id:tag === "v0.1.42" ? 42 : 43,tag_name:tag,prerelease:true,published_at:"2026-12-02T00:00:00Z",assets:["Swipelate-Setup-x64.exe","Swipelate-macOS-AppleSilicon.dmg","SHA256SUMS.txt","SHA256SUMS.txt.sig"].map(name=>({name,size:100}))});
+function mock(t, fail=false) {
+ const calls=[];
+ t.mock.method(globalThis,"fetch",async(url, options)=>{
+  calls.push({url,options});
+  if(options.method === "PATCH") return Response.json(fail?{}:{id:Number(url.split("/").at(-1)),prerelease:false},{status:fail?403:200});
+  if(url.endsWith("?per_page=30")) return Response.json([release("v0.1.43"),release("v0.1.42")]);
+  return Response.json(release(url.endsWith("/latest")?"v0.1.42":decodeURIComponent(url.split("/").at(-1))));
+ });
+ return calls;
+}
+test("global stable, device priority, clear and append-only idempotency",async t=>{
+ mock(t); const x=await setup(), b=body();
+ assert.equal((await x.call("/admin/release-rollout",b,{},false)).status,401);
+ assert.equal((await x.call("/admin/releases",null,{},false)).status,401);
+ assert.equal((await x.call("/admin/release-rollout",b)).status,200);
+ assert.equal((await x.call("/admin/release-rollout",b)).status,200);
+ assert.equal((await x.call("/admin/release-rollout",{...b,reason:"changed"})).status,409);
+ assert.equal(x.sqlite.prepare("SELECT count(*) n FROM release_rollout_audit").get().n,1);
+ assert.throws(()=>x.sqlite.exec("UPDATE release_rollout_audit SET reason='x'"),/append-only/);
+ assert.throws(()=>x.sqlite.exec("DELETE FROM release_rollout_result"),/append-only/);
+ const channel=async()=> (await x.call("/update/channel?id=device-12345678")).json();
+ assert.deepEqual(await channel(),{tag:b.tag});
+ const device={device_id:"device-12345678",tag:"v0.1.44-beta.1",reason:"test",request_id:crypto.randomUUID()};
+ await x.call("/admin/device-release",device);
+ assert.deepEqual(await channel(),{tag:device.tag});
+ await x.call("/admin/device-release",{...device,tag:"stable",request_id:crypto.randomUUID()});
+ assert.deepEqual(await channel(),{tag:b.tag});
+ await x.call("/admin/release-rollout",{...body("v0.1.42"),action:"rollback"});
+ assert.deepEqual(await channel(),{tag:"v0.1.42"});
+});
+test("GitHub promotion is server-only and retries do not re-promote old requests",async t=>{
+ const calls=mock(t), x=await setup(), b=body(), extra={GITHUB_RELEASE_TOKEN:"never-return-this"};
+ const r=await (await x.call("/admin/release-rollout",b,extra)).json();
+ assert.equal(r.github_status,"synced");
+ await x.call("/admin/release-rollout",{...body("v0.1.42"),action:"rollback"},extra);
+ await x.call("/admin/release-rollout",b,extra);
+ const patches=calls.filter(c=>c.options.method==="PATCH");
+ assert.equal(patches.length,2);
+ assert.equal(patches[0].url,"https://api.github.com/repos/thydynh03/swipelate/releases/43");
+ assert.deepEqual(JSON.parse(patches[0].options.body),{prerelease:false,make_latest:"true"});
+ assert.equal(patches[0].options.headers.Authorization,"Bearer never-return-this");
+ const listed=await (await x.call("/admin/releases",null,extra)).json();
+ assert.equal(listed.releases[0].signature,true);
+ assert.equal(listed.releases[1].latest,true);
+ assert.ok(!JSON.stringify(listed).includes(extra.GITHUB_RELEASE_TOKEN));
+});
+test("failed GitHub sync preserves stable and records explicit failure",async t=>{
+ mock(t,true); const x=await setup();
+ const r=await (await x.call("/admin/release-rollout",body(),{GITHUB_RELEASE_TOKEN:"secret"})).json();
+ assert.equal(r.github_status,"failed");
+ assert.equal(x.sqlite.prepare("SELECT tag FROM release_rollout").get().tag,"v0.1.43");
+ assert.equal(x.sqlite.prepare("SELECT status FROM release_rollout_result").get().status,"failed");
+});
+test("missing migration and malformed requests fail without publishing",async t=>{
+ const calls=mock(t), x=await setup(false);
+ assert.equal((await x.call("/admin/release-rollout",body())).status,503);
+ const list=await (await x.call("/admin/releases")).json(); assert.equal(list.editable,false);
+ assert.deepEqual(await (await x.call("/update/channel?id=device-12345678")).json(),{});
+ for(const change of [{reason:" "},{tag:"../x"},{request_id:"bad"},{action:"other"}])
+  assert.equal((await x.call("/admin/release-rollout",{...body(),...change})).status,400);
+ assert.equal(calls.filter(c=>c.options.method==="PATCH").length,0);
+});
+test("pending rollout blocks a different request and exposes pending for retry",async t=>{
+ mock(t); const x=await setup(), b=body();
+ x.sqlite.prepare("INSERT INTO release_rollout_audit(request_id,actor,action,reason,before_value,after_value,github,at) VALUES(?,?,?,?,?,?,?,?)").run(b.request_id,await sha256(token),b.action,b.reason,"",b.tag,1,Date.now());
+ assert.equal((await (await x.call("/admin/release-rollout",b)).json()).github_status,"pending");
+ assert.equal((await x.call("/admin/release-rollout",body("v0.1.42"))).status,409);
+});
+
+test("incomplete assets, drafts and non-older rollbacks never mutate stable",async t=>{
+ const x=await setup();
+ for(const change of [{assets:[]},{draft:true},{tag_name:"v0.1.41"}]) {
+  t.mock.method(globalThis,"fetch",async()=>Response.json({...release("v0.1.43"),...change}));
+  assert.equal((await x.call("/admin/release-rollout",body())).status,400);
+ }
+ mock(t);
+ assert.equal((await x.call("/admin/release-rollout",{...body(),action:"rollback"})).status,400);
+ assert.equal(x.sqlite.prepare("SELECT count(*) n FROM release_rollout_audit").get().n,0);
+});
+
+test("concurrent identical requests apply and publish once",async t=>{
+ const calls=mock(t), x=await setup(), b=body(), extra={GITHUB_RELEASE_TOKEN:"test-secret"};
+ const results=await Promise.all([x.call("/admin/release-rollout",b,extra),x.call("/admin/release-rollout",b,extra)]);
+ assert.ok(results.every(r=>r.status===200));
+ assert.equal(calls.filter(c=>c.options.method==="PATCH").length,1);
+ assert.equal(x.sqlite.prepare("SELECT count(*) n FROM release_rollout_audit").get().n,1);
+});

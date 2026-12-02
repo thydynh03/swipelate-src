@@ -51,11 +51,25 @@ namespace_id = "1004"
 
 # Biến không bí mật. Bí mật đặt bằng `npx wrangler secret put <TÊN>`:
 #   ANTHROPIC_KEY, RESEND_KEY, PAYOS_CLIENT_ID, PAYOS_API_KEY, PAYOS_CHECKSUM_KEY, ADMIN_PIN
+[[ratelimits]]
+name = "MOBILE_TRANSLATION_LIMITER"
+namespace_id = "1005"
+
+  [ratelimits.simple]
+  limit = 30
+  period = 60
+
 [vars]
+# "on" enables /v1/mobile/* routes; anything else or unset keeps them off (404).
+MOBILE_API = "off"
+# "on" enables /v1/mobile/polish (requires MOBILE_API = "on" as well).
+MOBILE_POLISH = "off"
+# Set a daily character ceiling explicitly before enabling the mobile beta.
+MOBILE_TRANSLATION_DAILY_CHARS = "0"
 MAIL_PROVIDER = "resend"
 MAIL_FROM = "Swipelate <no-reply@swipelate.com>"
 PUBLIC_SITE = "https://swipelate.com"
-# Số ngày giữ nhật ký Trau chuốt (polish_logs) cho trang quản trị.
+# Số ngày giữ metadata Trau chuốt (polish_logs); không ghi nội dung mới.
 LOG_DAYS = "7"
 # Email nhận thông báo khi có tin liên hệ mới (không phải bí mật). Để trống thì không gửi.
 CONTACT_NOTIFY = "thihtktk03@gmail.com"
@@ -63,3 +77,12 @@ CONTACT_NOTIFY = "thihtktk03@gmail.com"
 POLISH_PAUSED = "0"
 # Trần chi phí AI mỗi tài khoản mỗi tháng (USD) cho 3.000 lượt; gói thêm lượt nâng theo tỉ lệ.
 COST_CAP_USD = "0.8"
+# "1" bật email nhắc hết hạn Pro (3 ngày trước pro_until); mặc định tắt.
+EXPIRY_REMINDER = "0"
+# Số tài khoản mới tối đa được nhận lượt dùng thử mỗi mạng mỗi ngày.
+TRIAL_DAILY_NETWORK_CAP = "3"
+# Tổng số mã OTP gửi qua email tối đa mỗi ngày trên toàn hệ thống.
+OTP_DAILY_CAP = "200"
+
+[triggers]
+crons = ["0 3 * * *"]

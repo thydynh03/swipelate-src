@@ -40,3 +40,21 @@ export function codeMessage(email, code) {
     html: `<p>Mã đăng nhập Swipelate của bạn là</p><p style="font-size:28px;font-weight:700;letter-spacing:4px">${code}</p><p>Mã hết hạn sau 10 phút. Nếu bạn không yêu cầu mã này, hãy bỏ qua email.</p><p style="color:#666">Your Swipelate sign-in code is ${code}. It expires in 10 minutes.</p>`,
   };
 }
+
+export function expiryReminderMessage(email, proUntil, siteUrl = "https://swipelate.com") {
+  const safeEmail = email.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const dateStr = new Date(proUntil).toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
+  const pricingUrl = `${String(siteUrl || "https://swipelate.com").replace(/\/+$/, "")}/pricing.html`;
+  return {
+    to: email,
+    subject: `Gói Swipelate Pro của bạn sắp hết hạn (${dateStr})`,
+    text:
+      `Gói Swipelate Pro của tài khoản ${email} sẽ hết hạn vào ngày ${dateStr} (giờ Việt Nam).\n\n` +
+      `Bạn có thể gia hạn bất cứ lúc nào tại ${pricingUrl} hoặc trong ứng dụng Swipelate (Cài đặt → Tài khoản) để tiếp tục sử dụng không gián đoạn.\n\n` +
+      `Nếu bạn đã gia hạn rồi, vui lòng bỏ qua email này.`,
+    html:
+      `<p>Gói <strong>Swipelate Pro</strong> của tài khoản <code>${safeEmail}</code> sẽ hết hạn vào ngày <strong>${dateStr}</strong> (giờ Việt Nam).</p>` +
+      `<p>Bạn có thể gia hạn tại <a href="${pricingUrl}">${pricingUrl}</a> hoặc trong ứng dụng Swipelate (<strong>Cài đặt → Tài khoản</strong>) để tiếp tục sử dụng không gián đoạn.</p>` +
+      `<p style="color:#666">Nếu bạn đã gia hạn rồi, vui lòng bỏ qua email này.</p>`,
+  };
+}

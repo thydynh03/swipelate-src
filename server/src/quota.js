@@ -4,6 +4,7 @@
 // GRACE_DAYS after Pro ends a smaller daily allowance is left.
 
 import { text } from "./messages.js";
+import { missingTable } from "./plans.js";
 
 export const TRIAL = 30;
 export const MONTHLY_LIMIT = 3000;
@@ -43,13 +44,34 @@ export function resets(now = Date.now()) {
  */
 export async function quota(env, user, now = Date.now(), open = false) {
   const kind = isPro(user, now) ? "pro" : open ? "open" : inGrace(user, now) ? "grace" : "trial";
-  const start = Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth(), 1);
-  const [used, today, topups] = await env.DB.batch([
+  const usage = () => [
     env.DB.prepare("SELECT calls, input_tokens, output_tokens FROM usage WHERE user_id = ? AND month = ?").bind(user.id, month(now)),
     env.DB.prepare("SELECT calls FROM usage_daily WHERE user_id = ? AND day = ?").bind(user.id, day(now)),
-    env.DB.prepare("SELECT COUNT(*) AS n FROM payments WHERE user_id = ? AND plan = 'topup' AND status = 'paid' AND paid_at >= ? AND paid_at < ?")
-      .bind(user.id, start, resets(now).month),
-  ]);
+  ];
+  let rows;
+  try {
+    // A paid top-up with no paid_at is the durable pre-migration marker for
+    // an inactive Pro purchase. Recover it even if the webhook is never retried.
+    await env.DB.prepare(`INSERT OR IGNORE INTO topup_credits(payment_id, month)
+      SELECT id, NULL FROM payments WHERE user_id=? AND plan='topup'
+      AND status='paid' AND paid_at IS NULL`).bind(user.id).run();
+    // Claim deferred credits only once, during an active Pro period (including
+    // activation by promo/admin). The conditional UPDATE is safe under retries.
+    if (kind === "pro") await env.DB.prepare(`UPDATE topup_credits SET month=?
+      WHERE month IS NULL AND payment_id IN
+        (SELECT id FROM payments WHERE user_id=? AND status='paid')`).bind(month(now), user.id).run();
+    rows = await env.DB.batch([...usage(),
+      env.DB.prepare("SELECT COUNT(*) AS n FROM payments p LEFT JOIN topup_credits c ON c.payment_id=p.id WHERE p.user_id = ? AND p.plan = 'topup' AND p.status = 'paid' AND CASE WHEN c.payment_id IS NULL THEN strftime('%Y-%m', p.paid_at / 1000, 'unixepoch') ELSE c.month END = ?")
+        .bind(user.id, month(now)),
+    ]);
+  } catch (error) {
+    if (!missingTable(error)) throw error;
+    rows = await env.DB.batch([...usage(),
+      env.DB.prepare("SELECT COUNT(*) AS n FROM payments WHERE user_id=? AND plan='topup' AND status='paid' AND strftime('%Y-%m', paid_at / 1000, 'unixepoch')=?")
+        .bind(user.id, month(now)),
+    ]);
+  }
+  const [used, today, topups] = rows;
   const u = used.results[0] ?? {};
   const extra = (topups.results[0]?.n ?? 0) * TOPUP_CALLS;
   const limit = MONTHLY_LIMIT + extra;

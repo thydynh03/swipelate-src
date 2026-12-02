@@ -1,6 +1,8 @@
 //! OS-specific pieces: reading the selection, the global mouse hook and the
 //! non-activating overlay window. Each OS module exposes the same functions.
 
+pub(crate) mod diagnostics;
+
 use serde::Serialize;
 
 /// A screen capture returned no image. Live capture may retry this briefly;
@@ -10,7 +12,7 @@ pub(crate) struct CaptureUnavailable;
 
 impl std::fmt::Display for CaptureUnavailable {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("không chụp được màn hình")
+        f.write_str(crate::i18n::text("không chụp được màn hình", "could not capture the screen"))
     }
 }
 
@@ -70,10 +72,36 @@ pub struct Selection {
     pub context: Option<String>,
 }
 
+/// Text and optional HTML captured from the clipboard via the copy fallback.
+#[derive(Clone, Debug)]
+pub struct Copied {
+    pub text: String,
+    pub html: Option<String>,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub enum MouseEvent {
     LeftDown { x: i32, y: i32 },
     LeftUp { x: i32, y: i32 },
     OtherDown { x: i32, y: i32 },
     Wheel { x: i32, y: i32 },
+}
+
+pub(crate) fn non_empty_selection(text: String, rect: Option<Rect>, context: Option<String>) -> Option<Selection> {
+    (!crate::text::clean(&text).is_empty()).then_some(Selection { text, rect, context })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn whitespace_or_invisible_selection_is_none() {
+        assert!(non_empty_selection("".into(), None, None).is_none());
+        assert!(non_empty_selection("   \t\r\n ".into(), None, None).is_none());
+        assert!(non_empty_selection("\u{fffc}\u{200b}".into(), None, None).is_none());
+
+        let kept = non_empty_selection("word ".into(), None, None).unwrap();
+        assert_eq!(kept.text, "word ");
+    }
 }

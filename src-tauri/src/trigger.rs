@@ -94,7 +94,7 @@ pub fn run_hover(app: AppHandle) {
             let settings = state.settings.read();
             (settings.hover_translate, settings.hover_sentence)
         };
-        if !enabled || !platform::hover_modifier_down() {
+        if !enabled || crate::PAUSED.load(std::sync::atomic::Ordering::SeqCst) || !platform::hover_modifier_down() {
             handled = false;
             continue;
         }
@@ -115,7 +115,7 @@ pub fn run_hover(app: AppHandle) {
             platform::word_at(position.0, position.1)
         };
         if let Some(found) = found {
-            log(format!("hover: {:?} rect={:?}", popup::preview(&found.text), found.rect));
+            log(format!("hover: {} chars, rect={}", found.text.chars().count(), found.rect.is_some()));
             popup::translate_text(&app, found.text, found.rect);
         }
     }
@@ -154,8 +154,9 @@ fn on_selection_gesture(app: &AppHandle, x: i32, y: i32) {
         }
         match platform::selection_via_accessibility() {
             Some(selection) => {
-                log(format!("gesture: accessibility text={:?} rect={:?}", popup::preview(&selection.text), selection.rect));
-                if instant {
+                log(format!("gesture: accessibility {} chars, rect={}", selection.text.chars().count(), selection.rect.is_some()));
+                if state.gesture.load(Ordering::SeqCst) != gesture_id { return; }
+                if instant && !crate::PAUSED.load(Ordering::SeqCst) {
                     // Straight to the translation, placed like the shortcut does.
                     log("gesture: translating at once");
                     let pointer = platform::Rect { left: x, top: y - 10, right: x, bottom: y + 12 };
@@ -168,6 +169,7 @@ fn on_selection_gesture(app: &AppHandle, x: i32, y: i32) {
             // says "text", so dragging windows or files stays quiet.
             None if text_cursor => {
                 log("gesture: no accessibility text, text cursor -> copy on click");
+                if state.gesture.load(Ordering::SeqCst) != gesture_id { return; }
                 popup::show_icon(&app, Pending::NeedCopy, x, y, None);
             }
             None => {}

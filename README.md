@@ -44,7 +44,9 @@ Offline dịch câu tốt. Từ đơn tiếng Anh được tra trong từ điể
 
 ## Phát triển
 
-Cần Node 20+, pnpm, Rust (stable) và trên Windows là MSVC Build Tools + WebView2.
+Từ 0.1.43, phím tắt từng dùng để thoát chuyển thành tạm dừng/bật lại; cấu hình `quit_hotkey` cũ được giữ để không mất phím đã chọn. Muốn thoát hoàn toàn, dùng menu khay → Thoát.
+
+Cần Node 24+, pnpm, Rust (stable) và trên Windows là MSVC Build Tools + WebView2.
 
 ```bash
 pnpm install

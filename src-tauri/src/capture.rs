@@ -54,6 +54,7 @@ pub fn start(app: &AppHandle) {
 
 #[tauri::command]
 pub fn capture_cancel(app: AppHandle) {
+    let _lifecycle = CAPTION_LIFECYCLE.lock();
     end_live(&app);
     SESSION.fetch_add(1, Ordering::SeqCst);
     if let Some(window) = app.get_webview_window(LABEL) {
@@ -74,24 +75,48 @@ pub fn capture_region(app: AppHandle, x: i32, y: i32, width: i32, height: i32) {
     std::thread::spawn(move || {
         // Let the overlay disappear from the screen before grabbing pixels.
         std::thread::sleep(std::time::Duration::from_millis(180));
-        // Save the captured screenshot into the system clipboard so the user can paste it.
-        if let Err(error) = platform::copy_screenshot(rect) {
-            log(format!("copy_screenshot error: {error:#}"));
-        }
+        // Capture only into memory. The popup owns these pixels until replaced/closed.
+        let image = platform::pixels(rect).and_then(|(pixels, width, height)| ocr_image(pixels, width, height));
         let models = crate::engine::offline::models_dir(&app);
         let vietnamese = crate::engine::ocr_vi::installed(&models).then_some(models.as_path());
         match platform::ocr_lines(rect, vietnamese).map(join_lines) {
             Ok(text) if !text.trim().is_empty() => {
-                log(format!("ocr: {:?}", popup::preview(&text)));
-                popup::translate_text(&app, text, Some(rect));
+                log(format!("ocr: {} chars", text.chars().count()));
+                popup::translate_ocr(&app, text, rect, image);
             }
-            Ok(_) => popup::show_error(&app, "Không nhận ra chữ trong vùng đã chọn.", Some(rect)),
+            Ok(_) => popup::show_error(&app, crate::i18n::text("Không nhận ra chữ trong vùng đã chọn.", "No text was recognized in the selected region."), Some(rect)),
             Err(error) => {
-                log(format!("ocr failed: {error:#}"));
-                popup::show_error(&app, &format!("OCR lỗi: {error}"), Some(rect));
+                log(format!("ocr failed: {}", crate::safe_error(error.as_ref())));
+                popup::show_error(&app, &crate::ui_format!("OCR lỗi: {error}", "OCR error: {error}"), Some(rect));
             }
         }
     });
+}
+
+fn ocr_image(mut pixels: Vec<u8>, width: i32, height: i32) -> Option<arboard::ImageData<'static>> {
+    let width = usize::try_from(width).ok()?;
+    let height = usize::try_from(height).ok()?;
+    if width == 0 || height == 0 || width.checked_mul(height)?.checked_mul(4)? != pixels.len() {
+        return None;
+    }
+    for pixel in pixels.chunks_exact_mut(4) {
+        pixel.swap(0, 2);
+        pixel[3] = 255;
+    }
+    Some(arboard::ImageData { width, height, bytes: std::borrow::Cow::Owned(pixels) })
+}
+
+#[cfg(test)]
+mod image_tests {
+    use super::*;
+    #[test]
+    fn captured_bgra_becomes_owned_rgba_without_clipboard_access() {
+        let image = ocr_image(vec![10, 20, 30, 0], 1, 1).unwrap();
+        assert_eq!(image.bytes.as_ref(), &[30, 20, 10, 255]);
+        assert!(ocr_image(vec![0; 3], 1, 1).is_none());
+        assert!(ocr_image(vec![], -1, 1).is_none());
+        assert!(ocr_image(vec![], 0, 1).is_none());
+    }
 }
 
 /// OCR lines of one paragraph are wrapped sentences: join them for translation.
@@ -277,7 +302,7 @@ pub fn start_window(app: &AppHandle) {
         let blocks = match read_blocks(target, &settings, &models) {
             Ok(blocks) => blocks,
             Err(error) => {
-                log(format!("window ocr failed: {error:#}"));
+                log(format!("window ocr failed: {}", crate::safe_error(error.as_ref())));
                 popup::show_error(&app, &format!("OCR lỗi: {error}"), None);
                 return;
             }
@@ -313,15 +338,21 @@ static LIVE: AtomicBool = AtomicBool::new(false);
 /// Whether the overlay is asking what live mode should follow.
 static CHOOSING: AtomicBool = AtomicBool::new(false);
 /// The session of the newest listener, and whether the app opened the captions for it.
+static CAPTION_LIFECYCLE: Mutex<()> = Mutex::new(());
 static LISTENER: AtomicU64 = AtomicU64::new(0);
 static CAPTIONS_OPENED: AtomicBool = AtomicBool::new(false);
 
 /// Leaves Windows' captions as they were found: back in place, and closed
 /// when the app had opened them. Also called when the app quits.
 pub fn leave_captions() {
+    let _lifecycle = CAPTION_LIFECYCLE.lock();
+    leave_captions_owned(LISTENER.load(Ordering::SeqCst));
+}
+
+fn leave_captions_owned(session: u64) {
     platform::hide_live_captions(false);
     if CAPTIONS_OPENED.swap(false, Ordering::SeqCst) {
-        platform::close_live_captions();
+        platform::close_live_captions_owned(session);
     }
 }
 /// How often the screen is compared with the last reading.
@@ -354,6 +385,11 @@ fn end_live(app: &AppHandle) {
 
 /// The live shortcut: switches live translation off when it runs, otherwise
 /// asks whether to follow the whole screen or a region the user drags.
+/// Ends live translation, or the chooser before it, when either is on.
+pub fn stop(app: &AppHandle) {
+    capture_cancel(app.clone());
+}
+
 pub fn toggle_live(app: &AppHandle) {
     if LIVE.load(Ordering::SeqCst) {
         end_live(app);
@@ -678,7 +714,8 @@ impl Listening {
 /// into text, and the translation of the latest sentences is shown next to them.
 #[tauri::command]
 pub fn live_listen(app: AppHandle, language: Option<String>) {
-    if !CHOOSING.swap(false, Ordering::SeqCst) {
+    let _lifecycle = CAPTION_LIFECYCLE.lock();
+    if crate::PAUSED.load(Ordering::SeqCst) || !CHOOSING.swap(false, Ordering::SeqCst) {
         return;
     }
     let Some(window) = app.get_webview_window(LABEL) else { return };
@@ -688,7 +725,8 @@ pub fn live_listen(app: AppHandle, language: Option<String>) {
     if download {
         log(format!("live: speech pack for {language:?} missing, Live Captions offers the download"));
     }
-    let opened = match platform::start_live_captions() {
+    let session = SESSION.fetch_add(1, Ordering::SeqCst) + 1;
+    let opened = match platform::start_live_captions_owned(session) {
         Ok(opened) => opened,
         Err(error) => {
             let _ = window.hide();
@@ -696,8 +734,11 @@ pub fn live_listen(app: AppHandle, language: Option<String>) {
             return;
         }
     };
+    if crate::PAUSED.load(Ordering::SeqCst) || SESSION.load(Ordering::SeqCst) != session {
+        if opened { platform::close_live_captions_owned(session); }
+        return;
+    }
     let screen = *SCREEN.lock();
-    let session = SESSION.fetch_add(1, Ordering::SeqCst) + 1;
     LIVE.store(true, Ordering::SeqCst);
     platform::hide_overlay(&window);
     let _ = window.set_ignore_cursor_events(true);
@@ -733,8 +774,10 @@ const LISTEN_SETTLE: Duration = Duration::from_millis(600);
 const LISTEN_SILENCE: Duration = Duration::from_secs(6);
 
 fn listen(app: AppHandle, session: u64, screen: Rect) {
+    // Pin the foreground app profile for this listening session.
+    let settings = crate::effective(&app);
     // Only the translation is wanted: the captions listen from outside the screen.
-    let hide = app.state::<crate::AppState>().settings.read().listen_hide_captions && !DOWNLOADING.load(Ordering::SeqCst);
+    let hide = settings.listen_hide_captions && !DOWNLOADING.load(Ordering::SeqCst);
     let models = crate::engine::offline::models_dir(&app);
     let alive = || SESSION.load(Ordering::SeqCst) == session;
     let mut listening = Listening::new(Instant::now());
@@ -744,6 +787,16 @@ fn listen(app: AppHandle, session: u64, screen: Rect) {
 
     while alive() {
         std::thread::sleep(LISTEN_TICK);
+        if !alive() { break; }
+        if let Some(error) = platform::live_captions_error(session) {
+            let _lifecycle = CAPTION_LIFECYCLE.lock();
+            if alive() {
+                end_live(&app);
+                leave_captions_owned(session);
+                popup::show_error(&app, &error, None);
+            }
+            break;
+        }
         let Some(caption) = platform::live_captions() else {
             if hide {
                 // Still starting, with nothing heard yet: out of sight already.
@@ -764,16 +817,15 @@ fn listen(app: AppHandle, session: u64, screen: Rect) {
             heard = caption.text.clone();
             changed = Instant::now();
             if std::env::var_os("QT_LISTEN_TRACE").is_some() {
-                log(format!("listen: heard {:?}", heard.chars().rev().take(70).collect::<Vec<_>>().into_iter().rev().collect::<String>()));
+                log(format!("listen: heard {} chars", heard.chars().count()));
             }
         }
-        let settings = crate::effective(&app);
         let text = listening.hear(&caption.text, Instant::now(), |text| {
             let started = Instant::now();
             let translated = tauri::async_runtime::block_on(crate::engine::translate_text(&settings, &models, text))
                 .map(|found| found.text)
                 .unwrap_or_default();
-            log(format!("listen: {:?} in {} ms", popup::preview(text), started.elapsed().as_millis()));
+            log(format!("listen: {} chars in {} ms", text.chars().count(), started.elapsed().as_millis()));
             translated
         });
 
@@ -799,42 +851,25 @@ fn listen(app: AppHandle, session: u64, screen: Rect) {
         if alive() && shown.as_ref() != Some(&frame) {
             if std::env::var_os("QT_LISTEN_TRACE").is_some() {
                 let text = frame.first().map(|block| block.text.as_str()).unwrap_or("");
-                log(format!("listen: showing {text:?}, {} ms after the captions changed", changed.elapsed().as_millis()));
+                log(format!("listen: showing {} chars, {} ms after the captions changed", text.chars().count(), changed.elapsed().as_millis()));
             }
             let _ = app.emit_to(LABEL, "live-frame", frame.clone());
             shown = Some(frame);
         }
     }
     // Unless a newer listener has taken the captions over meanwhile.
+    let _lifecycle = CAPTION_LIFECYCLE.lock();
     if LISTENER.load(Ordering::SeqCst) == session {
-        leave_captions();
+        leave_captions_owned(session);
     }
 }
 
-/// Translations of earlier live sessions, per engine and language, so text
-/// that returns (menus, items, repeated lines of a game) needs no request.
-fn memory_path(app: &AppHandle) -> Option<std::path::PathBuf> {
-    Some(app.path().app_data_dir().ok()?.join("live-memory.json"))
-}
-
-type Memory = HashMap<String, HashMap<String, String>>;
-
-fn load_memory(app: &AppHandle, scope: &str) -> HashMap<String, String> {
-    let all: Option<Memory> =
-        memory_path(app).and_then(|path| std::fs::read(path).ok()).and_then(|bytes| serde_json::from_slice(&bytes).ok());
-    all.and_then(|mut all| all.remove(scope)).unwrap_or_default()
-}
-
-fn save_memory(app: &AppHandle, scope: &str, cache: &HashMap<String, String>) {
-    let Some(path) = memory_path(app) else { return };
-    let mut all: Memory = std::fs::read(&path).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
-    // Failed texts are remembered as empty only for the session.
-    let kept = cache.iter().filter(|(_, translation)| !translation.is_empty()).map(|(text, translation)| (text.clone(), translation.clone()));
-    all.insert(scope.to_string(), kept.take(LIVE_CACHE).collect());
-    if let Ok(json) = serde_json::to_vec(&all) {
-        if let Err(error) = std::fs::write(&path, json) {
-            log(format!("live: memory not saved: {error}"));
-        }
+/// Remove caches written by earlier releases; live translations now stay in RAM.
+pub fn remove_legacy_memory(app: &AppHandle) {
+    let _ = std::fs::remove_file(crate::settings::data_dir(app).join("live-memory.json"));
+    // Old releases bypassed data_dir (including its debug override).
+    if let Ok(dir) = app.path().app_data_dir() {
+        let _ = std::fs::remove_file(dir.join("live-memory.json"));
     }
 }
 
@@ -960,10 +995,7 @@ fn backdrop(picture: &(Vec<u8>, i32, i32), rect: Rect) -> Option<String> {
 /// while an engine answers.
 fn follow(app: AppHandle, session: u64, screen: Rect, target: Rect) {
     let models = crate::engine::offline::models_dir(&app);
-    let settings = crate::effective(&app);
-    let scope = format!("{}|{}", settings.engine, settings.primary_lang);
-    let cache = Arc::new(Mutex::new(load_memory(&app, &scope)));
-    log(format!("live: {} translations remembered", cache.lock().len()));
+    let cache = Arc::new(Mutex::new(HashMap::new()));
     let watched = watch(session, screen, target, &models, &cache, || crate::effective(&app), |frame| {
         let _ = app.emit_to(LABEL, "live-frame", frame);
     });
@@ -975,10 +1007,9 @@ fn follow(app: AppHandle, session: u64, screen: Rect, target: Rect) {
         if LIVE.swap(false, Ordering::SeqCst) {
             hide_live_overlay(&app);
         }
-        log(format!("live ocr failed: {error:#}"));
+        log(format!("live ocr failed: {}", crate::safe_error(error.as_ref())));
         popup::show_error(&app, &format!("OCR lỗi: {error}"), None);
     }
-    save_memory(&app, &scope, &cache.lock());
 }
 
 /// A missing image can be temporary while windows are reordered. Retry only
@@ -1092,8 +1123,7 @@ fn watch(
             wanted = texts.iter().filter(|text| stable || eager || previous.contains(*text)).cloned().collect();
             if std::env::var_os("QT_LIVE_TRACE").is_some() {
                 let state = if stable { "still" } else { "moving" };
-                let texts: Vec<&str> = blocks.iter().map(|block| block.text.as_str()).collect();
-                log(format!("live: read {texts:?} in {} ms ({state}), {} may be translated", started.elapsed().as_millis(), wanted.len()));
+                log(format!("live: read {} blocks in {} ms ({state}), {} may be translated", blocks.len(), started.elapsed().as_millis(), wanted.len()));
             }
             previous = texts;
         }

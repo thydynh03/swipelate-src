@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Thống kê Swipelate</title>
-  <meta name="description" content="Lượt tải và số người dùng Swipelate, lấy trực tiếp từ GitHub Releases và máy chủ thống kê ẩn danh.">
+  <title>Quản trị Swipelate</title>
+  <meta name="description" content="Bảng điều khiển quản trị Swipelate: người dùng, gói Pro, thanh toán, lượt tải, liên hệ và nhật ký AI.">
   <meta name="robots" content="noindex">
   <meta name="theme-color" content="#c03546">
   <link rel="icon" href="favicon.ico" sizes="any">
@@ -18,8 +18,8 @@
   <noscript>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap">
   </noscript>
-  <link rel="stylesheet" href="assets/site.css?v=0.1.27">
-  <link rel="stylesheet" href="assets/stats.css?v=0.1.39">
+  <link rel="stylesheet" href="assets/site.css?v=0.1.43">
+  <link rel="stylesheet" href="assets/stats.css?v=0.1.43">
   <script>
     (function(){
       const t = localStorage.getItem("swipelate-theme");
@@ -30,231 +30,768 @@
       }
     })();
   </script>
-  <script src="assets/theme-i18n.js?v=0.1.41" defer></script>
+  <script src="assets/theme-i18n.js?v=0.1.43" defer></script>
 </head>
-<body data-page="stats">
-  <header class="top">
-    <a class="brand" href="./" aria-label="Swipelate, trang chủ">
-      <img src="assets/icon.svg" alt="Swipelate Logo" width="28" height="28" decoding="async">
-      <span>Swipelate</span>
-    </a>
-    <nav class="nav" aria-label="Điều hướng chính">
-      <a href="./" data-i18n="nav-home">Trang chủ</a>
-      <a href="docs.html" data-i18n="nav-docs">Tài liệu</a>
-      <a href="stats.html" aria-current="page" data-i18n="nav-stats">Thống kê</a>
-    </nav>
-    <div class="top-controls">
-      <div class="lang-switch" role="group" aria-label="Ngôn ngữ / Language">
-        <button class="lang-btn active" data-lang="vi" type="button" title="Tiếng Việt">VI</button>
-        <button class="lang-btn" data-lang="en" type="button" title="English">EN</button>
-      </div>
-      <button class="theme-btn" id="theme-toggle" type="button" aria-label="Chuyển giao diện sáng/tối" title="Chuyển giao diện sáng/tối">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
-      </button>
-    </div>
-  </header>
+<body data-page="stats" class="admin-body">
+  <a class="skip" href="#dash" data-i18n="nav-skip">Chuyển tới nội dung</a>
 
-  <!-- Behind the admin PIN: the server refuses every admin API without the session it gives. -->
-  <section class="gate" id="gate" hidden>
-    <form class="gate-card" id="gate-form">
-      <span class="gate-icon" aria-hidden="true">
-        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
-      </span>
-      <h1>Trang quản trị</h1>
-      <p>Nhập PIN quản trị để xem thống kê và quản lý gói Pro.</p>
-      <input id="gate-pin" type="password" autocomplete="current-password" maxlength="64" placeholder="PIN" aria-label="PIN" required>
-      <button class="gate-submit" id="gate-submit" type="submit">Đăng nhập</button>
-      <p class="gate-error" id="gate-error" role="alert"></p>
-    </form>
-  </section>
+  <div class="admin-shell" id="app-shell">
+    <div class="sidebar-backdrop" id="sidebar-backdrop" hidden></div>
 
-  <main class="dash viz-root" id="dash" hidden>
-    <div class="dash-head">
-      <div>
-        <h1 data-i18n="stats-title">Thống kê</h1>
-        <p class="sub" data-i18n="stats-sub">Số liệu thật, đọc trực tiếp khi mở trang. <span id="updated"></span></p>
-      </div>
-      <button class="ghost-btn" id="refresh" type="button" data-i18n="stats-refresh">Làm mới</button>
-    </div>
-
-    <!-- Downloads -->
-    <section class="block" aria-labelledby="h-dl">
-      <div class="block-head">
-        <h2 id="h-dl" data-i18n="stats-dl-title">Lượt tải bộ cài</h2>
-        <span class="source" data-i18n="stats-dl-source">Nguồn: GitHub Releases, gồm cả lượt tự cập nhật</span>
-      </div>
-      <div class="tiles" id="dl-tiles" aria-busy="true">
-        <div class="tile"><span class="label" data-i18n="stats-total-dl">Tổng lượt tải</span><b class="value" data-k="total"></b><span class="meta" data-k="total-meta"></span></div>
-        <div class="tile"><span class="label" data-i18n="stats-latest-ver">Bản mới nhất</span><b class="value" data-k="latest"></b><span class="meta" data-k="latest-meta"></span></div>
-        <div class="tile"><span class="label" data-i18n="stats-win-dl">Windows</span><b class="value" data-k="win"></b><span class="meta" data-k="win-meta"></span></div>
-        <div class="tile"><span class="label" data-i18n="stats-mac-dl">macOS</span><b class="value" data-k="mac"></b><span class="meta" data-k="mac-meta"></span></div>
+    <aside class="admin-sidebar" id="admin-sidebar" aria-label="Điều hướng quản trị" hidden>
+      <div class="sidebar-head">
+        <a class="sidebar-brand" href="#/overview">
+          <img src="assets/icon.svg" alt="Swipelate" width="26" height="26" decoding="async">
+          <span class="sidebar-brand-text">
+            <strong>Swipelate</strong>
+            <small data-i18n="adm-portal-sub">Cổng quản trị</small>
+          </span>
+        </a>
+        <button class="icon-btn sidebar-close" id="sidebar-close" type="button" aria-label="Đóng menu">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
       </div>
 
-      <figure class="card">
-        <figcaption>
-          <span class="card-title" data-i18n="stats-dl-version-title">Lượt tải theo phiên bản</span>
-          <span class="legend" aria-hidden="true"><i class="sw s1"></i>Windows <i class="sw s2"></i>macOS</span>
-          <button class="link-btn" type="button" data-table="dl" data-i18n="stats-view-table">Xem dạng bảng</button>
-        </figcaption>
-        <div class="chart" id="dl-chart" role="img" aria-label="Biểu đồ cột lượt tải theo phiên bản"></div>
-        <div class="table-wrap" id="dl-table" hidden></div>
-        <p class="state" id="dl-state" hidden></p>
-      </figure>
-    </section>
-
-    <!-- Users -->
-    <section class="block" aria-labelledby="h-users">
-      <div class="block-head">
-        <h2 id="h-users" data-i18n="stats-users-title">Người dùng</h2>
-        <span class="source" data-i18n="stats-users-source">Nguồn: Máy chủ thống kê ẩn danh</span>
-      </div>
-
-      <div id="users-live" hidden>
-        <div class="tiles">
-          <div class="tile"><span class="label" data-i18n="stats-app-today">Dùng app hôm nay</span><b class="value" data-k="app-today"></b><span class="meta" data-k="app-today-meta" data-i18n="stats-app-today-meta">số máy, theo giờ UTC</span></div>
-          <div class="tile"><span class="label" data-i18n="stats-app-30">Dùng app 30 ngày</span><b class="value" data-k="app-30"></b><span class="meta" data-k="app-30-meta" data-i18n="stats-app-30-meta">số máy khác nhau</span></div>
-          <div class="tile"><span class="label" data-i18n="stats-app-all">Máy đã từng dùng</span><b class="value" data-k="app-all"></b><span class="meta" data-k="app-all-meta" data-i18n="stats-app-all-meta">từ khi bắt đầu đếm</span></div>
-          <div class="tile"><span class="label" data-i18n="stats-web-30">Khách web 30 ngày</span><b class="value" data-k="web-30"></b><span class="meta" data-k="web-30-meta" data-i18n="stats-web-30-meta">số trình duyệt khác nhau</span></div>
+      <nav class="sidebar-nav" id="sidebar-nav" aria-label="Danh mục quản trị">
+        <div class="nav-group">
+          <div class="nav-group-label" data-i18n="adm-grp-overview">Tổng quan</div>
+          <a class="nav-item" href="#/overview" data-route="overview">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
+            <span data-i18n="adm-nav-overview">Tổng quan</span>
+          </a>
         </div>
-        <div class="tiles">
-          <div class="tile" title="Bộ cài Windows báo về khi gỡ. Bản Microsoft Store và macOS không báo được."><span class="label">Đã gỡ app</span><b class="value" data-k="uninstalled"></b><span class="meta" data-k="uninstalled-meta"></span></div>
-          <div class="tile" title="Máy đã gỡ rồi mở lại app sau đó."><span class="label">Quay lại sau khi gỡ</span><b class="value" data-k="returned"></b><span class="meta" data-k="returned-meta"></span></div>
-          <div class="tile" title="Máy không mở app hơn 14 ngày, dù đã gỡ hay chưa."><span class="label">Ngừng dùng</span><b class="value" data-k="inactive"></b><span class="meta" data-k="inactive-meta"></span></div>
+
+        <div class="nav-group">
+          <div class="nav-group-label" data-i18n="adm-grp-users">Người dùng &amp; Pro</div>
+          <a class="nav-item" href="#/users" data-route="users">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            <span data-i18n="adm-nav-users">Tài khoản</span>
+          </a>
+          <a class="nav-item" href="#/payments" data-route="payments">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
+            <span data-i18n="adm-nav-payments">Thanh toán</span>
+          </a>
+          <a class="nav-item" href="#/plans" data-route="plans">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+            <span data-i18n="adm-nav-plans">Gói &amp; giá</span>
+          </a>
+          <a class="nav-item" href="#/promos" data-route="promos">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
+            <span data-i18n="adm-nav-promos">Khuyến mãi</span>
+          </a>
         </div>
-        <figure class="card">
-          <figcaption>
-            <span class="card-title" data-i18n="stats-chart-users-title">Người dùng mỗi ngày, 30 ngày gần nhất</span>
-            <span class="legend" aria-hidden="true"><i class="sw s1 line"></i>App <i class="sw s3 line"></i>Web</span>
-            <button class="link-btn" type="button" data-table="users" data-i18n="stats-view-table">Xem dạng bảng</button>
-          </figcaption>
-          <div class="chart" id="users-chart" role="img" aria-label="Biểu đồ đường số người dùng app và web theo ngày"></div>
-          <div class="table-wrap" id="users-table" hidden></div>
-        </figure>
-        <div class="split">
-          <figure class="card"><figcaption><span class="card-title" data-i18n="stats-versions-title">Phiên bản đang dùng</span></figcaption><div class="bars" id="versions"></div></figure>
-          <figure class="card"><figcaption><span class="card-title" data-i18n="stats-systems-title">Hệ điều hành</span></figcaption><div class="bars" id="systems"></div></figure>
+
+        <div class="nav-group">
+          <div class="nav-group-label" data-i18n="adm-grp-ops">Vận hành</div>
+          <a class="nav-item" href="#/visitors" data-route="visitors">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+            <span data-i18n="adm-nav-visitors">Thiết bị / Khách truy cập</span>
+          </a>
+          <a class="nav-item" href="#/logs" data-route="logs">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+            <span data-i18n="adm-nav-logs">Nhật ký</span>
+          </a>
+          <a class="nav-item" href="#/inbox" data-route="inbox">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+            <span data-i18n="adm-nav-inbox">Hộp thư liên hệ</span>
+            <span class="nav-badge" id="nav-inbox-badge" hidden>0</span>
+          </a>
+          <a class="nav-item" href="#/ai-health" data-route="ai-health">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+            <span data-i18n="adm-nav-ai">Trạng thái AI</span>
+          </a>
         </div>
-      </div>
 
-      <div class="card empty" id="users-empty" hidden>
-        <p class="empty-title" id="users-empty-title"></p>
-        <p id="users-empty-text"></p>
-      </div>
-    </section>
+        <div class="nav-group">
+          <div class="nav-group-label" data-i18n="adm-grp-sys">Hệ thống</div>
+          <a class="nav-item" href="#/features" data-route="features">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+            <span data-i18n="adm-nav-features">Tính năng</span>
+          </a>
+          <!-- Placeholder nav item for the device release channel section (implemented on another branch) -->
+          <a class="nav-item" href="#/channels" data-route="channels">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>
+            <span data-i18n="adm-nav-channels">Kênh cập nhật</span>
+          </a>
+          <a class="nav-item" href="#/audit" data-route="audit">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            <span data-i18n="adm-nav-audit">Lịch sử quản trị</span>
+          </a>
+        </div>
+      </nav>
 
-    <!-- Admin: Pro, coupons, AI calls (server/src/admin.js) -->
-    <section class="block" aria-labelledby="h-pro">
-      <div class="block-head">
-        <h2 id="h-pro">Tài khoản và Trau chuốt (Pro)</h2>
-        <button class="link-btn" id="admin-signout" type="button">Đăng xuất quản trị</button>
+      <div class="sidebar-foot">
+        <a class="sidebar-site-link" href="./">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+          <span data-i18n="adm-back-site">Về trang công khai</span>
+        </a>
       </div>
-      <div class="tiles" id="pro-tiles">
-        <div class="tile"><span class="label">Tài khoản</span><b class="value" data-k="users"></b><span class="meta" data-k="users-meta"></span></div>
-        <div class="tile"><span class="label">Đang Pro</span><b class="value" data-k="pro"></b><span class="meta" data-k="pro-meta"></span></div>
-        <div class="tile"><span class="label">Gọi AI tháng này</span><b class="value" data-k="calls"></b><span class="meta" data-k="calls-meta"></span></div>
-        <div class="tile"><span class="label">Chi phí AI tháng này</span><b class="value" data-k="cost"></b><span class="meta" data-k="cost-meta"></span></div>
-      </div>
-      <figure class="card">
-        <figcaption><span class="card-title">Lượt Trau chuốt mỗi ngày, 30 ngày gần nhất</span></figcaption>
-        <div class="table-wrap" id="pro-daily"></div>
-      </figure>
-      <figure class="card">
-        <figcaption><span class="card-title" id="users-title">Tài khoản đã đăng ký</span></figcaption>
-        <div class="table-wrap" id="users-table"></div>
-      </figure>
-    </section>
+    </aside>
 
-    <section class="block" aria-labelledby="h-features">
-      <div class="block-head">
-        <h2 id="h-features">Chức năng cần Pro</h2>
-        <span class="source" id="features-state"></span>
-      </div>
-      <div class="card">
-        <p class="meta">Tắt: miễn phí cho mọi người. Bật: phải có Pro mới dùng được. App nhận thay đổi trong khoảng 1 phút đến 30 phút.</p>
-        <div id="features-list"></div>
-      </div>
-    </section>
+    <div class="admin-main">
+      <header class="admin-topbar" id="admin-topbar">
+        <div class="topbar-left">
+          <button class="icon-btn sidebar-toggle topbar-dash-only" id="sidebar-toggle" type="button" aria-label="Mở hoặc đóng thanh điều hướng" aria-expanded="false" hidden>
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+          </button>
 
-    <section class="block" aria-labelledby="h-promo">
-      <div class="block-head">
-        <h2 id="h-promo">Mã khuyến mãi</h2>
-        <span class="source" id="promo-summary"></span>
-      </div>
-      <form class="card promo-form" id="promo-form">
-        <label>Mã <input name="code" required pattern="[A-Za-z0-9_\-]{3,40}" placeholder="swipelate2026"></label>
-        <label>Số ngày Pro <input name="days" type="number" min="1" max="3650" value="3" required></label>
-        <label>Tối đa lượt (0 = không giới hạn) <input name="max_uses" type="number" min="0" value="0"></label>
-        <label>Bắt đầu <input name="starts_at" type="datetime-local"></label>
-        <label>Hết hạn <input name="expires_at" type="datetime-local"></label>
-        <label class="check"><input name="active" type="checkbox" checked> Đang bật</label>
-        <label class="wide">Ghi chú <input name="note" maxlength="200"></label>
-        <div class="wide row-actions"><button class="ghost-btn" type="submit">Lưu mã</button><button class="link-btn" type="reset">Nhập mới</button><span class="state" id="promo-state"></span></div>
+          <a class="brand topbar-gate-only" id="topbar-brand" href="./" aria-label="Swipelate, trang chủ">
+            <img src="assets/icon.svg" alt="Swipelate Logo" width="26" height="26" decoding="async">
+            <span>Swipelate</span>
+          </a>
+
+          <nav class="breadcrumb topbar-dash-only" id="topbar-breadcrumb" aria-label="Vị trí hiện tại" hidden>
+            <a href="#/overview" class="crumb-root" data-i18n="adm-crumb-root">Quản trị</a>
+            <span class="crumb-sep" aria-hidden="true">/</span>
+            <span class="crumb-group" id="breadcrumb-group">Tổng quan</span>
+            <span class="crumb-sep" id="breadcrumb-sep" aria-hidden="true">/</span>
+            <span class="crumb-current" id="breadcrumb-page" aria-current="page">Tổng quan</span>
+          </nav>
+        </div>
+
+        <div class="topbar-right">
+          <div class="topbar-status topbar-dash-only" hidden>
+            <span data-i18n="stats-sub">Số liệu thật, đọc trực tiếp khi mở trang.</span>
+            <span id="updated"></span>
+          </div>
+
+          <button class="tool-btn topbar-dash-only" id="refresh" type="button" hidden>
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+            <span data-i18n="stats-refresh">Làm mới</span>
+          </button>
+
+          <div class="top-controls">
+            <div class="lang-switch" role="group" aria-label="Ngôn ngữ / Language">
+              <button class="lang-btn active" data-lang="vi" type="button" title="Tiếng Việt">VI</button>
+              <button class="lang-btn" data-lang="en" type="button" title="English">EN</button>
+            </div>
+            <button class="theme-btn" id="theme-toggle" type="button" aria-label="Chuyển giao diện sáng/tối" title="Chuyển giao diện sáng/tối">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+            </button>
+          </div>
+
+          <button class="tool-btn danger-ghost topbar-dash-only" id="admin-signout" type="button" hidden>
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+            <span data-i18n="adm-signout">Đăng xuất</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Behind the admin PIN: the server refuses every admin API without the session it gives. -->
+      <section class="gate" id="gate" hidden>
+        <form class="gate-card" id="gate-form">
+          <span class="gate-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+          </span>
+          <h1 data-i18n="adm-gate-title">Trang quản trị</h1>
+          <p data-i18n="adm-gate-desc">Nhập PIN quản trị để xem thống kê và quản lý gói Pro.</p>
+          <input id="gate-pin" type="password" autocomplete="current-password" maxlength="64" placeholder="PIN" aria-label="PIN" required>
+          <button class="gate-submit" id="gate-submit" type="submit" data-i18n="adm-gate-submit">Đăng nhập</button>
+          <p class="gate-error" id="gate-error" role="alert"></p>
+        </form>
+      </section>
+
+      <main class="dash viz-root" id="dash" hidden tabindex="-1">
+
+        <!-- 1. OVERVIEW -->
+        <section class="admin-view" id="view-overview" data-view="overview" aria-labelledby="h-overview">
+          <div class="view-head">
+            <div>
+              <h1 id="h-overview" data-i18n="adm-nav-overview">Tổng quan</h1>
+              <p class="sub" data-i18n="adm-overview-sub">Tình trạng vận hành hệ thống Swipelate theo thời gian thực.</p>
+            </div>
+          </div>
+
+          <div class="kpi-row" id="overview-kpis" aria-busy="true">
+            <a class="kpi-card" href="#/users">
+              <div class="kpi-head">
+                <span class="kpi-label" data-i18n="adm-kpi-users">Người dùng</span>
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>
+              </div>
+              <b class="kpi-value" id="kpi-users-val">–</b>
+              <span class="kpi-meta" id="kpi-users-meta"></span>
+            </a>
+
+            <a class="kpi-card" href="#/users">
+              <div class="kpi-head">
+                <span class="kpi-label" data-i18n="adm-kpi-pro">Đang Pro</span>
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+              </div>
+              <b class="kpi-value" id="kpi-pro-val">–</b>
+              <span class="kpi-meta" id="kpi-pro-meta"></span>
+            </a>
+
+            <a class="kpi-card" href="#/payments">
+              <div class="kpi-head">
+                <span class="kpi-label" data-i18n="adm-kpi-revenue">Doanh thu tháng này</span>
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
+              </div>
+              <b class="kpi-value" id="kpi-rev-val">–</b>
+              <span class="kpi-meta" id="kpi-rev-meta"></span>
+            </a>
+
+            <a class="kpi-card" href="#/visitors">
+              <div class="kpi-head">
+                <span class="kpi-label" data-i18n="adm-kpi-downloads">Lượt tải</span>
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              </div>
+              <b class="kpi-value" id="kpi-dl-val">–</b>
+              <span class="kpi-meta" id="kpi-dl-meta"></span>
+            </a>
+
+            <a class="kpi-card" href="#/inbox">
+              <div class="kpi-head">
+                <span class="kpi-label" data-i18n="adm-kpi-inbox">Liên hệ mở</span>
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+              </div>
+              <b class="kpi-value" id="kpi-inbox-val">–</b>
+              <span class="kpi-meta" id="kpi-inbox-meta"></span>
+            </a>
+          </div>
+
+          <div class="overview-grid">
+            <section class="card panel" aria-labelledby="h-attention">
+              <div class="panel-head">
+                <h2 id="h-attention" data-i18n="adm-attention-title">Cần chú ý</h2>
+                <span class="source" data-i18n="adm-attention-sub">Tự động tổng hợp từ trạng thái hệ thống</span>
+              </div>
+              <div class="panel-list" id="overview-attention">
+                <p class="state" data-i18n="adm-loading">Đang tải dữ liệu…</p>
+              </div>
+            </section>
+
+            <section class="card panel" aria-labelledby="h-activity">
+              <div class="panel-head">
+                <h2 id="h-activity" data-i18n="adm-activity-title">Hoạt động gần đây</h2>
+                <span class="source" data-i18n="adm-activity-sub">Thanh toán, liên hệ, thao tác quản trị</span>
+              </div>
+              <div class="panel-list" id="overview-activity">
+                <p class="state" data-i18n="adm-loading">Đang tải dữ liệu…</p>
+              </div>
+            </section>
+          </div>
+        </section>
+
+        <!-- 2. USERS & PRO MANAGEMENT -->
+        <section class="admin-view" id="view-users" data-view="users" aria-labelledby="h-pro-admin" hidden>
+          <div class="view-head">
+            <div>
+              <h1 id="h-pro-admin" data-i18n="adm-nav-users">Tài khoản</h1>
+              <p class="sub" data-i18n="adm-users-sub">Quản lý gói Pro, gia hạn thủ công và danh sách tài khoản đã đăng ký.</p>
+            </div>
+            <span class="status-pill" id="pro-admin-state" role="status" aria-live="polite"></span>
+          </div>
+
+          <div class="card">
+            <div class="panel-head">
+              <h2 id="h-pro" data-i18n="adm-pro-users-title">Quản lý Pro</h2>
+            </div>
+            <form class="table-toolbar" id="pro-user-search">
+              <input name="email" type="search" placeholder="Tìm email" aria-label="Email" maxlength="254">
+              <select name="status" aria-label="Trạng thái tài khoản">
+                <option value="">Tất cả</option>
+                <option value="free">Free</option>
+                <option value="trial">Trial</option>
+                <option value="pro">Pro</option>
+                <option value="expired">Hết hạn</option>
+              </select>
+              <button class="ghost-btn" type="submit" data-i18n="adm-btn-search">Tìm</button>
+            </form>
+            <div class="table-wrap" id="pro-users"></div>
+            <div class="table-pager">
+              <label class="pager-size">
+                <span data-i18n="adm-page-size">Hiển thị</span>
+                <select id="pro-limit" aria-label="Số dòng mỗi trang">
+                  <option value="25" selected>25</option>
+                  <option value="50">50</option>
+                  <option value="100">100</option>
+                </select>
+              </label>
+              <div class="pager-nav">
+                <span class="pager-info" id="pro-page"></span>
+                <button class="ghost-btn" id="pro-prev" type="button">Trước</button>
+                <button class="ghost-btn" id="pro-next" type="button">Sau</button>
+              </div>
+            </div>
+          </div>
+
+          <form class="card promo-form" id="pro-change">
+            <div class="wide panel-head">
+              <h2 data-i18n="adm-pro-action-title">Thao tác tài khoản Pro</h2>
+              <span class="source" data-i18n="adm-pro-action-hint">Chọn một dòng ở bảng trên hoặc nhập ID để cấp, gia hạn hoặc thu hồi.</span>
+            </div>
+            <label>ID tài khoản <input name="user_id" type="number" min="1" required readonly></label>
+            <label>Thao tác
+              <select name="action">
+                <option value="grant">Cấp Pro</option>
+                <option value="extend">Gia hạn Pro</option>
+                <option value="sign_out">Đăng xuất mọi thiết bị</option>
+                <option value="revoke">Thu hồi Pro</option>
+                <option value="refund_note">Ghi chú hoàn tiền (không chuyển tiền)</option>
+              </select>
+            </label>
+            <label>Số ngày <input name="days" type="number" min="0" max="3650" value="30"></label>
+            <label>ID thanh toán (ghi chú hoàn tiền) <input name="payment_id" type="number" min="1"></label>
+            <label class="wide">Lý do bắt buộc <input name="reason" maxlength="500" required></label>
+            <div class="wide row-actions">
+              <button class="primary-btn" type="submit">Áp dụng</button>
+              <span class="meta">Cấp / gia hạn cộng ngày từ hạn hiện tại hoặc hôm nay. Hoàn tiền chỉ lưu ghi chú.</span>
+            </div>
+          </form>
+
+          <figure class="card">
+            <figcaption><span class="card-title" id="users-title">Tài khoản đã đăng ký</span></figcaption>
+            <div class="table-toolbar" role="search" aria-label="Tìm tài khoản đã đăng ký">
+              <input id="accounts-search" type="search" placeholder="Tìm email tài khoản…" aria-label="Tìm email tài khoản" maxlength="254">
+              <select id="accounts-status" aria-label="Lọc theo gói">
+                <option value="">Tất cả gói</option>
+                <option value="pro">Đang Pro</option>
+                <option value="expired">Hết hạn Pro</option>
+                <option value="free">Miễn phí</option>
+              </select>
+            </div>
+            <div class="table-wrap" id="accounts-table"></div>
+            <div class="table-pager" id="accounts-pager"></div>
+          </figure>
+        </section>
+
+        <!-- 3. PAYMENTS -->
+        <section class="admin-view" id="view-payments" data-view="payments" aria-labelledby="h-pro-payments" hidden>
+          <div class="view-head">
+            <div>
+              <h1 id="h-pro-payments" data-i18n="adm-nav-payments">Thanh toán</h1>
+              <p class="sub">Doanh thu VND đã thanh toán, theo tháng UTC</p>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="panel-head">
+              <h2 data-i18n="adm-payments-list">Giao dịch thanh toán</h2>
+            </div>
+            <form class="table-toolbar" id="pro-payment-search">
+              <select name="status" aria-label="Trạng thái thanh toán">
+                <option value="">Tất cả</option>
+                <option value="paid">Đã thanh toán</option>
+                <option value="pending">Chờ thanh toán</option>
+              </select>
+              <button class="ghost-btn" type="submit">Lọc</button>
+            </form>
+            <div class="table-wrap" id="pro-payments"></div>
+            <div class="table-pager">
+              <label class="pager-size">
+                <span data-i18n="adm-page-size">Hiển thị</span>
+                <select id="pay-limit" aria-label="Số dòng mỗi trang">
+                  <option value="25" selected>25</option>
+                  <option value="50">50</option>
+                  <option value="100">100</option>
+                </select>
+              </label>
+              <div class="pager-nav">
+                <span class="pager-info" id="pay-page"></span>
+                <button class="ghost-btn" id="pay-prev" type="button">Trước</button>
+                <button class="ghost-btn" id="pay-next" type="button">Sau</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="panel-head">
+              <h2 data-i18n="adm-revenue-monthly">Doanh thu theo tháng</h2>
+            </div>
+            <div class="table-wrap" id="pro-revenue"></div>
+            <div class="table-pager" id="pro-revenue-pager"></div>
+          </div>
+        </section>
+
+        <!-- 4. PLANS & PRICING -->
+        <section class="admin-view" id="view-plans" data-view="plans" aria-labelledby="h-plans" hidden>
+          <div class="view-head">
+            <div>
+              <h1 id="h-plans" data-i18n="adm-nav-plans">Gói &amp; giá</h1>
+              <p class="sub" data-i18n="adm-plans-sub">Cấu hình giá VND và thời hạn các gói Pro.</p>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="panel-head">
+              <h2>Giá gói Pro</h2>
+            </div>
+            <div class="table-wrap" id="pro-plans"></div>
+            <div class="table-pager" id="pro-plans-pager"></div>
+          </div>
+
+          <form id="pro-plan-form" class="card promo-form">
+            <div class="wide panel-head">
+              <h2 data-i18n="adm-plan-edit">Cập nhật giá gói</h2>
+            </div>
+            <label>Gói <select name="name"><option>month</option><option>year</option><option>topup</option></select></label>
+            <label>Giá VND <input name="amount" type="number" min="1000" max="100000000" required></label>
+            <label>Số tháng <input name="months" type="number" min="0" max="36" required></label>
+            <label class="wide">Lý do <input name="reason" maxlength="500" required></label>
+            <div class="wide row-actions">
+              <button class="primary-btn" type="submit">Lưu giá</button>
+            </div>
+          </form>
+        </section>
+
+        <!-- 5. PROMOS -->
+        <section class="admin-view" id="view-promos" data-view="promos" aria-labelledby="h-promo" hidden>
+          <div class="view-head">
+            <div>
+              <h1 id="h-promo">Mã khuyến mãi</h1>
+              <p class="sub" id="promo-summary"></p>
+            </div>
+          </div>
+
+          <form class="card promo-form" id="promo-form">
+            <label>Mã <input name="code" required pattern="[A-Za-z0-9_\-]{3,40}" placeholder="swipelate2026"></label>
+            <label>Số ngày Pro <input name="days" type="number" min="1" max="3650" value="3" required></label>
+            <label>Tối đa lượt (0 = không giới hạn) <input name="max_uses" type="number" min="0" value="0"></label>
+            <label>Bắt đầu <input name="starts_at" type="datetime-local"></label>
+            <label>Hết hạn <input name="expires_at" type="datetime-local"></label>
+            <label class="check"><input name="active" type="checkbox" checked> Đang bật</label>
+            <label class="wide">Ghi chú <input name="note" maxlength="200"></label>
+            <div class="wide row-actions">
+              <button class="primary-btn" type="submit">Lưu mã</button>
+              <button class="link-btn" type="reset">Nhập mới</button>
+              <span class="state" id="promo-state" role="status" aria-live="polite"></span>
+            </div>
+          </form>
+
+          <figure class="card">
+            <figcaption><span class="card-title">Các mã (bấm một dòng để sửa, bấm số người dùng để xem danh sách)</span></figcaption>
+            <div class="table-toolbar" role="search" aria-label="Lọc mã khuyến mãi">
+              <input id="promo-search" type="search" placeholder="Tìm mã hoặc ghi chú…" aria-label="Tìm mã khuyến mãi" maxlength="100">
+              <select id="promo-status-filter" aria-label="Lọc trạng thái mã">
+                <option value="">Tất cả trạng thái</option>
+                <option value="on">Đang dùng được</option>
+                <option value="off">Không hoạt động</option>
+              </select>
+            </div>
+            <div class="table-wrap" id="promo-table"></div>
+            <div class="table-pager" id="promo-pager"></div>
+          </figure>
+
+          <figure class="card" id="redeem-card" hidden>
+            <figcaption><span class="card-title" id="redeem-title">Người đã dùng mã</span></figcaption>
+            <div class="table-toolbar" role="search" aria-label="Tìm người dùng mã">
+              <input id="redeem-search" type="search" placeholder="Tìm theo email…" aria-label="Tìm email đã dùng mã" maxlength="254">
+            </div>
+            <div class="table-wrap" id="redeem-table"></div>
+            <div class="table-pager" id="redeem-pager"></div>
+          </figure>
+        </section>
+
+        <!-- 6. DEVICES / VISITORS & TELEMETRY -->
+        <section class="admin-view" id="view-visitors" data-view="visitors" aria-labelledby="h-visitors" hidden>
+          <div class="view-head">
+            <div>
+              <h1 id="h-visitors" data-i18n="adm-nav-visitors">Thiết bị / Khách truy cập</h1>
+              <p class="sub" id="visitors-note">Mỗi máy mỗi ngày một dòng, giữ 30 ngày</p>
+            </div>
+          </div>
+
+          <!-- Visitors Table -->
+          <figure class="card">
+            <figcaption><span class="card-title" id="visitors-title">Dòng tô màu: máy lạ. Bấm "Máy tôi" để đánh dấu máy của bạn, kể cả khi đổi mạng</span></figcaption>
+            <div class="table-toolbar" role="group" aria-label="Lọc máy">
+              <input id="visitors-search" type="search" placeholder="Tìm IP, vị trí, nhà mạng, mã máy…" aria-label="Tìm thiết bị hoặc IP" maxlength="120">
+              <select id="visitors-filter" aria-label="Loại nguồn">
+                <option value="">App và web</option>
+                <option value="app">Chỉ app</option>
+                <option value="web">Chỉ web</option>
+              </select>
+              <label class="check"><input id="visitors-others" type="checkbox"> Chỉ máy lạ</label>
+            </div>
+            <div class="table-wrap" id="visitors-table"></div>
+            <div class="table-pager" id="visitors-pager"></div>
+          </figure>
+
+          <!-- Users telemetry -->
+          <section class="block" aria-labelledby="h-users">
+            <div class="block-head">
+              <h2 id="h-users" data-i18n="stats-users-title">Người dùng</h2>
+              <span class="source" data-i18n="stats-users-source">Nguồn: Máy chủ thống kê ẩn danh</span>
+            </div>
+
+            <div id="users-live" hidden>
+              <div class="tiles">
+                <div class="tile"><span class="label" data-i18n="stats-app-today">Dùng app hôm nay</span><b class="value" data-k="app-today"></b><span class="meta" data-k="app-today-meta" data-i18n="stats-app-today-meta">số máy, theo giờ UTC</span></div>
+                <div class="tile"><span class="label" data-i18n="stats-app-30">Dùng app 30 ngày</span><b class="value" data-k="app-30"></b><span class="meta" data-k="app-30-meta" data-i18n="stats-app-30-meta">số máy khác nhau</span></div>
+                <div class="tile"><span class="label" data-i18n="stats-app-all">Máy đã từng dùng</span><b class="value" data-k="app-all"></b><span class="meta" data-k="app-all-meta" data-i18n="stats-app-all-meta">từ khi bắt đầu đếm</span></div>
+                <div class="tile"><span class="label" data-i18n="stats-web-30">Khách web 30 ngày</span><b class="value" data-k="web-30"></b><span class="meta" data-k="web-30-meta" data-i18n="stats-web-30-meta">số trình duyệt khác nhau</span></div>
+              </div>
+              <div class="tiles">
+                <div class="tile" title="Bộ cài Windows báo về khi gỡ. Bản Microsoft Store và macOS không báo được."><span class="label">Đã gỡ app</span><b class="value" data-k="uninstalled"></b><span class="meta" data-k="uninstalled-meta"></span></div>
+                <div class="tile" title="Máy đã gỡ rồi mở lại app sau đó."><span class="label">Quay lại sau khi gỡ</span><b class="value" data-k="returned"></b><span class="meta" data-k="returned-meta"></span></div>
+                <div class="tile" title="Máy không mở app hơn 14 ngày, dù đã gỡ hay chưa."><span class="label">Ngừng dùng</span><b class="value" data-k="inactive"></b><span class="meta" data-k="inactive-meta"></span></div>
+              </div>
+              <figure class="card">
+                <figcaption>
+                  <span class="card-title" data-i18n="stats-chart-users-title">Người dùng mỗi ngày, 30 ngày gần nhất</span>
+                  <span class="legend" aria-hidden="true"><i class="sw s1 line"></i>App <i class="sw s3 line"></i>Web</span>
+                  <button class="link-btn" type="button" data-table="users" data-i18n="stats-view-table">Xem dạng bảng</button>
+                </figcaption>
+                <div class="chart" id="users-chart" role="img" aria-label="Biểu đồ đường số người dùng app và web theo ngày"></div>
+                <div class="table-wrap" id="users-table" hidden></div>
+              </figure>
+              <div class="split">
+                <figure class="card"><figcaption><span class="card-title" data-i18n="stats-versions-title">Phiên bản đang dùng</span></figcaption><div class="bars" id="versions"></div></figure>
+                <figure class="card"><figcaption><span class="card-title" data-i18n="stats-systems-title">Hệ điều hành</span></figcaption><div class="bars" id="systems"></div></figure>
+              </div>
+            </div>
+
+            <div class="card empty" id="users-empty" hidden>
+              <p class="empty-title" id="users-empty-title"></p>
+              <p id="users-empty-text"></p>
+            </div>
+          </section>
+
+          <!-- Downloads -->
+          <section class="block" aria-labelledby="h-dl">
+            <div class="block-head">
+              <h2 id="h-dl" data-i18n="stats-dl-title">Lượt tải bộ cài</h2>
+              <span class="source" data-i18n="stats-dl-source">Nguồn: GitHub Releases, gồm cả lượt tự cập nhật</span>
+            </div>
+            <div class="tiles" id="dl-tiles" aria-busy="true">
+              <div class="tile"><span class="label" data-i18n="stats-total-dl">Tổng lượt tải</span><b class="value" data-k="total"></b><span class="meta" data-k="total-meta"></span></div>
+              <div class="tile"><span class="label" data-i18n="stats-latest-ver">Bản mới nhất</span><b class="value" data-k="latest"></b><span class="meta" data-k="latest-meta"></span></div>
+              <div class="tile"><span class="label" data-i18n="stats-win-dl">Windows</span><b class="value" data-k="win"></b><span class="meta" data-k="win-meta"></span></div>
+              <div class="tile"><span class="label" data-i18n="stats-mac-dl">macOS</span><b class="value" data-k="mac"></b><span class="meta" data-k="mac-meta"></span></div>
+            </div>
+
+            <figure class="card">
+              <figcaption>
+                <span class="card-title" data-i18n="stats-dl-version-title">Lượt tải theo phiên bản</span>
+                <span class="legend" aria-hidden="true"><i class="sw s1"></i>Windows <i class="sw s2"></i>macOS</span>
+                <button class="link-btn" type="button" data-table="dl" data-i18n="stats-view-table">Xem dạng bảng</button>
+              </figcaption>
+              <div class="chart" id="dl-chart" role="img" aria-label="Biểu đồ cột lượt tải theo phiên bản"></div>
+              <div class="table-wrap" id="dl-table" hidden></div>
+              <p class="state" id="dl-state" hidden></p>
+            </figure>
+          </section>
+
+          <p class="fine" data-i18n="stats-footnote">Lượt tải đếm số lần tải bộ cài Windows và macOS (không tính tệp mã kiểm tra). Người dùng đếm theo mã ngẫu nhiên của máy hoặc trình duyệt, mỗi ngày một lần; trang quản trị xem được IP của từng máy trong 30 ngày. <a href="docs.html#thong-ke">Chi tiết</a>.</p>
+        </section>
+
+        <!-- 7. LOGS -->
+        <section class="admin-view" id="view-logs" data-view="logs" aria-labelledby="h-logs" hidden>
+          <div class="view-head">
+            <div>
+              <h1 id="h-logs">Nhật ký AI</h1>
+              <p class="sub" id="logs-note">Các lần Trau chuốt qua máy chủ: tài khoản, thời gian và số token; không lưu nội dung</p>
+            </div>
+          </div>
+
+          <div class="card">
+            <form class="table-toolbar" id="logs-search">
+              <input name="q" type="search" placeholder="Tìm theo email" aria-label="Tìm nhật ký theo email" maxlength="100">
+              <button class="ghost-btn" type="submit">Tìm</button>
+            </form>
+            <div class="table-wrap" id="logs"></div>
+            <div class="table-pager" id="logs-pager">
+              <label class="pager-size">
+                <span data-i18n="adm-page-size">Hiển thị</span>
+                <select id="logs-limit" aria-label="Số dòng mỗi trang">
+                  <option value="25">25</option>
+                  <option value="50" selected>50</option>
+                  <option value="100">100</option>
+                </select>
+              </label>
+              <div class="pager-nav">
+                <span class="pager-info" id="logs-page"></span>
+                <button class="ghost-btn" id="logs-prev" type="button">Trước</button>
+                <button class="ghost-btn" id="logs-next" type="button">Sau</button>
+              </div>
+            </div>
+            <button class="ghost-btn" id="logs-more" type="button" hidden>Xem thêm</button>
+          </div>
+
+          <figure class="card">
+            <figcaption><span class="card-title">Lượt Trau chuốt mỗi ngày, theo nhật ký còn lưu (mặc định 7 ngày)</span></figcaption>
+            <div class="table-wrap" id="pro-daily"></div>
+            <div class="table-pager" id="pro-daily-pager"></div>
+          </figure>
+        </section>
+
+        <!-- 8. CONTACT INBOX -->
+        <section class="admin-view" id="view-inbox" data-view="inbox" aria-labelledby="h-inbox" hidden>
+          <div class="view-head">
+            <div>
+              <h1 id="h-inbox">Hộp thư liên hệ</h1>
+              <p class="sub" id="inbox-note">Tin gửi từ trang Liên hệ, giữ 180 ngày</p>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="table-toolbar" role="group" aria-label="Lọc tin">
+              <input id="inbox-search" type="search" placeholder="Tìm nội dung, email, tên…" aria-label="Tìm tin liên hệ" maxlength="120">
+              <select id="inbox-filter" aria-label="Trạng thái tin nhắn">
+                <option value="new">Chưa xử lý</option>
+                <option value="done">Đã xử lý</option>
+                <option value="">Tất cả</option>
+              </select>
+            </div>
+            <div class="table-wrap" id="inbox"></div>
+            <div class="table-pager" id="inbox-pager">
+              <label class="pager-size">
+                <span data-i18n="adm-page-size">Hiển thị</span>
+                <select id="inbox-limit" aria-label="Số dòng mỗi trang">
+                  <option value="25">25</option>
+                  <option value="50" selected>50</option>
+                  <option value="100">100</option>
+                </select>
+              </label>
+              <div class="pager-nav">
+                <span class="pager-info" id="inbox-page"></span>
+                <button class="ghost-btn" id="inbox-prev" type="button">Trước</button>
+                <button class="ghost-btn" id="inbox-next" type="button">Sau</button>
+              </div>
+            </div>
+            <button class="ghost-btn" id="inbox-more" type="button" hidden>Xem thêm</button>
+          </div>
+        </section>
+
+        <!-- 9. AI HEALTH -->
+        <section class="admin-view" id="view-ai-health" data-view="ai-health" aria-labelledby="h-pro-health" hidden>
+          <div class="view-head">
+            <div>
+              <h1 id="h-pro-health">Trạng thái AI</h1>
+              <p class="sub">Chỉ hiển thị cấu hình và kết quả gần nhất; không kiểm tra key bằng một lần gọi AI mới.</p>
+            </div>
+            <button class="ghost-btn" id="pro-health-refresh" type="button">Làm mới</button>
+          </div>
+
+          <div class="tiles" id="pro-tiles">
+            <div class="tile"><span class="label">Tài khoản</span><b class="value" data-k="users"></b><span class="meta" data-k="users-meta"></span></div>
+            <div class="tile"><span class="label">Đang Pro</span><b class="value" data-k="pro"></b><span class="meta" data-k="pro-meta"></span></div>
+            <div class="tile"><span class="label">Gọi AI tháng này</span><b class="value" data-k="calls"></b><span class="meta" data-k="calls-meta"></span></div>
+            <div class="tile"><span class="label">Chi phí AI tháng này</span><b class="value" data-k="cost"></b><span class="meta" data-k="cost-meta"></span></div>
+          </div>
+
+          <div class="card">
+            <div class="panel-head">
+              <h2 data-i18n="adm-ai-provider-state">Tình trạng kết nối nhà cung cấp</h2>
+            </div>
+            <div id="pro-health" role="status"></div>
+          </div>
+        </section>
+
+        <!-- 10. FEATURES -->
+        <section class="admin-view" id="view-features" data-view="features" aria-labelledby="h-features" hidden>
+          <div class="view-head">
+            <div>
+              <h1 id="h-features">Chức năng cần Pro</h1>
+              <p class="sub">Tắt: miễn phí cho mọi người. Bật: phải có Pro mới dùng được. App nhận thay đổi trong khoảng 1 phút đến 30 phút.</p>
+            </div>
+            <span class="status-pill" id="features-state" role="status" aria-live="polite"></span>
+          </div>
+          <div class="card">
+            <div id="features-list"></div>
+          </div>
+        </section>
+
+        <!-- 11. RELEASE CHANNELS PLACEHOLDER (for another branch) -->
+        <!-- Placeholder view for "Kênh cập nhật" (device release channel admin section) -->
+        <section class="admin-view" id="view-channels" data-view="channels" aria-labelledby="h-channels" hidden>
+          <div class="view-head">
+            <div>
+              <h1 id="h-channels" data-i18n="adm-nav-channels">Kênh cập nhật</h1>
+              <p class="sub">Chỉ định phiên bản cho từng thiết bị hoặc trở về kênh stable.</p>
+            </div>
+          </div>
+          <section class="card" aria-labelledby="h-rollout">
+            <h2 id="h-rollout">Phát hành cho tất cả</h2>
+            <p id="rollout-state" role="status" aria-live="polite"></p>
+            <div class="table-wrap" id="rollout-releases"></div>
+            <form id="rollout-form" hidden>
+              <p id="rollout-confirm"></p>
+              <label>Lý do <input id="rollout-reason" required maxlength="500"></label>
+              <button id="rollout-submit" type="submit" class="primary-btn">Xác nhận</button>
+              <button id="rollout-cancel" type="button">Hủy</button>
+            </form>
+            <div class="table-wrap" id="rollout-audit"></div>
+          </section>
+          <div id="channels-slot">    <section class="card" aria-labelledby="h-device-release">
+      <div class="panel-head"><h2 id="h-device-release">Phiên bản theo thiết bị</h2></div>
+      <p>Tìm tên máy hoặc biệt danh trong danh sách bên dưới, hoặc dán mã máy. Chọn stable để trở về cập nhật mặc định.</p>
+      <label>Tìm máy <input id="device-picker-search" type="search" placeholder="Tên máy, biệt danh hoặc mã máy"></label>
+      <div id="device-picker" class="table-wrap" aria-live="polite"></div>
+      <div class="table-pager"><button type="button" id="device-picker-prev">Trước</button><button type="button" id="device-picker-next">Tiếp</button></div>
+      <form id="device-name-form" class="promo-form">
+        <label>Biệt danh quản trị <input id="device-nickname" maxlength="64"></label>
+        <button type="submit" id="device-name-save">Lưu biệt danh</button>
+        <span id="device-name-state" role="status"></span>
       </form>
-      <figure class="card">
-        <figcaption><span class="card-title">Các mã (bấm một dòng để sửa, bấm số người dùng để xem danh sách)</span></figcaption>
-        <div class="table-wrap" id="promo-table"></div>
-      </figure>
-      <figure class="card" id="redeem-card" hidden>
-        <figcaption><span class="card-title" id="redeem-title">Người đã dùng mã</span></figcaption>
-        <div class="table-wrap" id="redeem-table"></div>
-      </figure>
-    </section>
-
-    <section class="block" aria-labelledby="h-visitors">
-      <div class="block-head">
-        <h2 id="h-visitors">Máy truy cập gần đây</h2>
-        <span class="source" id="visitors-note">Mỗi máy mỗi ngày một dòng, giữ 30 ngày</span>
-      </div>
-      <div class="logs-search" role="group" aria-label="Lọc máy">
-        <select id="visitors-filter">
-          <option value="">App và web</option>
-          <option value="app">Chỉ app</option>
-          <option value="web">Chỉ web</option>
-        </select>
-        <label class="check"><input id="visitors-others" type="checkbox"> Chỉ máy lạ</label>
-      </div>
-      <figure class="card">
-        <figcaption><span class="card-title" id="visitors-title">Dòng tô màu: máy lạ. Bấm "Máy tôi" để đánh dấu máy của bạn, kể cả khi đổi mạng</span></figcaption>
-        <div class="table-wrap" id="visitors-table"></div>
-      </figure>
-    </section>
-
-    <section class="block" aria-labelledby="h-inbox">
-      <div class="block-head">
-        <h2 id="h-inbox">Hộp thư liên hệ</h2>
-        <span class="source" id="inbox-note">Tin gửi từ trang Liên hệ, giữ 180 ngày</span>
-      </div>
-      <div class="logs-search" role="group" aria-label="Lọc tin">
-        <select id="inbox-filter">
-          <option value="new">Chưa xử lý</option>
-          <option value="done">Đã xử lý</option>
-          <option value="">Tất cả</option>
-        </select>
-      </div>
-      <div class="logs" id="inbox"></div>
-      <button class="ghost-btn" id="inbox-more" type="button" hidden>Xem thêm</button>
-    </section>
-
-    <section class="block" aria-labelledby="h-logs">
-      <div class="block-head">
-        <h2 id="h-logs">Nhật ký AI</h2>
-        <span class="source" id="logs-note">Các lần Trau chuốt qua gói Pro: câu gửi lên và câu AI viết</span>
-      </div>
-      <form class="logs-search" id="logs-search">
-        <input name="q" type="search" placeholder="Tìm theo nội dung hoặc email" maxlength="100">
-        <button class="ghost-btn" type="submit">Tìm</button>
+      <form id="device-release-form" class="promo-form">
+        <label>Mã thiết bị <input id="release-device" list="release-devices" required pattern="[A-Za-z0-9-]{8,64}" maxlength="64"></label>
+        <datalist id="release-devices"></datalist>
+        <label>Phiên bản <input id="release-tag" value="stable" placeholder="v0.1.44-beta.1" required maxlength="100"></label>
+        <label>Lý do <input id="release-reason" required maxlength="500"></label>
+        <button type="submit" class="primary-btn" id="release-save">Lưu chỉ định</button>
       </form>
-      <div class="logs" id="logs"></div>
-      <button class="ghost-btn" id="logs-more" type="button" hidden>Xem thêm</button>
-    </section>
+      <p id="release-state" role="status" aria-live="polite"></p>
+      <div class="table-toolbar"><input id="release-search" type="search" placeholder="Tìm thiết bị, phiên bản, lý do" aria-label="Tìm chỉ định"></div><div class="table-wrap" id="release-table"></div><div class="table-pager" id="release-pager"></div>
+    </section></div>
+        </section>
 
-    <p class="fine" data-i18n="stats-footnote">Lượt tải đếm số lần tải bộ cài Windows và macOS (không tính tệp mã kiểm tra). Người dùng đếm theo mã ngẫu nhiên của máy hoặc trình duyệt, mỗi ngày một lần; trang quản trị xem được IP của từng máy trong 30 ngày. <a href="docs.html#thong-ke">Chi tiết</a>.</p>
-  </main>
+        <!-- 12. ADMIN AUDIT -->
+        <section class="admin-view" id="view-audit" data-view="audit" aria-labelledby="h-audit" hidden>
+          <div class="view-head">
+            <div>
+              <h1 id="h-audit" data-i18n="adm-nav-audit">Lịch sử quản trị</h1>
+              <p class="sub" data-i18n="adm-audit-sub">Nhật ký bất biến cho các thao tác Pro, giá gói và đăng xuất thiết bị.</p>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="panel-head">
+              <h2>Lịch sử quản trị Pro</h2>
+            </div>
+            <div class="table-toolbar" role="search" aria-label="Tìm lịch sử quản trị Pro">
+              <input id="pro-audit-search" type="search" placeholder="Lọc theo ID tài khoản, thao tác, lý do…" aria-label="Lọc lịch sử quản trị Pro" maxlength="120">
+            </div>
+            <div class="table-wrap" id="pro-audit"></div>
+            <div class="table-pager">
+              <label class="pager-size">
+                <span data-i18n="adm-page-size">Hiển thị</span>
+                <select id="audit-limit" aria-label="Số dòng mỗi trang">
+                  <option value="25" selected>25</option>
+                  <option value="50">50</option>
+                  <option value="100">100</option>
+                </select>
+              </label>
+              <div class="pager-nav">
+                <span class="pager-info" id="audit-page"></span>
+                <button class="ghost-btn" id="audit-prev" type="button">Trước</button>
+                <button class="ghost-btn" id="audit-next" type="button">Sau</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="panel-head">
+              <h2>Lịch sử giá và thiết bị</h2>
+            </div>
+            <div class="table-toolbar" role="search" aria-label="Tìm lịch sử giá và thiết bị">
+              <input id="pro-extras-search" type="search" placeholder="Tìm theo thao tác, đối tượng, lý do…" aria-label="Tìm lịch sử giá và thiết bị" maxlength="120">
+            </div>
+            <div class="table-wrap" id="pro-extras-audit"></div>
+            <div class="table-pager" id="pro-extras-pager"></div>
+          </div>
+        </section>
+
+      </main>
+    </div>
+  </div>
 
   <div class="tip" id="tip" role="status" hidden></div>
 
   <script src="assets/stats-config.js?v=0.1.32"></script>
-  <script src="assets/stats.js?v=0.1.42" defer></script>
-  <script src="assets/admin.js?v=0.1.42" defer></script>
+  <script src="assets/stats.js?v=0.1.43" defer></script>
+  <script src="assets/admin-i18n.js?v=0.1.43" defer></script>
+  <script src="assets/admin.js?v=0.1.43" defer></script>
+  <script src="assets/pro-admin.js?v=0.1.43" defer></script>
 </body>
 </html>

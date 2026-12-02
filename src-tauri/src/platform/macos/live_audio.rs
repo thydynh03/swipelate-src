@@ -124,7 +124,7 @@ struct LiveSession {
 }
 
 static LANGUAGE: Mutex<String> = Mutex::new(String::new());
-static NEXT_GEN: AtomicU64 = AtomicU64::new(1);
+static ERROR: Mutex<Option<(u64, String)>> = Mutex::new(None);
 static STATE: Mutex<Option<LiveSession>> = Mutex::new(None);
 
 fn append_committed(committed: &mut String, piece: &str) {
@@ -177,6 +177,7 @@ unsafe fn start_recognition_task(recognizer: *mut AnyObject, session_gen: u64) -
         let old_task = {
             let mut guard = STATE.lock();
             let Some(session) = guard.as_mut() else { return };
+
             if session.session_gen != session_gen || session.task.0 != my_task {
                 return;
             }
@@ -230,6 +231,7 @@ unsafe extern "C-unwind" fn did_output(
         let (retired_req, retired_task) = {
             let mut guard = STATE.lock();
             let Some(session) = guard.as_mut() else { return };
+            if session.stream.0 != _stream as usize { return; }
             let mut retired = (Obj(0), Obj(0));
             if session.task.0 == 0 || session.task_started.elapsed() >= TASK_ROTATE_AFTER {
                 let piece = std::mem::take(&mut session.current);
@@ -265,10 +267,16 @@ unsafe extern "C-unwind" fn did_stop(
     _stream: *mut AnyObject,
     error: *mut AnyObject,
 ) {
-    if !error.is_null() {
-        let msg = nserror_message(error, "SCStream stopped");
-        crate::log(format!("live audio: stream stopped: {msg}"));
-    }
+    let retired = {
+        let mut guard = STATE.lock();
+        if !guard.as_ref().is_some_and(|session| session.stream.0 == _stream as usize) { return; }
+        let session = guard.take().unwrap();
+        let message = nserror_message(error, crate::i18n::text("Đã dừng thu âm thanh hệ thống", "System audio capture stopped"));
+        *ERROR.lock() = Some((session.session_gen, message));
+        session
+    };
+    // Dispose outside STATE; Speech cancellation may call back into STATE.
+    std::thread::spawn(move || dispose(retired));
 }
 
 fn output_class() -> Option<&'static AnyClass> {
@@ -291,7 +299,7 @@ fn output_class() -> Option<&'static AnyClass> {
 
 fn ensure_speech_permission() -> anyhow::Result<()> {
     unsafe {
-        let cls = AnyClass::get(c"SFSpeechRecognizer").ok_or_else(|| anyhow::anyhow!("Thiếu Speech.framework"))?;
+        let cls = AnyClass::get(c"SFSpeechRecognizer").ok_or_else(|| anyhow::anyhow!("{}", crate::ui_format!("Thiếu Speech.framework", "Speech.framework is missing")))?;
         let status: isize = msg_send![cls, authorizationStatus];
         // 3 = Authorized, 0 = NotDetermined
         let final_status = if status == 0 {
@@ -301,14 +309,14 @@ fn ensure_speech_permission() -> anyhow::Result<()> {
             });
             let _: () = msg_send![cls, requestAuthorization: &*block];
             rx.recv_timeout(Duration::from_secs(60))
-                .map_err(|_| anyhow::anyhow!("Hết thời gian chờ cấp quyền Nhận dạng giọng nói"))?
+                .map_err(|_| anyhow::anyhow!("{}", crate::ui_format!("Hết thời gian chờ cấp quyền Nhận dạng giọng nói", "Speech Recognition permission request timed out")))?
         } else {
             status
         };
         anyhow::ensure!(
             final_status == 3,
-            "Hãy cấp quyền Nhận dạng giọng nói (Speech Recognition) cho Swipelate trong System Settings → Privacy & Security"
-        );
+            "{}", crate::ui_format!("Hãy cấp quyền Nhận dạng giọng nói (Speech Recognition) cho Swipelate trong System Settings → Privacy & Security", "Allow Speech Recognition for Swipelate in System Settings → Privacy & Security"
+        ));
         Ok(())
     }
 }
@@ -360,18 +368,19 @@ pub(super) fn set_caption_language(language: &str) -> bool {
     false
 }
 
-pub(super) fn start() -> anyhow::Result<bool> {
-    anyhow::ensure!(available(), "Dịch theo tiếng trên macOS cần macOS 13 trở lên");
+pub(super) fn start(session_gen: u64) -> anyhow::Result<bool> {
+    anyhow::ensure!(available(), "{}", crate::ui_format!("Dịch theo tiếng trên macOS cần macOS 13 trở lên", "Audio translation requires macOS 13 or later"));
     unsafe {
         anyhow::ensure!(
             has_speech_usage_description(),
-            "Cần chạy Swipelate từ gói ứng dụng (.app) để dùng nhận dạng giọng nói"
-        );
+            "{}", crate::ui_format!("Cần chạy Swipelate từ gói ứng dụng (.app) để dùng nhận dạng giọng nói", "Run Swipelate from its application bundle (.app) to use speech recognition"
+        ));
     }
     super::screen_access()?;
     ensure_speech_permission()?;
 
     close();
+    *ERROR.lock() = None;
 
     let (current_lang, _) = caption_languages();
     autoreleasepool(|_| unsafe {
@@ -384,10 +393,10 @@ pub(super) fn start() -> anyhow::Result<bool> {
         } else {
             msg_send![alloc, init]
         };
-        anyhow::ensure!(!recognizer_ptr.is_null(), "Không khởi tạo được bộ nhận dạng giọng nói cho {current_lang}");
+        anyhow::ensure!(!recognizer_ptr.is_null(), "{}", crate::ui_format!("Không khởi tạo được bộ nhận dạng giọng nói cho {current_lang}", "Could not initialize speech recognition for {current_lang}"));
         let recognizer = Obj(recognizer_ptr as usize);
         let ready: bool = msg_send![recognizer_ptr, isAvailable];
-        anyhow::ensure!(ready, "Bộ nhận dạng giọng nói hiện chưa sẵn sàng (kiểm tra kết nối mạng hoặc ngôn ngữ đã chọn)");
+        anyhow::ensure!(ready, "{}", crate::ui_format!("Bộ nhận dạng giọng nói hiện chưa sẵn sàng (kiểm tra kết nối mạng hoặc ngôn ngữ đã chọn)", "Speech recognition is unavailable (check the connection or selected language)"));
 
         let queue: *mut AnyObject = msg_send![class!(NSOperationQueue), new];
         if !queue.is_null() {
@@ -400,7 +409,7 @@ pub(super) fn start() -> anyhow::Result<bool> {
         let (tx, rx) = mpsc::sync_channel(1);
         let completed = RcBlock::new(move |content: *mut AnyObject, error: *mut AnyObject| {
             let result = if content.is_null() {
-                Err(nserror_message(error, "ScreenCaptureKit không lấy được danh sách màn hình"))
+                Err(nserror_message(error, crate::i18n::text("ScreenCaptureKit không lấy được danh sách màn hình", "ScreenCaptureKit could not list displays")))
             } else {
                 Ok(retain_obj(content))
             };
@@ -409,12 +418,12 @@ pub(super) fn start() -> anyhow::Result<bool> {
         let shareable = AnyClass::get(c"SCShareableContent").unwrap();
         let _: () = msg_send![shareable, getShareableContentExcludingDesktopWindows: false, onScreenWindowsOnly: true, completionHandler: &*completed];
         let content = rx.recv_timeout(Duration::from_secs(5))
-            .map_err(|_| anyhow::anyhow!("ScreenCaptureKit: quá hạn lấy danh sách màn hình"))?
+            .map_err(|_| anyhow::anyhow!("{}", crate::ui_format!("ScreenCaptureKit: quá hạn lấy danh sách màn hình", "ScreenCaptureKit: timed out listing displays")))?
             .map_err(anyhow::Error::msg)?;
         let content_ptr = content.0 as *mut AnyObject;
         let displays: *mut AnyObject = msg_send![content_ptr, displays];
         let count: usize = if displays.is_null() { 0 } else { msg_send![displays, count] };
-        anyhow::ensure!(count > 0, "Không tìm thấy màn hình để thu âm thanh hệ thống");
+        anyhow::ensure!(count > 0, "{}", crate::ui_format!("Không tìm thấy màn hình để thu âm thanh hệ thống", "No display was found for system audio capture"));
         let display: *mut AnyObject = msg_send![displays, objectAtIndex: 0usize];
         let frame: VisionRect = msg_send![display, frame];
 
@@ -432,11 +441,11 @@ pub(super) fn start() -> anyhow::Result<bool> {
         let empty: *mut AnyObject = msg_send![class!(NSArray), array];
         let filter_alloc: *mut AnyObject = msg_send![AnyClass::get(c"SCContentFilter").unwrap(), alloc];
         let filter_ptr: *mut AnyObject = msg_send![filter_alloc, initWithDisplay: display, excludingApplications: excluded_cf.as_concrete_TypeRef() as *mut AnyObject, exceptingWindows: empty];
-        anyhow::ensure!(!filter_ptr.is_null(), "Không tạo được SCContentFilter");
+        anyhow::ensure!(!filter_ptr.is_null(), "{}", crate::ui_format!("Không tạo được SCContentFilter", "Could not create SCContentFilter"));
         let filter = Obj(filter_ptr as usize);
 
         let config_ptr: *mut AnyObject = msg_send![AnyClass::get(c"SCStreamConfiguration").unwrap(), new];
-        anyhow::ensure!(!config_ptr.is_null(), "Không tạo được SCStreamConfiguration");
+        anyhow::ensure!(!config_ptr.is_null(), "{}", crate::ui_format!("Không tạo được SCStreamConfiguration", "Could not create SCStreamConfiguration"));
         let config = Obj(config_ptr as usize);
         let _: () = msg_send![config_ptr, setCapturesAudio: true];
         let excl_audio: bool = msg_send![config_ptr, respondsToSelector: sel!(setExcludesCurrentProcessAudio:)];
@@ -448,19 +457,19 @@ pub(super) fn start() -> anyhow::Result<bool> {
         let _: () = msg_send![config_ptr, setWidth: 2usize];
         let _: () = msg_send![config_ptr, setHeight: 2usize];
 
-        let out_cls = output_class().ok_or_else(|| anyhow::anyhow!("Không tạo được lớp nhận âm thanh"))?;
+        let out_cls = output_class().ok_or_else(|| anyhow::anyhow!("{}", crate::ui_format!("Không tạo được lớp nhận âm thanh", "Could not create the audio receiver class")))?;
         let output_ptr: *mut AnyObject = msg_send![out_cls, new];
         let output = Obj(output_ptr as usize);
 
         let stream_alloc: *mut AnyObject = msg_send![AnyClass::get(c"SCStream").unwrap(), alloc];
         let stream_ptr: *mut AnyObject = msg_send![stream_alloc, initWithFilter: filter.0 as *mut AnyObject, configuration: config.0 as *mut AnyObject, delegate: output_ptr];
-        anyhow::ensure!(!stream_ptr.is_null(), "Không khởi tạo được SCStream");
+        anyhow::ensure!(!stream_ptr.is_null(), "{}", crate::ui_format!("Không khởi tạo được SCStream", "Could not initialize SCStream"));
         let stream = Obj(stream_ptr as usize);
 
         let mut add_err: *mut AnyObject = ptr::null_mut();
         let added: bool = msg_send![stream_ptr, addStreamOutput: output_ptr, type: SC_STREAM_OUTPUT_TYPE_AUDIO, sampleHandlerQueue: ptr::null_mut::<AnyObject>(), error: &mut add_err];
         if !added {
-            anyhow::bail!("{}", nserror_message(add_err, "Không gắn được đầu ra âm thanh SCStream"));
+            anyhow::bail!("{}", nserror_message(add_err, crate::i18n::text("Không gắn được đầu ra âm thanh SCStream", "Could not attach SCStream audio output")));
         }
 
         // Compute a bottom-centered subtitle anchor matching Windows `listen_hide_captions`.
@@ -477,9 +486,8 @@ pub(super) fn start() -> anyhow::Result<bool> {
             bottom: sub_top + 1,
         };
 
-        let session_gen = NEXT_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let (request, task) = start_recognition_task(recognizer_ptr, session_gen)
-            .ok_or_else(|| anyhow::anyhow!("Không tạo được phiên nhận dạng giọng nói"))?;
+            .ok_or_else(|| anyhow::anyhow!("{}", crate::ui_format!("Không tạo được phiên nhận dạng giọng nói", "Could not create a speech recognition session")))?;
 
         *STATE.lock() = Some(LiveSession {
             session_gen,
@@ -499,7 +507,7 @@ pub(super) fn start() -> anyhow::Result<bool> {
             let res = if error.is_null() {
                 Ok(())
             } else {
-                Err(nserror_message(error, "Không bắt đầu được thu âm thanh hệ thống"))
+                Err(nserror_message(error, crate::i18n::text("Không bắt đầu được thu âm thanh hệ thống", "Could not start system audio capture")))
             };
             let _ = tx.send(res);
         });
@@ -507,12 +515,12 @@ pub(super) fn start() -> anyhow::Result<bool> {
         match rx.recv_timeout(Duration::from_secs(5)) {
             Ok(Ok(())) => Ok(true),
             Ok(Err(msg)) => {
-                close();
+                close_owned(session_gen);
                 anyhow::bail!("{msg}");
             }
             Err(_) => {
-                close();
-                anyhow::bail!("ScreenCaptureKit: quá hạn bật thu âm thanh");
+                close_owned(session_gen);
+                anyhow::bail!("{}", crate::ui_format!("ScreenCaptureKit: quá hạn bật thu âm thanh", "ScreenCaptureKit: starting audio capture timed out"));
             }
         }
     })
@@ -525,9 +533,28 @@ pub(super) fn live_captions() -> Option<super::super::Caption> {
     Some(super::super::Caption { text, rect: session.rect })
 }
 
+pub(super) fn take_error(generation: u64) -> Option<String> {
+    let mut error = ERROR.lock();
+    if error.as_ref().is_some_and(|(owner, _)| *owner == generation) {
+        error.take().map(|(_, message)| message)
+    } else { None }
+}
+
+pub(super) fn close_owned(generation: u64) {
+    let session = {
+        let mut state = STATE.lock();
+        if !state.as_ref().is_some_and(|s| s.session_gen == generation) { return; }
+        state.take()
+    };
+    if let Some(session) = session { dispose(session); }
+}
+
 pub(super) fn close() {
     let session = STATE.lock().take();
-    let Some(session) = session else { return };
+    if let Some(session) = session { dispose(session); }
+}
+
+fn dispose(session: LiveSession) {
     autoreleasepool(|_| unsafe {
         if session.request.0 != 0 {
             let _: () = msg_send![session.request.0 as *mut AnyObject, endAudio];

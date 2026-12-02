@@ -70,7 +70,7 @@ pub async fn account_logout(app: AppHandle) -> Result<(), String> {
     if let Ok(token) = token(&app) {
         // Signed out here even when the server cannot be reached.
         if let Err(error) = pro::logout(&token, &ui(&app)).await {
-            crate::log(format!("logout: {error:#}"));
+            crate::log(format!("logout: {}", crate::safe_error(error.as_ref())));
         }
     }
     remember(&app, "", "")

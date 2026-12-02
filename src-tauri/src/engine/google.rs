@@ -45,7 +45,7 @@ pub async fn translate(text: &str, from: &str, to: &str) -> anyhow::Result<Trans
         super::google_used();
         if !response.status().is_success() {
             refused.store(true, Ordering::Relaxed);
-            anyhow::bail!("Google Translate trả về lỗi {}", response.status());
+            anyhow::bail!("{}", crate::ui_format!("Google Translate trả về lỗi {}", "Google Translate returned error {}", response.status()));
         }
         parse(&response.json().await?, from, to)
     };
@@ -59,7 +59,7 @@ pub async fn translate(text: &str, from: &str, to: &str) -> anyhow::Result<Trans
             .send()
             .await?;
         if !response.status().is_success() {
-            anyhow::bail!("Google Translate trả về lỗi {}", response.status());
+            anyhow::bail!("{}", crate::ui_format!("Google Translate trả về lỗi {}", "Google Translate returned error {}", response.status()));
         }
         parse_spare(&response.json().await?, from, to)
     };
@@ -79,7 +79,7 @@ pub async fn translate(text: &str, from: &str, to: &str) -> anyhow::Result<Trans
         Err(error) => {
             let answer = spare().await;
             if answer.is_ok() && refused.load(Ordering::Relaxed) {
-                crate::log(format!("google: main endpoint refused ({error:#}), using the spare one for {REFUSAL_SECS} s"));
+                crate::log(format!("google: main endpoint refused ({}), using the spare one for {REFUSAL_SECS} s", crate::safe_error(error.as_ref())));
                 REFUSED_UNTIL.store(now + REFUSAL_SECS, Ordering::Relaxed);
             }
             answer.map_err(|_| error)
@@ -93,7 +93,7 @@ pub(crate) fn parse_spare(json: &Value, from: &str, to: &str) -> anyhow::Result<
     let first = json.get(0);
     let text = first.and_then(Value::as_str).or_else(|| first.and_then(|pair| pair.get(0)).and_then(Value::as_str));
     let detected = first.and_then(|pair| pair.get(1)).and_then(Value::as_str).unwrap_or(from);
-    match text.map(str::trim).filter(|text| !text.is_empty()) {
+    match text.filter(|text| !text.trim().is_empty()) {
         Some(text) => Ok(Translation {
             text: text.to_string(),
             from: detected.to_string(),
@@ -101,7 +101,7 @@ pub(crate) fn parse_spare(json: &Value, from: &str, to: &str) -> anyhow::Result<
             engine: "google".into(),
             ..Default::default()
         }),
-        None => anyhow::bail!("Google Translate không trả về bản dịch"),
+        None => anyhow::bail!("{}", crate::ui_format!("Google Translate không trả về bản dịch", "Google Translate returned no translation")),
     }
 }
 
@@ -118,7 +118,7 @@ pub(crate) fn parse(json: &Value, from: &str, to: &str) -> anyhow::Result<Transl
         }
     }
     if text.trim().is_empty() {
-        anyhow::bail!("Google Translate không trả về bản dịch");
+        anyhow::bail!("{}", crate::ui_format!("Google Translate không trả về bản dịch", "Google Translate returned no translation"));
     }
 
     let dict = json
@@ -153,6 +153,7 @@ pub(crate) fn parse(json: &Value, from: &str, to: &str) -> anyhow::Result<Transl
         definitions: Vec::new(),
         note: None,
         context: None,
+        rich: None,
     })
 }
 

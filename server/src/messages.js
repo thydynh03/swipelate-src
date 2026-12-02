@@ -6,11 +6,17 @@ const n = (ui, value) => value.toLocaleString(ui === "en" ? "en-US" : "vi-VN");
 const date = (ui, ms) => new Date(ms).toLocaleDateString(ui === "en" ? "en-GB" : "vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
 
 const MESSAGES = {
+  contact_long: [(limit) => `Nội dung tối đa ${limit} ký tự`, (limit) => `Message must be at most ${limit} characters`],
+  contact_short: [(limit) => `Nội dung cần ít nhất ${limit} ký tự`, (limit) => `Message must contain at least ${limit} characters`],
+  contact_links: ["Nội dung có quá nhiều đường link", "Message contains too many links"],
+  contact_daily: ["Bạn đã gửi nhiều tin hôm nay, vui lòng chờ phản hồi", "You have sent several messages today. Please wait for a reply."],
+  contact_full: ["Hộp thư đang quá tải, thử lại vào ngày mai", "The inbox is full. Please try again tomorrow."],
   not_signed_in: ["Chưa đăng nhập", "Not signed in."],
   bad_request: ["Yêu cầu không hợp lệ", "Invalid request."],
   too_fast: ["Gọi quá nhanh, thử lại sau một phút", "Too many requests. Try again in a minute."],
 
   auth_too_many: ["Gửi mã quá nhiều lần, thử lại sau một phút", "Too many codes requested. Try again in a minute."],
+  otp_daily_cap: ["Hệ thống đang gửi quá nhiều mã đăng nhập hôm nay, thử lại sau", "Too many sign-in codes sent today. Try again later."],
   email_invalid: ["Email không hợp lệ", "Invalid email address."],
   code_just_sent: ["Vừa gửi mã tới email này, đợi một phút rồi thử lại", "A code was just sent to this email. Wait a minute and try again."],
   mail_failed: ["Không gửi được email, thử lại sau", "Could not send the email. Try again later."],

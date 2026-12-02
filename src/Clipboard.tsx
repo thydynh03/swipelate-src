@@ -1,3 +1,4 @@
+import { sanitizeClipboardHtml } from "./sanitizeClipboardHtml";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -175,15 +176,15 @@ function UrlPreview({ url }: { url: string }) {
   );
 }
 
-function ImagePreview({ src, text, app }: { src?: string | null; text?: string; app: string | null }) {
+function ImagePreview({ src, text, app, t }: { t: ReturnType<typeof useT>; src?: string | null; text?: string; app: string | null }) {
   if (src) {
     return (
       <div className="preview-image-wrap">
         <div className="preview-image-canvas">
-          <img src={src} alt="Clipboard capture" className="preview-image-img" />
+          <img src={src} alt={t.image_capture} className="preview-image-img" />
         </div>
         <div className="preview-image-footer">
-          <span className="preview-image-tag">{text || "Ảnh chụp màn hình"}</span>
+          <span className="preview-image-tag">{text || t.image_capture}</span>
           {app && <span className="preview-image-source">{app}</span>}
         </div>
       </div>
@@ -197,7 +198,7 @@ function ImagePreview({ src, text, app }: { src?: string | null; text?: string; 
         <polyline points="21,15 16,10 5,21" />
       </svg>
       <div className="preview-image-label">
-        <strong>Ảnh trong clipboard</strong>
+        <strong>{t.image_clipboard}</strong>
         {app && <span>{app}</span>}
       </div>
     </div>
@@ -205,12 +206,9 @@ function ImagePreview({ src, text, app }: { src?: string | null; text?: string; 
 }
 
 /** Renders rich text HTML while preserving fonts, styles, and colors. */
-function HtmlPreview({ html }: { html: string }) {
-  const clean = useMemo(() => {
-    return html
-      .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, "")
-      .replace(/<iframe\b[^<]*(?:(?!<\/iframe>)<[^<]*)*<\/iframe>/gi, "");
-  }, [html]);
+function HtmlPreview({ html, text }: { html: string; text: string }) {
+  const clean = useMemo(() => sanitizeClipboardHtml(html), [html]);
+  if (!clean) return <TextPreview text={text} />;
 
   return (
     <div className="preview-html-wrap">
@@ -219,43 +217,8 @@ function HtmlPreview({ html }: { html: string }) {
   );
 }
 
-function RichText({ text }: { text: string }) {
-  const parts: Array<{ type: "bold" | "italic" | "code" | "plain"; value: string }> = [];
-  const pattern = /\*\*(.+?)\*\*|__(.+?)__|_(.+?)_|\*(.+?)\*|`(.+?)`/g;
-  let last = 0;
-  let match;
-  while ((match = pattern.exec(text)) !== null) {
-    if (match.index > last) parts.push({ type: "plain", value: text.slice(last, match.index) });
-    if (match[1] || match[2]) parts.push({ type: "bold", value: match[1] ?? match[2] });
-    else if (match[3] || match[4]) parts.push({ type: "italic", value: match[3] ?? match[4] });
-    else if (match[5]) parts.push({ type: "code", value: match[5] });
-    last = match.index + match[0].length;
-  }
-  if (last < text.length) parts.push({ type: "plain", value: text.slice(last) });
-
-  return (
-    <>
-      {parts.map((p, i) => {
-        if (p.type === "bold") return <strong key={i}>{p.value}</strong>;
-        if (p.type === "italic") return <em key={i}>{p.value}</em>;
-        if (p.type === "code") return <code key={i} className="preview-inline-code">{p.value}</code>;
-        return <span key={i}>{p.value}</span>;
-      })}
-    </>
-  );
-}
-
 function TextPreview({ text }: { text: string }) {
-  const lines = text.split("\n");
-  return (
-    <div className="preview-text">
-      {lines.map((line, i) => (
-        <p key={i} className="preview-text-line">
-          {line ? <RichText text={line} /> : <br />}
-        </p>
-      ))}
-    </div>
-  );
+  return <div className="preview-text">{text}</div>;
 }
 
 /** The right-hand preview pane that adapts its look to the item's content. */
@@ -263,8 +226,8 @@ function RichPreview({ item, appLang, t }: { item: Item | undefined; appLang: Ap
   if (!item) return <div className="board-preview" />;
   const kind = detectKind(item);
   const content = (() => {
-    if (kind === "image") return <ImagePreview src={item.image_data} text={item.text} app={item.app} />;
-    if (kind === "rich" && item.html) return <HtmlPreview html={item.html} />;
+    if (kind === "image") return <ImagePreview t={t} src={item.image_data} text={item.text} app={item.app} />;
+    if (kind === "rich" && item.html) return <HtmlPreview html={item.html} text={item.text} />;
     if (kind === "url") return <UrlPreview url={item.text.trim()} />;
     if (kind === "code") return <CodePreview code={item.text.slice(0, 8000)} />;
     return <TextPreview text={item.text.slice(0, 4000)} />;
@@ -282,13 +245,13 @@ function RichPreview({ item, appLang, t }: { item: Item | undefined; appLang: Ap
 // ---------------------------------------------------------------- timing
 
 function ago(at: number, lang: AppLanguage): string {
+  const t = useT(lang);
   if (!at) return "";
   const minutes = Math.floor((Date.now() - at) / 60000);
-  const isEn = lang === "en";
-  if (minutes < 1) return isEn ? "just now" : "vừa xong";
-  if (minutes < 60) return isEn ? `${minutes}m ago` : `${minutes} phút trước`;
-  if (minutes < 60 * 24) return isEn ? `${Math.floor(minutes / 60)}h ago` : `${Math.floor(minutes / 60)} giờ trước`;
-  return isEn ? `${Math.floor(minutes / 60 / 24)}d ago` : `${Math.floor(minutes / 60 / 24)} ngày trước`;
+  if (minutes < 1) return t.clipboard_message_1;
+  if (minutes < 60) return t.clipboard_message_2(minutes);
+  if (minutes < 60 * 24) return t.clipboard_message_3(Math.floor(minutes / 60));
+  return t.clipboard_message_4(Math.floor(minutes / 60 / 24));
 }
 
 // ---------------------------------------------------------------- main component
@@ -296,6 +259,7 @@ function ago(at: number, lang: AppLanguage): string {
 export default function Clipboard() {
   const [items, setItems] = useState<Item[]>([]);
   const [query, setQuery] = useState("");
+  const [notice, setNotice] = useState("");
   const [active, setActive] = useState(0);
   const [appLang, setAppLang] = useState<AppLanguage>("vi");
   const search = useRef<HTMLInputElement>(null);
@@ -335,11 +299,9 @@ export default function Clipboard() {
   // 4 corners and 4 edges resize handlers
   const handleEdgeResize = (direction: "North" | "South" | "East" | "West" | "NorthEast" | "NorthWest" | "SouthEast" | "SouthWest") => (e: React.MouseEvent) => {
     e.preventDefault();
-    try {
-      getCurrentWindow().startResizeDragging(direction);
-    } catch {
-      // Fallback if not supported
-    }
+    void getCurrentWindow().startResizeDragging(direction).catch(() => {
+      console.error("Clipboard window resize failed");
+    });
   };
 
   const load = () => invoke<Item[]>("clipboard_list").then(setItems);
@@ -351,6 +313,7 @@ export default function Clipboard() {
     }).catch(() => {});
     const opened = listen("clipboard-open", () => {
       setQuery("");
+      setNotice("");
       setActive(0);
       load();
       invoke<{ app_language?: string }>("get_settings").then((s) => {
@@ -388,7 +351,16 @@ export default function Clipboard() {
     follow.current = null;
     setActive(position);
   };
-  const paste = (item?: Item) => item && invoke("clipboard_paste", { id: item.id });
+  const paste = async (item?: Item) => {
+    if (!item) return;
+    setNotice("");
+    try {
+      const pasted = await invoke<boolean>("clipboard_paste", { id: item.id });
+      if (!pasted) setNotice(t.clipboard_message_5(MOD));
+    } catch {
+      setNotice(t.clipboard_message_6);
+    }
+  };
   const translate = (item?: Item) => item && !item.image && invoke("clipboard_translate", { id: item.id });
   const pin = (item?: Item) => {
     if (!item) return;
@@ -503,7 +475,7 @@ export default function Clipboard() {
             <div
               className="board-splitter"
               onMouseDown={startSplitResize}
-              title="Kéo sang trái/phải để thay đổi kích thước"
+              title={t.resize_preview}
             >
               <div className="board-splitter-handle" />
             </div>
@@ -511,6 +483,7 @@ export default function Clipboard() {
           </>
         )}
       </div>
+      {notice && <div role="status" style={{ padding: "6px 10px" }}>{notice}</div>}
       <div className="board-foot">
         <button onClick={() => invoke("clipboard_clear")}>{t.clipboard_clear}</button>
         <button onClick={() => paste(current)}>

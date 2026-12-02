@@ -1,5 +1,17 @@
 export type DictEntry = { pos: string; terms: string[] };
 
+export type RichRun = {
+  text: string;
+  bold: boolean;
+  italic: boolean;
+  underline: boolean;
+};
+
+export type RichText = {
+  source: RichRun[];
+  result: RichRun[];
+};
+
 export type Translation = {
   text: string;
   from: string;
@@ -10,6 +22,7 @@ export type Translation = {
   definitions: DictEntry[];
   note: string | null;
   context?: TranslationContext | null;
+  rich?: RichText | null;
 };
 
 export type TranslationContext = {
@@ -17,13 +30,14 @@ export type TranslationContext = {
   translation: string;
   meaning: string | null;
   engine: string;
+  highlight?: string | null;
 };
 
 export type PopupState =
   | { mode: "hidden" }
   | { mode: "icon" }
   | { mode: "loading"; source: string }
-  | { mode: "result"; source: string; result: Translation; partial?: boolean; replaceable?: boolean }
+  | { mode: "result"; source: string; result: Translation; partial?: boolean; imageGeneration?: number | null; replaceable?: boolean }
   | { mode: "error"; source: string; message: string }
   | { mode: "polish"; source: string; replaceable?: boolean };
 
@@ -62,6 +76,7 @@ export type Settings = {
   history_retention_days: number;
   history_max_entries: number;
   usage_stats: boolean;
+  send_computer_name: boolean;
   theme: "system" | "light" | "dark";
   app_language: "vi" | "en";
   english_definitions: boolean;
@@ -112,6 +127,7 @@ export type Account = {
 };
 
 export type UpdateInfo = {
+  assigned: boolean;
   current: string;
   latest: string;
   available: boolean;

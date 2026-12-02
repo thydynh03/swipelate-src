@@ -17,6 +17,22 @@ const LATEST: &str = "https://api.github.com/repos/thydynh03/swipelate/releases/
 /// The release page of the newest version; it redirects to `…/releases/tag/vX`.
 const LATEST_PAGE: &str = "https://github.com/thydynh03/swipelate/releases/latest";
 const CHECKSUMS: &str = "SHA256SUMS.txt";
+// Public key only: 32 raw Ed25519 bytes encoded as base64, pinned at build time.
+const SIGNING_KEY: Option<&str> = option_env!("SWIPELATE_UPDATER_PUBLIC_KEY");
+
+fn configured_key(key: Option<&str>) -> Option<&str> {
+    key.map(str::trim).filter(|key| !key.is_empty())
+}
+
+fn verify_manifest(key: Option<&str>, bytes: &[u8], signature: Option<&[u8]>) -> anyhow::Result<()> {
+    use base64::Engine;
+    let Some(key) = configured_key(key) else { return Ok(()) };
+    let raw = base64::engine::general_purpose::STANDARD.decode(key.trim())?;
+    let raw: [u8; 32] = raw.try_into().map_err(|_| anyhow::anyhow!("{}", crate::i18n::text("Khóa công khai cập nhật không hợp lệ", "Invalid updater public key")))?;
+    let key = ed25519_dalek::VerifyingKey::from_bytes(&raw)?;
+    let signature = ed25519_dalek::Signature::from_slice(signature.ok_or_else(|| anyhow::anyhow!("{}", crate::i18n::text("Thiếu chữ ký cập nhật", "Missing updater signature")))?)?;
+    key.verify_strict(bytes, &signature).map_err(|_| anyhow::anyhow!("{}", crate::i18n::text("Chữ ký cập nhật không hợp lệ", "Invalid updater signature")))
+}
 
 #[cfg(windows)]
 const ASSET: &str = "Swipelate-Setup-x64.exe";
@@ -30,6 +46,7 @@ pub struct UpdateInfo {
     pub current: String,
     pub latest: String,
     pub available: bool,
+    pub assigned: bool,
     pub notes: String,
     pub published: String,
     pub page: String,
@@ -38,29 +55,58 @@ pub struct UpdateInfo {
     pub installer: Option<String>,
     #[serde(skip)]
     pub checksums: Option<String>,
+    #[serde(skip)]
+    pub signature: Option<String>,
 }
 
 /// The last check, for the tray and the settings window.
 pub struct UpdateState(pub Mutex<Option<UpdateInfo>>);
 
-/// "v0.1.10" -> [0, 1, 10]; anything after a '-' is ignored.
-fn parse_version(text: &str) -> Vec<u64> {
-    text.trim()
-        .trim_start_matches('v')
-        .split('-')
-        .next()
-        .unwrap_or("")
-        .split('.')
-        .map(|part| part.parse().unwrap_or(0))
-        .collect()
+fn parse_version(text: &str) -> Option<semver::Version> {
+    let text = text.trim().trim_start_matches('v');
+    // Preserve support for the old two-component version notation.
+    let normalized = if text.split('.').count() == 2 && !text.contains('-') { format!("{text}.0") } else { text.to_string() };
+    semver::Version::parse(&normalized).ok()
 }
 
 pub fn is_newer(latest: &str, current: &str) -> bool {
-    let (mut a, mut b) = (parse_version(latest), parse_version(current));
-    let len = a.len().max(b.len());
-    a.resize(len, 0);
-    b.resize(len, 0);
-    a > b
+    match (parse_version(latest), parse_version(current)) {
+        (Some(a), Some(b)) => a > b,
+        _ => false,
+    }
+}
+
+fn valid_tag(tag: &str) -> bool {
+    if tag.len() > 100 || !tag.starts_with('v') { return false; }
+    let Ok(v) = semver::Version::parse(&tag[1..]) else { return false; };
+    v.build.is_empty() && (v.pre.is_empty() || v.pre.as_str().strip_prefix("beta.")
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|c| c.is_ascii_digit())))
+}
+
+/// Device overrides and global stable both arrive as a server-authorized tag.
+fn channel_tag(value: Option<&Value>) -> Option<String> {
+    value?.get("tag")?.as_str().filter(|tag| valid_tag(tag)).map(str::to_string)
+}
+
+fn assigned_info(release: &Value, current: &str, tag: &str) -> Option<UpdateInfo> {
+    if !valid_tag(tag) || release.get("tag_name")?.as_str()? != tag || release["draft"] == true { return None; }
+    let mut info = info_from_release(release, current);
+    info.assigned = true;
+    info.available = info.installer.is_some() && parse_version(&info.latest) != parse_version(current);
+    Some(info)
+}
+
+async fn assigned_tag(app: &AppHandle) -> Option<String> {
+    let (url, id) = crate::telemetry::channel_request(app)?;
+    request_channel(&url, &id).await
+}
+
+async fn request_channel(url: &str, id: &str) -> Option<String> {
+    let url = format!("{url}?id={}", urlencoding::encode(id));
+    let response = client().ok()?.get(url)
+        .timeout(Duration::from_secs(5)).send().await.ok()?.error_for_status().ok()?;
+    let value: Value = response.json().await.ok()?;
+    channel_tag(Some(&value))
 }
 
 fn client() -> reqwest::Result<reqwest::Client> {
@@ -88,11 +134,13 @@ pub fn info_from_release(release: &Value, current: &str) -> UpdateInfo {
         // Only offer what this system can install.
         available: !latest.is_empty() && is_newer(&latest, current) && installer.is_some(),
         latest,
+        assigned: false,
         notes: field("body"),
         published: field("published_at"),
         page: field("html_url"),
         installer,
         checksums: asset_url(release, CHECKSUMS),
+        signature: asset_url(release, "SHA256SUMS.txt.sig"),
     }
 }
 
@@ -110,6 +158,7 @@ pub fn info_from_page(page: &str, current: &str) -> Option<UpdateInfo> {
         page: page.to_string(),
         installer: (!ASSET.is_empty()).then(|| file(ASSET)),
         checksums: Some(file(CHECKSUMS)),
+        signature: Some(file("SHA256SUMS.txt.sig")),
         ..Default::default()
     })
 }
@@ -122,18 +171,23 @@ async fn latest(current: &str) -> anyhow::Result<UpdateInfo> {
     let api = client.get(LATEST).header("Accept", "application/vnd.github+json").send().await;
     let refused = match api {
         Ok(response) if response.status().is_success() => return Ok(info_from_release(&response.json().await?, current)),
-        Ok(response) => format!("GitHub trả lỗi {}", response.status()),
+        Ok(response) => crate::ui_format!("GitHub trả lỗi {}", "GitHub returned error {}", response.status()),
         Err(error) => error.to_string(),
     };
     log(format!("update: api refused ({refused}), asking the release page"));
     let response = client.get(LATEST_PAGE).send().await?;
-    anyhow::ensure!(response.status().is_success(), "GitHub trả lỗi {}", response.status());
+    anyhow::ensure!(response.status().is_success(), "{}", crate::ui_format!("GitHub trả lỗi {}", "GitHub returned error {}", response.status()));
     info_from_page(response.url().as_str(), current).ok_or_else(|| anyhow::anyhow!("{refused}"))
 }
 
 pub async fn check(app: &AppHandle) -> anyhow::Result<UpdateInfo> {
     let current = app.package_info().version.to_string();
-    let info = latest(&current).await?;
+    let info = if let Some(tag) = assigned_tag(app).await {
+        let url = format!("https://api.github.com/repos/thydynh03/swipelate/releases/tags/{tag}");
+        let release: Value = client()?.get(url).header("Accept", "application/vnd.github+json")
+            .timeout(Duration::from_secs(30)).send().await?.error_for_status()?.json().await?;
+        assigned_info(&release, &current, &tag).ok_or_else(|| anyhow::anyhow!("Assigned release tag mismatch"))?
+    } else { latest(&current).await? };
     *app.state::<UpdateState>().0.lock() = Some(info.clone());
     if info.available {
         crate::show_update_in_tray(app, &info.latest);
@@ -228,7 +282,7 @@ pub fn listed_digest(sums: &str, name: &str) -> Option<String> {
 
 async fn download(app: &AppHandle, url: &str, path: &Path) -> anyhow::Result<String> {
     let response = client()?.get(url).send().await?;
-    anyhow::ensure!(response.status().is_success(), "Tải bộ cài lỗi {}", response.status());
+    anyhow::ensure!(response.status().is_success(), "{}", crate::ui_format!("Tải bộ cài lỗi {}", "Installer download failed: {}", response.status()));
     let total = response.content_length().unwrap_or(0);
     let mut file = tokio::fs::File::create(path).await?;
     let mut hasher = Sha256::new();
@@ -256,14 +310,24 @@ async fn download(app: &AppHandle, url: &str, path: &Path) -> anyhow::Result<Str
 pub async fn install(app: &AppHandle) -> anyhow::Result<()> {
     let info = match app.state::<UpdateState>().0.lock().clone() {
         Some(info) if info.available => info,
-        _ => anyhow::bail!("Chưa có bản mới để cài"),
+        _ => anyhow::bail!("{}", crate::ui_format!("Chưa có bản mới để cài", "No new version is available to install")),
     };
-    let url = info.installer.clone().ok_or_else(|| anyhow::anyhow!("Bản phát hành không có bộ cài cho hệ điều hành này"))?;
-    let sums_url = info.checksums.clone().ok_or_else(|| anyhow::anyhow!("Bản phát hành thiếu SHA256SUMS.txt"))?;
+    if info.assigned {
+        let tag = format!("v{}", info.latest);
+        anyhow::ensure!(assigned_tag(app).await.as_deref() == Some(tag.as_str()), "Release assignment is no longer active; check for updates again");
+    }
+    let url = info.installer.clone().ok_or_else(|| anyhow::anyhow!("{}", crate::ui_format!("Bản phát hành không có bộ cài cho hệ điều hành này", "This release has no installer for this operating system")))?;
+    let sums_url = info.checksums.clone().ok_or_else(|| anyhow::anyhow!("{}", crate::ui_format!("Bản phát hành thiếu SHA256SUMS.txt", "This release is missing SHA256SUMS.txt")))?;
     let response = client()?.get(&sums_url).send().await?;
-    anyhow::ensure!(response.status().is_success(), "Tải SHA256SUMS.txt lỗi {}", response.status());
-    let sums = response.text().await?;
-    let expected = listed_digest(&sums, ASSET).ok_or_else(|| anyhow::anyhow!("SHA256SUMS.txt không có {ASSET}"))?;
+    anyhow::ensure!(response.status().is_success(), "{}", crate::ui_format!("Tải SHA256SUMS.txt lỗi {}", "Downloading SHA256SUMS.txt failed: {}", response.status()));
+    let sums = response.bytes().await?;
+    let signature = if configured_key(SIGNING_KEY).is_some() {
+        let url = info.signature.as_ref().ok_or_else(|| anyhow::anyhow!("{}", crate::i18n::text("Thiếu SHA256SUMS.txt.sig", "Missing SHA256SUMS.txt.sig")))?;
+        Some(client()?.get(url).send().await?.error_for_status()?.bytes().await?)
+    } else { None };
+    verify_manifest(SIGNING_KEY, &sums, signature.as_deref())?;
+    let sums = std::str::from_utf8(&sums)?;
+    let expected = listed_digest(&sums, ASSET).ok_or_else(|| anyhow::anyhow!("{}", crate::ui_format!("SHA256SUMS.txt không có {ASSET}", "SHA256SUMS.txt does not list {ASSET}")))?;
 
     let dir: PathBuf = std::env::temp_dir().join("swipelate-update");
     tokio::fs::create_dir_all(&dir).await?;
@@ -271,7 +335,7 @@ pub async fn install(app: &AppHandle) -> anyhow::Result<()> {
     let actual = download(app, &url, &path).await?;
     if actual != expected {
         let _ = tokio::fs::remove_file(&path).await;
-        anyhow::bail!("Bộ cài tải về không khớp mã SHA-256, đã huỷ");
+        anyhow::bail!("{}", crate::ui_format!("Bộ cài tải về không khớp mã SHA-256, đã huỷ", "The downloaded installer does not match its SHA-256 checksum; cancelled"));
     }
     log(format!("update: installing {} from {}", info.latest, path.display()));
     launch(app, &path)
@@ -402,13 +466,13 @@ open -n "$target"
 
 #[cfg(not(any(windows, target_os = "macos")))]
 fn launch(_app: &AppHandle, _installer: &Path) -> anyhow::Result<()> {
-    anyhow::bail!("Hệ điều hành này không hỗ trợ tự cập nhật")
+    anyhow::bail!("{}", crate::ui_format!("Hệ điều hành này không hỗ trợ tự cập nhật", "This operating system does not support automatic updates"))
 }
 
 #[tauri::command]
 pub async fn update_check(app: AppHandle) -> Result<UpdateInfo, String> {
     if crate::store::packaged() {
-        return Err("Bản cài từ Microsoft Store được Store tự cập nhật.".into());
+        return Err(crate::i18n::text("Bản cài từ Microsoft Store được Store tự cập nhật.", "Microsoft Store installations are updated by the Store.").into());
     }
     check(&app).await.map_err(|e| e.to_string())
 }
@@ -416,7 +480,7 @@ pub async fn update_check(app: AppHandle) -> Result<UpdateInfo, String> {
 #[tauri::command]
 pub async fn update_install(app: AppHandle) -> Result<(), String> {
     if crate::store::packaged() {
-        return Err("Bản cài từ Microsoft Store được Store tự cập nhật.".into());
+        return Err(crate::i18n::text("Bản cài từ Microsoft Store được Store tự cập nhật.", "Microsoft Store installations are updated by the Store.").into());
     }
     install(&app).await.map_err(|e| {
         log(format!("update: install failed: {e:#}"));
@@ -427,6 +491,62 @@ pub async fn update_install(app: AppHandle) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn channel_http_failures_fall_back_to_stable() {
+        use std::io::{Read, Write};
+        for (status, body, expected) in [
+            ("200 OK", r#"{"tag":"v0.1.43-beta.1"}"#, Some("v0.1.43-beta.1")),
+            ("200 OK", "{}", None),
+            ("200 OK", "invalid json", None),
+            ("503 Unavailable", r#"{"tag":"v0.1.42"}"#, None),
+        ] {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let url = format!("http://{}/update/channel", listener.local_addr().unwrap());
+            let server = std::thread::spawn(move || {
+                let (mut socket, _) = listener.accept().unwrap();
+                let mut buffer = [0; 4096];
+                let n = socket.read(&mut buffer).unwrap();
+                assert!(String::from_utf8_lossy(&buffer[..n]).starts_with("GET /update/channel?id=test-device-123 "));
+                write!(socket, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+            });
+            let tag = tauri::async_runtime::block_on(request_channel(&url, "test-device-123"));
+            assert_eq!(tag.as_deref(), expected);
+            server.join().unwrap();
+        }
+    }
+
+    #[test]
+    fn channel_selection_and_rollback() {
+        assert_eq!(channel_tag(None), None);
+        for value in [serde_json::json!({}), serde_json::json!({"tag":"stable"}), serde_json::json!({"tag":"../bad"}), serde_json::json!({"tag":"v1.2.3-beta.01"})] {
+            assert_eq!(channel_tag(Some(&value)), None);
+        }
+        assert_eq!(channel_tag(Some(&serde_json::json!({"tag":"v0.1.43-beta.1"}))).as_deref(), Some("v0.1.43-beta.1"));
+        let r = serde_json::json!({"tag_name":"v0.1.42","assets":[{"name":ASSET,"browser_download_url":"https://d/setup"}]});
+        assert!(!info_from_release(&r, "0.1.43").available);
+        assert!(assigned_info(&r, "0.1.43", "v0.1.41").is_none());
+        let rollback = assigned_info(&r, "0.1.43", "v0.1.42").unwrap();
+        assert!(rollback.assigned);
+        assert_eq!(rollback.available, !ASSET.is_empty());
+        assert!(!assigned_info(&r, "0.1.42", "v0.1.42").unwrap().available);
+        assert!(is_newer("0.1.43", "0.1.43-beta.1"));
+        assert!(is_newer("0.1.43-beta.10", "0.1.43-beta.2"));
+        assert!(!is_newer("0.1.43-beta.1", "0.1.43"));
+        assert!(!is_newer("invalid", "0.1.43"));
+    }
+
+    #[test]
+    fn global_stable_uses_server_authorized_rollback() {
+        let response = serde_json::json!({"tag":"v0.1.42"});
+        let tag = channel_tag(Some(&response)).unwrap();
+        let release = serde_json::json!({"tag_name":tag,"assets":[{"name":ASSET,"browser_download_url":"https://d/setup"}]});
+        assert!(!info_from_release(&release, "0.1.43").available);
+        let selected = assigned_info(&release, "0.1.43", &tag).unwrap();
+        assert!(selected.assigned);
+        assert_eq!(selected.available, !ASSET.is_empty());
+        assert!(!assigned_info(&release, "0.1.42", &tag).unwrap().available);
+    }
 
     #[test]
     fn compares_versions_numerically() {
@@ -544,5 +664,26 @@ mod tests {
         std::fs::create_dir_all(root.join("Swipelate.app")).unwrap();
         assert_eq!(find_app_in_dir(&root), Some(root.join("Swipelate.app")));
         let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+#[cfg(test)]
+mod signature_tests {
+    use super::*;
+    #[test]
+    fn verifies_rfc8032_vector_and_rejects_tampering() {
+        use base64::Engine;
+        fn hex(s: &str) -> Vec<u8> { (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i+2], 16).unwrap()).collect() }
+        let public = hex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a");
+        let sig = hex("e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b");
+        let key = base64::engine::general_purpose::STANDARD.encode(public);
+        assert!(verify_manifest(Some(&key), b"", Some(&sig)).is_ok());
+        assert!(verify_manifest(Some(&key), b"tampered", Some(&sig)).is_err());
+        assert!(verify_manifest(Some(&key), b"", None).is_err());
+        assert!(verify_manifest(Some(""), b"legacy", None).is_ok());
+        assert!(verify_manifest(Some("  "), b"legacy", None).is_ok());
+        assert_eq!(configured_key(Some("")), None);
+        assert!(verify_manifest(Some(&key), b"", Some(&sig[..63])).is_err());
+        assert!(verify_manifest(None, b"legacy", None).is_ok());
     }
 }

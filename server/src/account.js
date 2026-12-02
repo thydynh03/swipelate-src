@@ -6,6 +6,7 @@ import { codeMessage, sendMail } from "./mail.js";
 import { say } from "./messages.js";
 import { GRACE_DAYS, LONG_CHARS, TRIAL, isPro, left, quota, resets } from "./quota.js";
 import { proOnly } from "./features.js";
+import { claimNewTrial, reserveOtpGlobal, releaseOtpGlobal } from "./trial.js";
 
 export { MONTHLY_LIMIT, isPro, month } from "./quota.js";
 /** Signing in on one more device signs out the one used longest ago. */
@@ -80,6 +81,10 @@ export async function start(request, env) {
   if (previous && now - previous.sent_at < RESEND_AFTER) {
     return json({ error: say(request, "code_just_sent") }, 429);
   }
+  const existing = await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(email).first();
+  if (!existing && !(await reserveOtpGlobal(env, now))) {
+    return json({ error: say(request, "otp_daily_cap") }, 429);
+  }
   const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, "0");
   await env.DB.prepare(
     "INSERT INTO otps (email, code_hash, expires_at, attempts, sent_at) VALUES (?, ?, ?, 0, ?) " +
@@ -91,6 +96,7 @@ export async function start(request, env) {
     await sendMail(env, codeMessage(email, code));
   } catch (error) {
     console.log(`mail failed: ${error.message}`);
+    if (!existing) await releaseOtpGlobal(env, now);
     await env.DB.prepare("DELETE FROM otps WHERE email = ?").bind(email).run();
     return json({ error: say(request, "mail_failed") }, 502);
   }
@@ -107,22 +113,37 @@ export async function verify(request, env) {
   const now = Date.now();
   const otp = await env.DB.prepare("SELECT * FROM otps WHERE email = ?").bind(email).first();
   if (!otp || otp.expires_at < now) return json({ error: say(request, "code_expired") }, 400);
-  if (otp.attempts >= MAX_ATTEMPTS) return json({ error: say(request, "code_locked") }, 429);
+  // Reserve against this exact code before hashing/comparing the guess. A stale
+  // reader must not compare after another request consumes or replaces the code.
+  const reserved = await env.DB.prepare(
+    "UPDATE otps SET attempts = attempts + 1 WHERE email = ? AND code_hash = ? AND sent_at = ? AND expires_at = ? AND expires_at >= ? AND attempts < ?",
+  ).bind(email, otp.code_hash, otp.sent_at, otp.expires_at, Date.now(), MAX_ATTEMPTS).run();
+  if (reserved.meta.changes !== 1) return json({ error: say(request, "code_locked") }, 429);
   if (!sameText(await codeHash(email, code), otp.code_hash)) {
-    // Counted before answering, so parallel guesses cannot get past the limit.
-    await env.DB.prepare("UPDATE otps SET attempts = attempts + 1 WHERE email = ?").bind(email).run();
-    const left = MAX_ATTEMPTS - otp.attempts - 1;
+    const current = await env.DB.prepare("SELECT attempts FROM otps WHERE email = ?").bind(email).first();
+    const left = current ? MAX_ATTEMPTS - current.attempts : 0;
     return json({ error: left > 0 ? say(request, "code_wrong_left", left) : say(request, "code_locked") }, left > 0 ? 400 : 429);
   }
 
   // A code works once: deleting it is the claim, so a second request with it fails here.
-  const claimed = await env.DB.prepare("DELETE FROM otps WHERE email = ? AND code_hash = ?").bind(email, otp.code_hash).run();
+  const claimed = await env.DB.prepare("DELETE FROM otps WHERE email = ? AND code_hash = ? AND sent_at = ? AND expires_at = ?")
+    .bind(email, otp.code_hash, otp.sent_at, otp.expires_at).run();
   if (!claimed.meta.changes) return json({ error: say(request, "code_expired") }, 400);
 
+  const existing = await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(email).first();
+  let trialLeft = 0;
+  if (!existing) {
+    try {
+      trialLeft = await claimNewTrial(env, email, clientNetwork(request), now);
+    } catch {
+      console.log("trial claim failed");
+      trialLeft = 0;
+    }
+  }
   const token = randomToken();
   const device = String(body?.device ?? "").slice(0, 80);
   const [, , dropped] = await env.DB.batch([
-    env.DB.prepare("INSERT OR IGNORE INTO users (email, trial_left, created_at) VALUES (?, ?, ?)").bind(email, TRIAL, now),
+    env.DB.prepare("INSERT OR IGNORE INTO users (email, trial_left, created_at) VALUES (?, ?, ?)").bind(email, trialLeft, now),
     env.DB.prepare(
       "INSERT INTO sessions (token_hash, user_id, device, created_at, last_seen) SELECT ?, id, ?, ?, ? FROM users WHERE email = ?",
     ).bind(await sha256(token), device, now, now, email),
@@ -174,8 +195,8 @@ export async function redeem(request, env) {
     await env.DB.prepare("DELETE FROM redemptions WHERE user_id = ? AND code = ?").bind(user.id, code).run();
     return invalid;
   }
-  const until = Math.max(user.pro_until, now) + promo.days * DAY;
-  await env.DB.prepare("UPDATE users SET plan = 'pro', pro_until = ? WHERE id = ?").bind(until, user.id).run();
+  await env.DB.prepare("UPDATE users SET plan = 'pro', pro_until = MAX(pro_until, ?) + ? WHERE id = ?")
+    .bind(now, promo.days * DAY, user.id).run();
   const fresh = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(user.id).first();
   return json({ ...(await describe(env, fresh)), days: promo.days });
 }

@@ -50,7 +50,7 @@ fn path(app: &AppHandle) -> PathBuf {
 /// A missing file is an empty list; a damaged one is an error, so it is never overwritten.
 fn read(app: &AppHandle) -> Result<Vec<Card>, String> {
     match fs::read_to_string(path(app)) {
-        Ok(raw) => serde_json::from_str(&raw).map_err(|e| format!("vocab.json bị hỏng: {e}")),
+        Ok(raw) => serde_json::from_str(&raw).map_err(|e| crate::ui_format!("vocab.json bị hỏng: {e}", "vocab.json is damaged: {e}")),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
         Err(e) => Err(e.to_string()),
     }
@@ -76,7 +76,7 @@ pub fn push(cards: &mut Vec<Card>, card: Card) {
 pub fn vocab_add(app: AppHandle, mut card: Card) -> Result<(), String> {
     card.front = card.front.trim().to_string();
     if card.front.is_empty() {
-        return Err("Không có nội dung để lưu".into());
+        return Err(crate::i18n::text("Không có nội dung để lưu", "There is no content to save").into());
     }
     card.at = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());

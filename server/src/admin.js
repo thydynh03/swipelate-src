@@ -1,29 +1,27 @@
 // Admin API for website/stats.html. Sign in with the PIN in secret ADMIN_PIN;
 // every other admin route needs the session token it returns.
-// A 6-digit PIN is short, so wrong tries are capped per network (5 per 15
+// A 6-digit PIN is short, so all tries are capped per network (5 per 15
 // minutes) and in total (20 per hour), stored in D1 so every Cloudflare
 // location shares the count.
 
 import { clientNetwork, json, randomToken, readJson, sameText, sha256 } from "./util.js";
 import { MONTHLY_LIMIT, PRICE, month } from "./quota.js";
+import { logDays } from "./retention.js";
 
 const SESSION_TTL = 12 * 3600 * 1000;
 const NETWORK_TRIES = { max: 5, window: 15 * 60 * 1000 };
 const TOTAL_TRIES = { max: 20, window: 60 * 60 * 1000 };
 
-async function tooManyFailures(env, key, rule, now) {
-  const row = await env.DB.prepare("SELECT count, first_at FROM admin_failures WHERE network = ?").bind(key).first();
-  return !!row && now - row.first_at < rule.window && row.count >= rule.max;
-}
-
-async function countFailure(env, key, rule, now) {
-  await env.DB.prepare(
+async function reserveAttempt(env, key, rule, now) {
+  const result = await env.DB.prepare(
     "INSERT INTO admin_failures (network, count, first_at) VALUES (?, 1, ?) " +
       "ON CONFLICT (network) DO UPDATE SET count = CASE WHEN ? - first_at >= ? THEN 1 ELSE count + 1 END, " +
-      "first_at = CASE WHEN ? - first_at >= ? THEN ? ELSE first_at END",
+      "first_at = CASE WHEN ? - first_at >= ? THEN ? ELSE first_at END " +
+      "WHERE ? - first_at >= ? OR count < ?",
   )
-    .bind(key, now, now, rule.window, now, rule.window, now)
+    .bind(key, now, now, rule.window, now, rule.window, now, now, rule.window, rule.max)
     .run();
+  return result.meta.changes === 1;
 }
 
 /** POST /admin/login {pin} → {token, expires_at} */
@@ -31,20 +29,19 @@ export async function login(request, env) {
   if (!env.ADMIN_PIN) return json({ error: "Trang quản trị chưa được bật (thiếu ADMIN_PIN)" }, 503);
   const now = Date.now();
   const where = `net:${clientNetwork(request)}`;
-  if ((await tooManyFailures(env, where, NETWORK_TRIES, now)) || (await tooManyFailures(env, "*", TOTAL_TRIES, now))) {
+  // Both budgets must be reserved before comparing. Do not refund/reset on
+  // success: that would reopen slots for guesses racing a valid login.
+  if (!(await reserveAttempt(env, where, NETWORK_TRIES, now)) || !(await reserveAttempt(env, "*", TOTAL_TRIES, now))) {
     return json({ error: "Nhập sai quá nhiều lần, thử lại sau" }, 429);
   }
   const body = await readJson(request, 256);
   const pin = String(body?.pin ?? "");
   if (!sameText(await sha256(pin), await sha256(env.ADMIN_PIN))) {
-    await countFailure(env, where, NETWORK_TRIES, now);
-    await countFailure(env, "*", TOTAL_TRIES, now);
     return json({ error: "PIN không đúng" }, 401);
   }
   const token = randomToken();
   await env.DB.batch([
     env.DB.prepare("DELETE FROM admin_sessions WHERE expires_at < ?").bind(now),
-    env.DB.prepare("DELETE FROM admin_failures WHERE network = ?").bind(where),
     env.DB.prepare("INSERT INTO admin_sessions (token_hash, created_at, expires_at) VALUES (?, ?, ?)").bind(await sha256(token), now, now + SESSION_TTL),
   ]);
   return json({ token, expires_at: now + SESSION_TTL });
@@ -162,7 +159,7 @@ export async function listUsers(request, env) {
   return json({ users: results });
 }
 
-/** GET /admin/polish-logs?q=&before=&limit=: what was sent to the AI and what it wrote. */
+/** GET /admin/polish-logs?q=&before=&limit=: account/time and token counts only. */
 export async function listPolishLogs(request, env) {
   const params = new URL(request.url).searchParams;
   const limit = Math.min(Math.max(Number(params.get("limit")) || 50, 1), 200);
@@ -170,14 +167,14 @@ export async function listPolishLogs(request, env) {
   const q = (params.get("q") || "").trim().slice(0, 100);
   const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
   const { results } = await env.DB.prepare(
-    "SELECT l.id, l.at, l.tone, l.lang, l.input, l.source, l.output, l.input_tokens, l.output_tokens, u.email " +
+    "SELECT l.id, l.at, l.input_tokens, l.output_tokens, u.email " +
       "FROM polish_logs l JOIN users u ON u.id = l.user_id WHERE l.id < ?1 " +
-      "AND (?2 = '' OR l.input LIKE ?2 ESCAPE '\\' OR l.output LIKE ?2 ESCAPE '\\' OR l.source LIKE ?2 ESCAPE '\\' OR u.email LIKE ?2 ESCAPE '\\') " +
+      "AND (?2 = '' OR u.email LIKE ?2 ESCAPE '\\') " +
       "ORDER BY l.id DESC LIMIT ?3",
   )
     .bind(before, q ? like : "", limit)
     .all();
-  return json({ logs: results, log_days: Number(env.LOG_DAYS) || 7 });
+  return json({ logs: results, log_days: logDays(env) });
 }
 
 /** GET /admin/visitors?kind=app|web|&limit=: who pinged lately, with the admin's own IP to tell them apart. */

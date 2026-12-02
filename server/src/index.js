@@ -4,11 +4,20 @@
 // - form liên hệ trên web: POST /contact, đọc trong trang quản trị.
 import { CORS, dailySender, json, network } from "./util.js";
 import { logout, me, redeem, start, verify } from "./account.js";
-import { polish } from "./polish.js";
+import { mobilePolish, polish } from "./polish.js";
+import { mobileLanguages, mobileTranslate } from "./mobile.js";
 import { checkout, webhook } from "./billing.js";
 import * as admin from "./admin.js";
+import * as deviceNames from "./device-names.js";
+import * as deviceRelease from "./device-release.js";
+import * as releaseRollout from "./release-rollout.js";
+import * as proAdmin from "./pro-admin.js";
+import { publicPlans, listPlans, savePlan, extrasAudit, signOutDevices } from "./plans.js";
+import { health } from "./ai-health.js";
 import { contact } from "./contact.js";
 import * as features from "./features.js";
+import { cleanupMobileUsage, cleanupPolishLogs } from "./retention.js";
+import { sendExpiryReminders } from "./expiry-reminder.js";
 
 const KINDS = new Set(["app", "web"]);
 const ID = /^[A-Za-z0-9-]{8,64}$/;
@@ -35,7 +44,58 @@ function tooFast(address, now) {
   return slot.count > PER_MINUTE;
 }
 
+const notFound = () => json({ error: "not found" }, 404);
+const isSwitchOn = (value) => value === "on";
+
+function decodePath(raw) {
+  let current = raw;
+  for (let i = 0; i < 4; i++) {
+    try {
+      const next = decodeURIComponent(current);
+      if (next === current) break;
+      current = next;
+    } catch {
+      const next = current.replace(/%(?:2[0-9a-fA-F]|3[0-9a-fA-F]|[4-6][0-9a-fA-F]|7[0-9a-eA-E])/g, (m) =>
+        String.fromCharCode(parseInt(m.slice(1), 16)),
+      );
+      if (next === current) break;
+      current = next;
+    }
+  }
+  return current;
+}
+
+function normalizePath(pathname) {
+  const decoded = decodePath(pathname);
+  let resolved = decoded;
+  try {
+    resolved = new URL(decoded.startsWith("/") ? decoded : "/" + decoded, "https://route.invalid").pathname;
+  } catch {}
+  const collapsed = resolved.replace(/\/+/g, "/").toLowerCase();
+  return collapsed.length > 1 ? collapsed.replace(/\/+$/, "") : collapsed;
+}
+
+const isMobilePath = (path) => path === "/v1/mobile" || path.startsWith("/v1/mobile/");
+const isMobilePolishPath = (path) => path === "/v1/mobile/polish" || path.startsWith("/v1/mobile/polish/");
+
 const ROUTES = {
+  "GET /update/channel": deviceRelease.channel,
+  "GET /admin/releases": releaseRollout.list,
+  "POST /admin/release-rollout": releaseRollout.save,
+  "GET /admin/devices": deviceNames.devices,
+  "POST /admin/device-name": deviceNames.save,
+  "GET /admin/device-release": deviceRelease.list,
+  "POST /admin/device-release": deviceRelease.save,
+  "POST /admin/pro/sign-out-devices": signOutDevices,
+  "GET /billing/plans": publicPlans,
+  "GET /admin/pro/plans": listPlans,
+  "POST /admin/pro/plans": savePlan,
+  "GET /admin/pro/extras-audit": extrasAudit,
+  "GET /admin/pro/ai-health": health,
+  "GET /admin/pro/users": proAdmin.users,
+  "POST /admin/pro/change": proAdmin.change,
+  "GET /admin/pro/audit": proAdmin.audit,
+  "GET /admin/pro/payments": proAdmin.payments,
   "POST /auth/start": start,
   "POST /auth/verify": verify,
   "POST /auth/logout": logout,
@@ -43,6 +103,9 @@ const ROUTES = {
   "POST /redeem": redeem,
   "GET /features": features.list,
   "POST /polish": polish,
+  "POST /v1/mobile/polish": mobilePolish,
+  "GET /v1/mobile/languages": mobileLanguages,
+  "POST /v1/mobile/translate": mobileTranslate,
   "POST /billing/checkout": checkout,
   "POST /billing/webhook": webhook,
   "POST /contact": contact,
@@ -63,8 +126,35 @@ const ROUTES = {
 };
 
 export default {
+  async scheduled(_event, env) {
+    try {
+      await cleanupMobileUsage(env);
+    } catch {
+      console.log("Mobile quota cleanup failed");
+    }
+    try {
+      await env.DB.prepare("DELETE FROM visitors WHERE at < ?").bind(Date.now() - 30 * 86400000).run();
+    } catch {
+      console.log("Visitor retention cleanup failed");
+    }
+    try {
+      await cleanupPolishLogs(env);
+    } catch {
+      console.log("Polish retention cleanup failed");
+    }
+    try {
+      await sendExpiryReminders(env);
+    } catch {
+      console.log("Expiry reminder failed");
+    }
+  },
   async fetch(request, env) {
     const url = new URL(request.url);
+    const normalizedPath = normalizePath(url.pathname);
+    if (isMobilePath(normalizedPath)) {
+      if (!isSwitchOn(env?.MOBILE_API)) return notFound();
+      if (isMobilePolishPath(normalizedPath) && !isSwitchOn(env?.MOBILE_POLISH)) return notFound();
+    }
     if (request.method === "OPTIONS") return new Response(null, { headers: CORS });
 
     const route = ROUTES[`${request.method} ${url.pathname}`];
@@ -72,8 +162,8 @@ export default {
       try {
         return await route(request, env);
       } catch (error) {
-        // Only the message: request bodies may hold the user's text.
-        console.log(`${url.pathname} failed: ${error.message}`);
+        // Provider/DB errors can echo user content. Log only the known route.
+        console.log("Request failed:", url.pathname);
         return json({ error: "Lỗi máy chủ" }, 500);
       }
     }
@@ -187,6 +277,6 @@ export default {
       });
     }
 
-    return json({ error: "not found" }, 404);
+    return notFound();
   },
 };

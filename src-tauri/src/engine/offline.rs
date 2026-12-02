@@ -130,13 +130,13 @@ fn acquire_model(dir: &Path) -> anyhow::Result<(Arc<Mutex<Model>>, ModelGuard)> 
 
     prune_idle_models(Duration::from_secs(300));
     let config: Value = serde_json::from_str(&fs::read_to_string(dir.join("config.json"))?)?;
-    let id = |key: &str| config.get(key).and_then(Value::as_i64).ok_or_else(|| anyhow!("config.json thiếu {key}"));
+    let id = |key: &str| config.get(key).and_then(Value::as_i64).ok_or_else(|| anyhow!("{}", crate::ui_format!("config.json thiếu {key}", "config.json is missing {key}")));
     let env = super::ort_env()?;
     let session = |file: &str| -> anyhow::Result<Session> {
         Session::builder(&env)
             .map_err(|e| anyhow!("{e}"))?
             .commit_from_file(dir.join(file))
-            .map_err(|e| anyhow!("Không nạp được {file}: {e}"))
+            .map_err(|e| anyhow!("{}", crate::ui_format!("Không nạp được {file}: {e}", "Could not load {file}: {e}")))
     };
     let model = Model {
         encoder: session("encoder_model_quantized.onnx")?,
@@ -277,14 +277,14 @@ fn translate_with(dir: &Path, text: &str) -> anyhow::Result<String> {
     let (model, _guard) = acquire_model(dir)?;
     let mut model = model.lock();
     let mut lines = Vec::new();
-    for line in text.lines() {
+    for line in text.split('\n').map(|line| line.strip_suffix('\r').unwrap_or(line)) {
         if line.trim().is_empty() {
-            lines.push(String::new());
+            lines.push(line.to_string());
             continue;
         }
         let parts: Result<Vec<String>, _> =
-            sentences(line).iter().map(|sentence| model.translate_sentence(sentence)).collect();
-        lines.push(parts?.join(" "));
+            sentences(super::layout::prefix(line).1).iter().map(|sentence| model.translate_sentence(sentence)).collect();
+        lines.push(super::layout::restore(line, &parts?.join(" ")).unwrap_or_else(|| line.to_string()));
     }
     Ok(lines.join("\n"))
 }
@@ -305,7 +305,7 @@ pub fn translate(root: &Path, text: &str, from: &str, to: &str) -> anyhow::Resul
     // Without a network detector, unmarked Latin text is taken as English.
     let from = if from == "auto" { lang::guess(text).unwrap_or_else(|| "en".into()) } else { from.to_string() };
     if from == to {
-        bail!("Văn bản đã ở ngôn ngữ đích");
+        bail!("{}", crate::ui_format!("Văn bản đã ở ngôn ngữ đích", "The text is already in the target language"));
     }
     // Bare words: the bundled word list beats the sentence model.
     if let Some(found) = from_wordbook(text, &from, to) {
@@ -315,10 +315,10 @@ pub fn translate(root: &Path, text: &str, from: &str, to: &str) -> anyhow::Resul
     // out as one word repeated twenty times). Failing here lets an online
     // engine answer when there is a network.
     if lang::is_single_word(text) && [from.as_str(), to].iter().all(|code| ["en", "vi"].contains(code)) {
-        bail!("Từ này không có trong từ điển offline; cần mạng để tra");
+        bail!("{}", crate::ui_format!("Từ này không có trong từ điển offline; cần mạng để tra", "This word is not in the offline dictionary; an internet connection is required"));
     }
     let steps = route(root, &from, to)
-        .ok_or_else(|| anyhow!("Chưa tải model offline {} → {}", from.to_uppercase(), to.to_uppercase()))?;
+        .ok_or_else(|| anyhow!("{}", crate::ui_format!("Chưa tải model offline {} → {}", "The offline model {} → {} has not been downloaded", from.to_uppercase(), to.to_uppercase())))?;
     let mut current = text.to_string();
     for dir in &steps {
         current = translate_with(dir, &current).with_context(|| format!("model {}", dir.display()))?;
@@ -328,7 +328,7 @@ pub fn translate(root: &Path, text: &str, from: &str, to: &str) -> anyhow::Resul
         from,
         to: to.to_string(),
         engine: "offline".into(),
-        note: (steps.len() > 1).then(|| "Dịch qua trung gian tiếng Anh.".to_string()),
+        note: (steps.len() > 1).then(|| crate::i18n::text("Dịch qua trung gian tiếng Anh.", "Translated via English.").to_string()),
         ..Default::default()
     })
 }
@@ -345,12 +345,56 @@ pub struct ModelInfo {
 }
 
 #[derive(Serialize, Clone)]
-struct Progress {
+pub struct Progress {
     id: String,
     done: u64,
     total: u64,
     error: Option<String>,
     finished: bool,
+}
+
+static DOWNLOADS: LazyLock<Mutex<HashMap<String, Progress>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn try_begin_download(id: &str) -> bool {
+    let mut active = DOWNLOADS.lock();
+    if active.contains_key(id) {
+        return false;
+    }
+    active.insert(
+        id.to_string(),
+        Progress {
+            id: id.to_string(),
+            done: 0,
+            total: 0,
+            error: None,
+            finished: false,
+        },
+    );
+    true
+}
+
+fn record_download_progress(progress: &Progress) {
+    let mut active = DOWNLOADS.lock();
+    if !progress.finished {
+        active.insert(progress.id.clone(), progress.clone());
+    }
+}
+
+fn finish_download(id: &str) {
+    DOWNLOADS.lock().remove(id);
+}
+
+struct DownloadGuard(String);
+
+impl Drop for DownloadGuard {
+    fn drop(&mut self) {
+        finish_download(&self.0);
+    }
+}
+
+#[tauri::command]
+pub fn offline_downloads() -> Vec<Progress> {
+    DOWNLOADS.lock().values().cloned().collect()
 }
 
 #[tauri::command]
@@ -383,7 +427,7 @@ fn pair_of(id: &str) -> Result<(&'static str, &'static str), String> {
         .iter()
         .copied()
         .find(|(from, to)| format!("{from}-{to}") == id)
-        .ok_or_else(|| format!("Không có model {id}"))
+        .ok_or_else(|| crate::ui_format!("Không có model {id}", "No model named {id}"))
 }
 
 /// Downloads one model's files into `dir`, reporting progress in permille.
@@ -399,13 +443,14 @@ pub async fn download_files(
     mut progress: impl FnMut(u64),
 ) -> anyhow::Result<()> {
     fs::create_dir_all(dir)?;
-    let client = reqwest::Client::builder().connect_timeout(std::time::Duration::from_secs(20)).build()?;
+    // The shared client bounds connection setup; large downloads have no total deadline.
+    let client = super::http();
     let mut base = 0.0;
     for (file, share) in files {
         let url = format!("{base_url}/{file}");
         let response = client.get(&url).send().await?;
         if !response.status().is_success() {
-            bail!("Tải {file} lỗi {}", response.status());
+            bail!("{}", crate::ui_format!("Tải {file} lỗi {}", "Downloading {file} failed: {}", response.status()));
         }
         let length = response.content_length().unwrap_or(0);
         let name = file.rsplit('/').next().unwrap_or(file);
@@ -423,9 +468,9 @@ pub async fn download_files(
         }
         drop(out);
         if length > 0 && received != length {
-            bail!("Tải {file} bị ngắt giữa chừng");
+            bail!("{}", crate::ui_format!("Tải {file} bị ngắt giữa chừng", "Downloading {file} was interrupted"));
         }
-        fs::rename(&partial, dir.join(name))?;
+        crate::file_move::replace(&partial, &dir.join(name))?;
         base += share;
     }
     fs::write(dir.join(READY_MARKER), "")?;
@@ -435,10 +480,16 @@ pub async fn download_files(
 #[tauri::command]
 pub fn offline_download(app: AppHandle, id: String) -> Result<(), String> {
     let (from, to) = pair_of(&id)?;
+    if !try_begin_download(&id) {
+        return Ok(());
+    }
     let dir = model_dir(&models_dir(&app), from, to);
     tauri::async_runtime::spawn(async move {
+        let guard = DownloadGuard(id.clone());
         let emit = |done: u64, error: Option<String>, finished: bool| {
-            let _ = app.emit("offline-progress", Progress { id: id.clone(), done, total: 1000, error, finished });
+            let progress = Progress { id: id.clone(), done, total: 1000, error, finished };
+            record_download_progress(&progress);
+            let _ = app.emit("offline-progress", progress);
         };
         let mut last = 0;
         let report = |permille| {
@@ -452,10 +503,12 @@ pub fn offline_download(app: AppHandle, id: String) -> Result<(), String> {
         } else {
             download(&dir, from, to, report).await
         };
+        // Release before notifying: an immediate retry must not be removed by an old guard.
+        drop(guard);
         match result {
             Ok(()) => emit(1000, None, true),
             Err(error) => {
-                crate::log(format!("offline download {id}: {error:#}"));
+                crate::log(format!("offline download {id}: {}", crate::safe_error(error.as_ref())));
                 emit(0, Some(error.to_string()), true);
             }
         }
@@ -486,7 +539,7 @@ pub fn from_wordbook(text: &str, from: &str, to: &str) -> Option<Translation> {
         to: to.to_string(),
         engine: "offline".into(),
         phonetic: found.phonetic,
-        note: found.stem.map(|stem| format!("Nghĩa của từ gốc “{stem}”.")),
+        note: found.stem.map(|stem| crate::ui_format!("Nghĩa của từ gốc “{stem}”.", "Meaning of the root word “{stem}”.")),
         dict: found.senses,
         ..Default::default()
     })
@@ -526,6 +579,33 @@ mod tests {
         assert_eq!(route(&root, "ja", "vi").unwrap().len(), 2);
         assert_eq!(route(&root, "en", "vi").unwrap().len(), 1);
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn failed_download_releases_slot_and_terminal_event_keeps_retry() {
+        let id = "test-failed-download";
+        assert!(try_begin_download(id));
+        let guard = DownloadGuard(id.into());
+        drop(guard);
+        assert!(!offline_downloads().iter().any(|p| p.id == id));
+        assert!(try_begin_download(id));
+        record_download_progress(&Progress {
+            id: id.into(), done: 0, total: 1000,
+            error: Some("download failed".into()), finished: true,
+        });
+        assert!(!try_begin_download(id));
+        finish_download(id);
+    }
+
+    #[test]
+    fn blocks_duplicate_concurrent_download() {
+        let id = "test-dup-download";
+        finish_download(id);
+        assert!(try_begin_download(id));
+        assert!(!try_begin_download(id));
+        finish_download(id);
+        assert!(try_begin_download(id));
+        finish_download(id);
     }
 
     /// Downloads the real en→vi and vi→en models (about 210 MB) and translates.

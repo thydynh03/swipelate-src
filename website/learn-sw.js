@@ -1,6 +1,6 @@
 // Lets the flashcard page open without a network once it has been visited.
-const CACHE = "qt-learn-v1";
-const FILES = ["learn.html", "assets/learn.js", "assets/learn.css", "assets/site.css", "assets/icon.svg", "assets/icon-256.png", "learn.webmanifest"];
+const CACHE = "qt-learn-v2";
+const FILES = ["learn.html", "assets/learn.js", "assets/learn.css", "assets/site.css?v=0.1.43", "assets/theme-i18n.js?v=0.1.43", "assets/icon.svg", "assets/icon-256.png", "learn.webmanifest"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(FILES)));

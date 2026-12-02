@@ -1,12 +1,13 @@
 // POST /polish: "Trau chuốt" for Swipelate Pro, with the owner's Claude key
 // (secret ANTHROPIC_KEY). The prompt and schema repeat the app's
 // `src-tauri/src/engine/writing.rs`: change both together.
-// Each call (text sent, original sentence, AI answer) is kept in `polish_logs`
-// for LOG_DAYS days (default 7) for the admin page; never in the worker log.
+// Only account/time and token counts are stored in `polish_logs` for LOG_DAYS
+// days (default 7). User text, context and AI answers never enter D1 or logs.
 // Limits (calls by length, daily and monthly caps, grace days) are in quota.js.
 // POLISH_PAUSED = "1" in wrangler.toml switches this route off without new code.
 
 import { describe, sessionUser } from "./account.js";
+import { category, providerError, recordHealth, unavailable } from "./ai-health.js";
 import { day, quota, record, refusal, weight } from "./quota.js";
 import { proOnly } from "./features.js";
 import { say, text as message, uiOf } from "./messages.js";
@@ -21,12 +22,22 @@ const LANGUAGES = {
   ja: "Japanese",
   ko: "Korean",
   zh: "Chinese",
+  "zh-CN": "Simplified Chinese",
+  "zh-TW": "Traditional Chinese",
+  th: "Thai", pt: "Portuguese", it: "Italian", id: "Indonesian",
+  ms: "Malay", hi: "Hindi", ar: "Arabic", tr: "Turkish", nl: "Dutch",
+  pl: "Polish", uk: "Ukrainian",
   fr: "French",
   de: "German",
   es: "Spanish",
   ru: "Russian",
 };
-const language = (code) => LANGUAGES[code] ?? code;
+export const language = (code) => {
+  if (Object.hasOwn(LANGUAGES, code)) return LANGUAGES[code];
+  // Cloud Translation can offer languages beyond the desktop picker.
+  try { return new Intl.DisplayNames(["en"], { type: "language" }).of(code); }
+  catch { return code; }
+};
 
 const perUser = minuteCounter(10);
 
@@ -165,9 +176,13 @@ async function callClaude(env, input) {
       output_config: { effort: "low", format: { type: "json_schema", schema: schema(input.tone) } },
       messages: [{ role: "user", content: question(input.text, input.source, input.previous) }],
     }),
+  }).catch(() => { throw providerError(0); });
+  const data = await response.json().catch((error) => {
+    if (error instanceof SyntaxError) return null;
+    throw providerError(0);
   });
-  const data = await response.json().catch(() => null);
-  if (!response.ok || !data) throw new Error(`Anthropic answered ${response.status}: ${data?.error?.type ?? ""} ${data?.error?.message ?? ""}`);
+  if (!response.ok) throw providerError(response.status);
+  if (!data) throw new Error("unreadable answer");
   if (data.stop_reason === "refusal") throw new Error("refusal");
   const answer = (data.content ?? []).filter((b) => b.type === "text").map((b) => b.text).join("");
   const polished = parseAnswer(answer);
@@ -175,7 +190,10 @@ async function callClaude(env, input) {
   return { polished, input_tokens: data.usage?.input_tokens ?? 0, output_tokens: data.usage?.output_tokens ?? 0 };
 }
 
-export async function polish(request, env) {
+export const polish = runPolish;
+export const mobilePolish = runPolish;
+
+async function runPolish(request, env) {
   const user = await sessionUser(env, request);
   if (!user) return json({ error: say(request, "not_signed_in") }, 401);
   const input = validate(await readJson(request, 16384));
@@ -207,22 +225,24 @@ export async function polish(request, env) {
   try {
     result = await callClaude(env, input);
   } catch (error) {
-    console.log(`polish failed: ${error.message}`);
+    const outage = typeof error.status === "number";
+    if (outage) await recordHealth(env, category(error.status));
     if (trial) await env.DB.prepare("UPDATE users SET trial_left = trial_left + ? WHERE id = ?").bind(w, user.id).run();
-    return json({ error: say(request, "polish_failed") }, 502);
+    return outage
+      ? json({ error: unavailable(request) }, 503)
+      : json({ error: say(request, "polish_failed") }, 502);
   }
+  await recordHealth(env, 'ok');
   await record(env, user, w, { input: result.input_tokens, output: result.output_tokens }, now);
-  // The owner reads these in the admin page; disclosed in privacy.html and deleted after LOG_DAYS days.
+  // Empty legacy NOT NULL columns preserve schema compatibility without a
+  // destructive migration. Older content rows age out through retention.js.
   await env.DB.prepare(
-    "INSERT INTO polish_logs (user_id, at, tone, lang, input, source, output, input_tokens, output_tokens) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO polish_logs (user_id, at, tone, lang, input, source, output, input_tokens, output_tokens) VALUES (?, ?, '', '', '', '', '', ?, ?)",
   )
-    .bind(user.id, now, input.tone, input.lang, input.text, input.source, result.polished.text, result.input_tokens, result.output_tokens)
+    .bind(user.id, now, result.input_tokens, result.output_tokens)
     .run();
-  if (Math.random() < 0.02) {
-    const keep = (Number(env.LOG_DAYS) || 7) * 86400000;
-    await env.DB.prepare("DELETE FROM polish_logs WHERE at < ?").bind(now - keep).run();
-    await env.DB.prepare("DELETE FROM usage_daily WHERE day < ?").bind(day(now - 7 * 86400000)).run();
-  }
+  await env.DB.prepare("DELETE FROM usage_daily WHERE rowid IN (SELECT rowid FROM usage_daily WHERE day < ? LIMIT 100)")
+    .bind(day(now - 7 * 86400000)).run();
   const fresh = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(user.id).first();
   const { remaining, daily_left } = await describe(env, fresh, now, open);
   return json({ ...result.polished, remaining, daily_left, weight: w });

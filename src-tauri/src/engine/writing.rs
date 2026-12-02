@@ -168,12 +168,12 @@ pub fn parse_polished(answer: &str) -> anyhow::Result<(String, Vec<Change>, Opti
     let end = answer.rfind('}');
     let json = match (start, end) {
         (Some(start), Some(end)) if start < end => &answer[start..=end],
-        _ => anyhow::bail!("Mô hình trả về dữ liệu không đúng định dạng"),
+        _ => anyhow::bail!("{}", crate::ui_format!("Mô hình trả về dữ liệu không đúng định dạng", "The model returned malformed data")),
     };
     let parsed: Value =
-        serde_json::from_str(json).map_err(|_| anyhow::anyhow!("Mô hình trả về dữ liệu không đúng định dạng"))?;
+        serde_json::from_str(json).map_err(|_| anyhow::anyhow!("{}", crate::ui_format!("Mô hình trả về dữ liệu không đúng định dạng", "The model returned malformed data")))?;
     let text = parsed.get("text").and_then(Value::as_str).unwrap_or_default().trim().to_string();
-    anyhow::ensure!(!text.is_empty(), "Mô hình không trả về bản đã sửa");
+    anyhow::ensure!(!text.is_empty(), "{}", crate::ui_format!("Mô hình không trả về bản đã sửa", "The model returned no polished text"));
     let changes = parsed
         .get("changes")
         .and_then(Value::as_array)
@@ -208,8 +208,8 @@ async fn with_claude(settings: &Settings, system: &str, tone: &str, user: &str, 
     });
     let json = super::claude::messages(&settings.anthropic_key, &body, 45).await?;
     match json.get("stop_reason").and_then(Value::as_str) {
-        Some("refusal") => anyhow::bail!("Claude từ chối xử lý nội dung này"),
-        Some("max_tokens") => anyhow::bail!("Văn bản quá dài cho một lần trau chuốt"),
+        Some("refusal") => anyhow::bail!("{}", crate::ui_format!("Claude từ chối xử lý nội dung này", "Claude refused to process this content")),
+        Some("max_tokens") => anyhow::bail!("{}", crate::ui_format!("Văn bản quá dài cho một lần trau chuốt", "The text is too long to polish in one request")),
         _ => {}
     }
     let (text, changes, warning) = parse_polished(&super::claude::answer(&json))?;
@@ -248,7 +248,7 @@ pub async fn polish(
     previous: Option<&str>,
 ) -> anyhow::Result<Polished> {
     let text = text.trim();
-    anyhow::ensure!(!text.is_empty(), "Không có văn bản để trau chuốt");
+    anyhow::ensure!(!text.is_empty(), "{}", crate::ui_format!("Không có văn bản để trau chuốt", "There is no text to polish"));
     let tone = if TONES.contains(&tone) { tone } else { "fix" };
     let order = engines(settings, tone);
     anyhow::ensure!(!order.is_empty(), NO_ENGINE);
@@ -275,7 +275,7 @@ pub async fn polish(
                 break;
             }
             Err(error) => {
-                crate::log(format!("polish with {name} failed: {error:#}"));
+                crate::log(format!("polish with {name} failed: {}", crate::safe_error(error.as_ref())));
                 first_error.get_or_insert(error);
             }
         }
@@ -290,7 +290,7 @@ pub async fn polish(
     if to_lang != settings.primary_lang {
         match google::translate(&result.text, to_lang, &settings.primary_lang).await {
             Ok(back) => result.meaning = back.text,
-            Err(error) => crate::log(format!("polish meaning failed: {error:#}")),
+            Err(error) => crate::log(format!("polish meaning failed: {}", crate::safe_error(error.as_ref()))),
         }
     }
     let mut cache = cache().lock();

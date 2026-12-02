@@ -44,7 +44,7 @@ use objc2::rc::autoreleasepool;
 use objc2::runtime::AnyObject;
 use objc2::{class, msg_send, sel};
 
-use super::{MouseEvent, Rect, Selection};
+use super::{Copied, MouseEvent, Rect, Selection};
 
 mod live_audio;
 mod screen_capture;
@@ -96,7 +96,8 @@ pub fn selection_via_accessibility() -> Option<Selection> {
             rect = bounds_for_value(element, range);
             // A word or short phrase: also read the sentence it sits in.
             if let (Some(selected), Some(r)) = (&text, range_of(range)) {
-                if selected.split_whitespace().count() <= 4 {
+                let words = selected.split_whitespace().count();
+                if (1..=4).contains(&words) {
                     context = sentence_in_value(element, r.location).filter(|s| s.trim() != selected.trim());
                 }
             }
@@ -104,8 +105,7 @@ pub fn selection_via_accessibility() -> Option<Selection> {
         }
         CFRelease(focused);
 
-        let text = text?.trim().to_string();
-        (!text.is_empty()).then_some(Selection { text, rect, context })
+        super::non_empty_selection(text?, rect, context)
     }
 }
 
@@ -265,12 +265,14 @@ fn read_at(x: i32, y: i32, sentence: bool) -> Option<Selection> {
 
 const KEY_C: u16 = 8;
 
-/// Fallback: press Cmd+C, read the clipboard, then restore its previous text.
-pub fn selection_via_copy() -> Option<String> {
+/// Fallback: press Cmd+C, read the clipboard (including HTML before restoring),
+/// then restore its previous text.
+pub fn selection_via_copy() -> Option<Copied> {
     let mut clipboard = arboard::Clipboard::new().ok()?;
     let saved = clipboard.get_text().ok();
-    // An empty clipboard makes the copy easy to detect.
-    let _ = clipboard.clear();
+    let saved_html = clipboard_html();
+    let saved_image = if saved.is_none() { clipboard.get_image().ok() } else { None };
+    let before = clipboard_change();
 
     let source = CGEventSource::new(CGEventSourceStateID::CombinedSessionState).ok()?;
     for down in [true, false] {
@@ -283,6 +285,7 @@ pub fn selection_via_copy() -> Option<String> {
     let mut text = None;
     while Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(20));
+        if clipboard_change() == before { continue; }
         if let Ok(copied) = clipboard.get_text() {
             if !copied.is_empty() {
                 text = Some(copied);
@@ -290,10 +293,18 @@ pub fn selection_via_copy() -> Option<String> {
             }
         }
     }
+    let text = text.filter(|t| !t.trim().is_empty());
+    let html = text.as_ref().and_then(|_| clipboard_html());
     if let Some(previous) = saved {
-        let _ = clipboard.set_text(previous);
+        if let Some(html) = saved_html {
+            let _ = set_clipboard_html(&html, &previous);
+        } else {
+            let _ = clipboard.set_text(previous);
+        }
+    } else if let Some(image) = saved_image {
+        let _ = clipboard.set_image(image);
     }
-    text.map(|t| t.trim().to_string()).filter(|t| !t.is_empty())
+    text.map(|text| Copied { text, html })
 }
 
 // ------------------------------------------------------------------ cursor
@@ -308,10 +319,65 @@ pub fn cursor_pos() -> (i32, i32) {
         .unwrap_or((0, 0))
 }
 
-/// The pointer shape is not readable across apps on macOS, so the icon is
-/// only offered when the Accessibility API reports a selection.
+static CURSOR_APP: std::sync::OnceLock<tauri::AppHandle> = std::sync::OnceLock::new();
+
+/// Best-effort global cursor recognition. Never use currentCursor: it describes
+/// our app, not the foreground app. Unavailable/placeholder images fail closed.
 pub fn cursor_is_text() -> bool {
-    false
+    if unsafe { msg_send![class!(NSThread), isMainThread] } {
+        return system_cursor_is_ibeam();
+    }
+    let Some(app) = CURSOR_APP.get() else { return false };
+    let position = cursor_pos();
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    if app.run_on_main_thread(move || {
+        let matched = cursor_pos() == position && system_cursor_is_ibeam();
+        let _ = tx.send(matched);
+    }).is_err() {
+        return false;
+    }
+    // Do not block the event consumer indefinitely if the UI is busy. Late
+    // results are discarded; only a bool ever crosses the thread boundary.
+    rx.recv_timeout(Duration::from_millis(100)).unwrap_or(false)
+        && cursor_pos() == position
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, PartialEq)]
+struct CursorPoint { x: f64, y: f64 }
+
+unsafe impl Encode for CursorPoint {
+    const ENCODING: Encoding = Encoding::Struct("CGPoint", &[Encoding::Double, Encoding::Double]);
+}
+
+fn system_cursor_is_ibeam() -> bool {
+    autoreleasepool(|_| unsafe {
+        let supported: bool = msg_send![class!(NSCursor), respondsToSelector: sel!(currentSystemCursor)];
+        if !supported { return false; }
+        // Public AppKit API, deprecated but still the only global NSCursor
+        // query. Modern macOS may return a 1x1 placeholder: reject it.
+        let current: *mut AnyObject = msg_send![class!(NSCursor), currentSystemCursor];
+        if current.is_null() { return false; }
+        let standard: *mut AnyObject = msg_send![class!(NSCursor), IBeamCursor];
+        if standard.is_null() { return false; }
+        let current_hotspot: CursorPoint = msg_send![current, hotSpot];
+        let standard_hotspot: CursorPoint = msg_send![standard, hotSpot];
+        if current_hotspot != standard_hotspot { return false; }
+        let image: *mut AnyObject = msg_send![current, image];
+        let reference: *mut AnyObject = msg_send![standard, image];
+        if image.is_null() || reference.is_null() { return false; }
+        let data: *mut AnyObject = msg_send![image, TIFFRepresentation];
+        let expected: *mut AnyObject = msg_send![reference, TIFFRepresentation];
+        if data.is_null() || expected.is_null() { return false; }
+        let bitmap: *mut AnyObject = msg_send![class!(NSBitmapImageRep), imageRepWithData: data];
+        if bitmap.is_null() { return false; }
+        let width: isize = msg_send![bitmap, pixelsWide];
+        let height: isize = msg_send![bitmap, pixelsHigh];
+        if !(2..=512).contains(&width) || !(2..=512).contains(&height) { return false; }
+        // Exact image + hotspot equality avoids guessing from a narrow shape.
+        let equal: bool = msg_send![data, isEqualToData: expected];
+        equal
+    })
 }
 
 pub fn double_click_ms() -> u64 {
@@ -320,6 +386,11 @@ pub fn double_click_ms() -> u64 {
 
 /// Name of the application in front, lower-case, for example "safari".
 pub fn foreground_app() -> Option<String> {
+    // front_window deliberately skips our overlays; use the actual active PID first.
+    if foreground_handle() == std::process::id() as isize {
+        return std::env::current_exe().ok()
+            .and_then(|path| path.file_name().map(|name| name.to_string_lossy().to_lowercase()));
+    }
     front_window().map(|(name, _)| name).filter(|name| !name.is_empty())
 }
 
@@ -388,6 +459,8 @@ pub fn start_mouse_hook(tx: Sender<MouseEvent>) {
 // ----------------------------------------------------------------- overlay
 
 pub fn prepare_overlay(window: &tauri::WebviewWindow) {
+    use tauri::Manager;
+    let _ = CURSOR_APP.set(window.app_handle().clone());
     if let Ok(factor) = window.scale_factor() {
         SCALE.store(factor.to_bits(), Ordering::Relaxed);
     }
@@ -514,13 +587,13 @@ fn screen_access() -> anyhow::Result<()> {
         CGRequestScreenCaptureAccess();
     }
     anyhow::bail!(
-        "hãy cấp quyền Ghi màn hình (Screen Recording) cho Swipelate trong System Settings → Privacy & Security, rồi mở lại ứng dụng"
-    )
+        "{}", crate::ui_format!("hãy cấp quyền Ghi màn hình (Screen Recording) cho Swipelate trong System Settings → Privacy & Security, rồi mở lại ứng dụng", "Allow Screen Recording for Swipelate in System Settings → Privacy & Security, then reopen the app"
+    ))
 }
 
 /// A picture of a screen rectangle (physical pixels). Release it with `CGImageRelease`.
 unsafe fn screenshot(rect: Rect) -> anyhow::Result<*mut CGImageOpaque> {
-    anyhow::ensure!(rect.right > rect.left && rect.bottom > rect.top, "vùng chọn rỗng");
+    anyhow::ensure!(rect.right > rect.left && rect.bottom > rect.top, "{}", crate::ui_format!("vùng chọn rỗng", "empty selection"));
     screen_access()?;
     let factor = scale();
     let bounds = CGRect::new(
@@ -608,7 +681,7 @@ unsafe fn recognise(image: *mut CGImageOpaque, width: f64, height: f64) -> anyho
             let _: () = msg_send![handler, release];
             done.then_some(lines)
         });
-        let mut lines = lines.ok_or_else(|| anyhow::anyhow!("Vision không đọc được ảnh"))?;
+        let mut lines = lines.ok_or_else(|| anyhow::anyhow!("{}", crate::ui_format!("Vision không đọc được ảnh", "Vision could not read the image")))?;
         lines.sort_by_key(|(line, _)| (line.top, line.left));
         Ok(lines)
     }
@@ -790,7 +863,7 @@ pub fn set_caption_language(language: &str) -> bool {
 }
 
 pub fn start_live_captions() -> anyhow::Result<bool> {
-    live_audio::start()
+    live_audio::start(0)
 }
 
 // --------------------------------------------------------------- clipboard
@@ -854,35 +927,6 @@ pub fn clipboard_has_image() -> bool {
             found
         })
     })
-}
-
-/// Copies a screen rectangle to the system clipboard as an image.
-pub fn copy_screenshot(rect: Rect) -> anyhow::Result<()> {
-    unsafe {
-        let image = screenshot(rect)?;
-        autoreleasepool(|_| {
-            let rep: *mut AnyObject = msg_send![class!(NSBitmapImageRep), alloc];
-            let rep: *mut AnyObject = msg_send![rep, initWithCGImage: image];
-            if !rep.is_null() {
-                // 4 = NSBitmapImageFileTypePNG
-                let data: *mut AnyObject = msg_send![rep, representationUsingType: 4usize, properties: ptr::null_mut::<AnyObject>()];
-                let board: *mut AnyObject = msg_send![class!(NSPasteboard), generalPasteboard];
-                if !board.is_null() && !data.is_null() {
-                    let _: isize = msg_send![board, clearContents];
-                    let png_type = CFString::new("public.png");
-                    let _: bool = msg_send![board, setData: data, forType: png_type.as_concrete_TypeRef() as *mut AnyObject];
-                    let tiff_data: *mut AnyObject = msg_send![rep, TIFFRepresentation];
-                    if !tiff_data.is_null() {
-                        let tiff_type = CFString::new("public.tiff");
-                        let _: bool = msg_send![board, setData: tiff_data, forType: tiff_type.as_concrete_TypeRef() as *mut AnyObject];
-                    }
-                }
-                let _: () = msg_send![rep, release];
-            }
-        });
-        CGImageRelease(image);
-        Ok(())
-    }
 }
 
 /// Reads rich text (HTML) from the clipboard if available.
@@ -1058,3 +1102,13 @@ mod tests {
         }
     }
 }
+
+
+pub fn start_live_captions_owned(generation: u64) -> anyhow::Result<bool> {
+    live_audio::start(generation)
+}
+pub fn close_live_captions_owned(generation: u64) { live_audio::close_owned(generation); }
+pub fn live_captions_error(generation: u64) -> Option<String> { live_audio::take_error(generation) }
+
+/// Read only when the user opts in to sharing the computer name.
+pub fn computer_name() -> String { std::process::Command::new("/usr/sbin/scutil").arg("--get").arg("ComputerName").output().ok().filter(|o| o.status.success()).map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default() }

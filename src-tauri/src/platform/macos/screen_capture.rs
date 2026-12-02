@@ -23,12 +23,12 @@ fn available() -> bool {
 
 unsafe fn error_message(error: *mut AnyObject) -> String {
     if error.is_null() {
-        return "ScreenCaptureKit không trả ảnh".into();
+        return crate::i18n::text("ScreenCaptureKit không trả ảnh", "ScreenCaptureKit returned no image").into();
     }
     let description: *mut AnyObject = msg_send![error, localizedDescription];
     let utf8: *const c_char = msg_send![description, UTF8String];
     let code: isize = msg_send![error, code];
-    if utf8.is_null() { format!("ScreenCaptureKit lỗi {code}") }
+    if utf8.is_null() { crate::ui_format!("ScreenCaptureKit lỗi {code}", "ScreenCaptureKit error {code}") }
     else { format!("ScreenCaptureKit ({code}): {}", CStr::from_ptr(utf8).to_string_lossy()) }
 }
 
@@ -79,7 +79,7 @@ unsafe fn capture_new(rect: Rect, bounds: VisionRect, exclude: bool) -> anyhow::
     });
     let shareable = AnyClass::get(c"SCShareableContent").expect("loaded ScreenCaptureKit");
     let _: () = msg_send![shareable, getShareableContentExcludingDesktopWindows: false, onScreenWindowsOnly: true, completionHandler: &*completed];
-    let content = rx.recv_timeout(Duration::from_secs(5)).map_err(|_| anyhow::anyhow!("ScreenCaptureKit: quá hạn lấy danh sách màn hình"))?
+    let content = rx.recv_timeout(Duration::from_secs(5)).map_err(|_| anyhow::anyhow!("{}", crate::ui_format!("ScreenCaptureKit: quá hạn lấy danh sách màn hình", "ScreenCaptureKit: timed out listing displays")))?
         .map_err(anyhow::Error::msg)?;
     let content_ptr = content.0 as *mut AnyObject;
     let displays: *mut AnyObject = msg_send![content_ptr, displays];
@@ -95,7 +95,7 @@ unsafe fn capture_new(rect: Rect, bounds: VisionRect, exclude: bool) -> anyhow::
             break;
         }
     }
-    let (display, frame) = selected.ok_or_else(|| anyhow::anyhow!("vùng chụp không nằm trong một màn hình"))?;
+    let (display, frame) = selected.ok_or_else(|| anyhow::anyhow!("{}", crate::ui_format!("vùng chụp không nằm trong một màn hình", "The capture region is not within a display")))?;
     let mut excluded = Vec::new();
     if exclude {
         let applications: *mut AnyObject = msg_send![content_ptr, applications];
@@ -107,7 +107,7 @@ unsafe fn capture_new(rect: Rect, bounds: VisionRect, exclude: bool) -> anyhow::
                 excluded.push(CFType::wrap_under_get_rule(application as CFTypeRef));
             }
         }
-        anyhow::ensure!(!excluded.is_empty(), "ScreenCaptureKit: không tìm thấy Swipelate để loại khỏi ảnh");
+        anyhow::ensure!(!excluded.is_empty(), "{}", crate::ui_format!("ScreenCaptureKit: không tìm thấy Swipelate để loại khỏi ảnh", "ScreenCaptureKit: could not find Swipelate to exclude from capture"));
     }
     let excluded = CFArray::from_CFTypes(&excluded);
     let empty: *mut AnyObject = msg_send![class!(NSArray), array];
@@ -133,7 +133,7 @@ unsafe fn capture_new(rect: Rect, bounds: VisionRect, exclude: bool) -> anyhow::
     });
     let _: () = msg_send![AnyClass::get(c"SCScreenshotManager").unwrap(), captureImageWithFilter: filter.0 as *mut AnyObject, configuration: config_ptr, completionHandler: &*completed];
     let image = rx.recv_timeout(Duration::from_secs(5))
-        .map_err(|_| anyhow::anyhow!("ScreenCaptureKit: quá hạn chụp màn hình"))?
+        .map_err(|_| anyhow::anyhow!("{}", crate::ui_format!("ScreenCaptureKit: quá hạn chụp màn hình", "ScreenCaptureKit: screen capture timed out")))?
         .map_err(|error| match error {
             Some(msg) => anyhow::Error::msg(msg),
             None => crate::platform::CaptureUnavailable.into(),

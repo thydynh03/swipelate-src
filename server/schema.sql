@@ -133,9 +133,10 @@ CREATE TABLE IF NOT EXISTS admin_failures (
   first_at INTEGER NOT NULL
 );
 
--- Nhật ký các lần Trau chuốt qua gói Pro: câu gửi lên, câu gốc tiếng Việt, câu AI trả về.
+-- Nhật ký Trau chuốt chỉ ghi tài khoản, thời gian và token; không ghi nội dung.
+-- Các cột tone/lang/input/source/output cũ được ghi chuỗi rỗng để tương thích.
 -- Chỉ có các lần đi qua máy chủ Swipelate (người tự gắn key không đi qua đây).
--- Tự xoá sau LOG_DAYS ngày (mặc định 7). Đã ghi trong privacy.html.
+-- Dọn tối đa 100 dòng quá LOG_DAYS (mặc định 7) trên mỗi request, gồm nội dung cũ.
 CREATE TABLE IF NOT EXISTS polish_logs (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id INTEGER NOT NULL,
@@ -181,6 +182,7 @@ CREATE TABLE IF NOT EXISTS owner_ids (
 );
 
 CREATE TABLE IF NOT EXISTS visitors (
+  name TEXT NOT NULL DEFAULT '',
   day TEXT NOT NULL,
   kind TEXT NOT NULL,
   id TEXT NOT NULL,
@@ -195,3 +197,104 @@ CREATE TABLE IF NOT EXISTS visitors (
   PRIMARY KEY (day, kind, id)
 );
 CREATE INDEX IF NOT EXISTS visitors_at ON visitors (at);
+
+CREATE TABLE IF NOT EXISTS mobile_translation_usage (
+  day TEXT NOT NULL,
+  bucket TEXT NOT NULL,
+  chars INTEGER NOT NULL,
+  PRIMARY KEY(day, bucket)
+);
+
+-- Additive migration; safe to run again. Never stores AI text or secrets.
+CREATE TABLE IF NOT EXISTS admin_audit (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  request_id TEXT NOT NULL UNIQUE,
+  actor TEXT NOT NULL,
+  action TEXT NOT NULL CHECK(action IN ('grant','extend','revoke','refund_note')),
+  user_id INTEGER NOT NULL,
+  payment_id INTEGER,
+  reason TEXT NOT NULL CHECK(length(trim(reason)) > 0),
+  days INTEGER NOT NULL DEFAULT 0,
+  before_until INTEGER NOT NULL,
+  after_until INTEGER NOT NULL,
+  at INTEGER NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS admin_audit_apply AFTER INSERT ON admin_audit
+WHEN NEW.action IN ('grant','extend','revoke') BEGIN
+  UPDATE users SET pro_until = NEW.after_until,
+    plan = CASE WHEN NEW.action = 'revoke' THEN 'free' ELSE 'pro' END
+    WHERE id = NEW.user_id;
+END;
+CREATE TRIGGER IF NOT EXISTS admin_audit_no_update BEFORE UPDATE ON admin_audit
+BEGIN SELECT RAISE(ABORT, 'admin_audit is append-only'); END;
+CREATE TABLE IF NOT EXISTS ai_health (
+  id INTEGER PRIMARY KEY CHECK(id = 1),
+  category TEXT NOT NULL CHECK(category IN ('ok','auth_failed','rate_limited','other')),
+  at INTEGER NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS admin_audit_no_delete BEFORE DELETE ON admin_audit
+BEGIN SELECT RAISE(ABORT, 'admin_audit is append-only'); END;
+
+-- Additive and rerunnable. Legacy orders retain their original duration.
+CREATE TABLE IF NOT EXISTS plans (
+ name TEXT PRIMARY KEY CHECK(name IN ('month','year','topup')),
+ amount INTEGER NOT NULL CHECK(amount BETWEEN 1000 AND 100000000),
+ months INTEGER NOT NULL CHECK(months BETWEEN 0 AND 36),
+ CHECK((name='topup' AND months=0) OR (name!='topup' AND months>0))
+);
+INSERT OR IGNORE INTO plans VALUES ('month',39000,1),('year',390000,12),('topup',15000,0);
+CREATE TABLE IF NOT EXISTS order_terms (
+ payment_id INTEGER PRIMARY KEY, amount INTEGER NOT NULL, months INTEGER NOT NULL
+);
+INSERT OR IGNORE INTO order_terms SELECT id,amount,CASE plan WHEN 'year' THEN 12 WHEN 'topup' THEN 0 ELSE 1 END FROM payments;
+CREATE TRIGGER IF NOT EXISTS order_terms_no_update BEFORE UPDATE ON order_terms
+BEGIN SELECT RAISE(ABORT,'order terms are immutable'); END;
+CREATE TRIGGER IF NOT EXISTS order_terms_no_delete BEFORE DELETE ON order_terms
+BEGIN SELECT RAISE(ABORT,'order terms are immutable'); END;
+CREATE TABLE IF NOT EXISTS extras_audit (
+ id INTEGER PRIMARY KEY, request_id TEXT NOT NULL UNIQUE, actor TEXT NOT NULL,
+ action TEXT NOT NULL CHECK(action IN ('price','sign_out')), target TEXT NOT NULL,
+ reason TEXT NOT NULL CHECK(length(trim(reason)) BETWEEN 1 AND 500),
+ before_value TEXT NOT NULL, after_value TEXT NOT NULL, at INTEGER NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS extras_audit_no_update BEFORE UPDATE ON extras_audit
+BEGIN SELECT RAISE(ABORT,'extras audit is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS extras_audit_no_delete BEFORE DELETE ON extras_audit
+BEGIN SELECT RAISE(ABORT,'extras audit is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS extras_price_apply AFTER INSERT ON extras_audit WHEN NEW.action='price'
+BEGIN UPDATE plans SET amount=json_extract(NEW.after_value,'$.amount'), months=json_extract(NEW.after_value,'$.months') WHERE name=NEW.target; END;
+
+CREATE TRIGGER IF NOT EXISTS extras_signout_apply AFTER INSERT ON extras_audit WHEN NEW.action='sign_out'
+BEGIN DELETE FROM sessions WHERE user_id=CAST(NEW.target AS INTEGER); END;
+
+CREATE TABLE IF NOT EXISTS expiry_reminders (
+  user_id INTEGER NOT NULL,
+  pro_until INTEGER NOT NULL,
+  sent_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, pro_until)
+);
+CREATE INDEX IF NOT EXISTS users_pro_until ON users (pro_until);
+
+CREATE TABLE IF NOT EXISTS trial_claims (
+  canonical TEXT PRIMARY KEY,
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS trial_networks (
+  day TEXT NOT NULL,
+  network TEXT NOT NULL,
+  count INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (day, network)
+);
+
+CREATE TABLE IF NOT EXISTS otp_daily (
+  day TEXT PRIMARY KEY,
+  count INTEGER NOT NULL DEFAULT 0
+);
+
+-- Owner-run before deploying the top-up credit fix; safe to run repeatedly.
+-- Existing paid orders retain their original UTC payment month.
+CREATE TABLE IF NOT EXISTS topup_credits (
+  payment_id INTEGER PRIMARY KEY REFERENCES payments(id),
+  month TEXT
+);

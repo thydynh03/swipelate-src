@@ -6,6 +6,8 @@ name: release
 # releases/latest/download/<name>, and installed apps check that repository for updates.
 # Needs secret RELEASE_TOKEN: a fine-grained token with "Contents: read and write"
 # on thydynh03/swipelate only (docs/private-source.md).
+# When variable SWIPELATE_UPDATER_PUBLIC_KEY is set, also needs secret
+# SWIPELATE_UPDATER_PRIVATE_KEY (Ed25519 PEM, docs/UPDATER-SIGNING.md).
 
 on:
   push:
@@ -22,6 +24,7 @@ permissions:
 env:
   TAG: ${{ inputs.tag || github.ref_name }}
   PUBLIC_REPO: thydynh03/swipelate
+  SWIPELATE_UPDATER_PUBLIC_KEY: ${{ vars.SWIPELATE_UPDATER_PUBLIC_KEY }}
 
 jobs:
   build:
@@ -89,7 +92,7 @@ jobs:
 
   publish:
     needs: build
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -113,15 +116,58 @@ jobs:
         working-directory: out
         run: |
           for file in Swipelate-Setup-x64.exe Swipelate-macOS-AppleSilicon.dmg; do
-            if [ -f "$file" ]; then
-              cp "$file" "Swipelate-${TAG#v}-${file#Swipelate-}"
-              # Versions up to 0.1.21, from when the app was Quick Translate, update from these names.
-              cp "$file" "QuickTranslate-${file#Swipelate-}"
-            fi
+            test -s "$file" || { echo "::error::Missing installer: $file"; exit 1; }
+            cp "$file" "Swipelate-${TAG#v}-${file#Swipelate-}"
+            # Versions up to 0.1.21, from when the app was Quick Translate, update from these names.
+            cp "$file" "QuickTranslate-${file#Swipelate-}"
           done
       - name: Checksums
         working-directory: out
         run: sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - name: Sign checksums
+        env:
+          SWIPELATE_UPDATER_PRIVATE_KEY: ${{ secrets.SWIPELATE_UPDATER_PRIVATE_KEY }}
+        run: |
+          set +x
+          trimmed_pub=$(printf '%s' "$SWIPELATE_UPDATER_PUBLIC_KEY" | tr -d '[:space:]')
+          if [ -z "$trimmed_pub" ]; then
+            exit 0
+          fi
+          if [ -z "$(printf '%s' "$SWIPELATE_UPDATER_PRIVATE_KEY" | tr -d '[:space:]')" ]; then
+            echo "::error::Secret SWIPELATE_UPDATER_PRIVATE_KEY is missing (docs/UPDATER-SIGNING.md)"
+            exit 1
+          fi
+          umask 077
+          key_file="${RUNNER_TEMP}/updater-private.pem"
+          pub_der="${RUNNER_TEMP}/updater-public.der"
+          pub_pem="${RUNNER_TEMP}/updater-public.pem"
+          cleanup() {
+            rm -f "$key_file" "$pub_der" "$pub_pem"
+          }
+          trap cleanup EXIT
+          rm -f "$key_file" "$pub_der" "$pub_pem"
+          : > "$key_file"
+          chmod 600 "$key_file"
+          printf '%s\n' "$SWIPELATE_UPDATER_PRIVATE_KEY" | tr -d '\r' > "$key_file"
+          openssl pkeyutl -sign -rawin -inkey "$key_file" -in out/SHA256SUMS.txt -out out/SHA256SUMS.txt.sig
+          sig_size=$(wc -c < out/SHA256SUMS.txt.sig)
+          if [ "$sig_size" -ne 64 ]; then
+            echo "::error::Unexpected signature size ($sig_size bytes, expected 64)"
+            exit 1
+          fi
+          python3 - "$pub_der" <<'PY'
+          import base64, os, sys
+          raw = base64.b64decode(os.environ["SWIPELATE_UPDATER_PUBLIC_KEY"].strip(), validate=True)
+          if len(raw) != 32:
+              sys.exit(f"SWIPELATE_UPDATER_PUBLIC_KEY must decode to 32 raw bytes, got {len(raw)}")
+          with open(sys.argv[1], "wb") as f:
+              f.write(bytes.fromhex("302a300506032b6570032100") + raw)
+          PY
+          openssl pkey -pubin -inform DER -in "$pub_der" -out "$pub_pem"
+          openssl pkeyutl -verify -rawin -pubin -inkey "$pub_pem" -in out/SHA256SUMS.txt -sigfile out/SHA256SUMS.txt.sig
+      - name: Clean up updater signing key
+        if: always()
+        run: rm -f "${{ runner.temp }}/updater-private.pem" "${{ runner.temp }}/updater-public.der" "${{ runner.temp }}/updater-public.pem"
       - name: Release notes
         # docs/release-notes/<tag>.md when it exists; otherwise the commit subjects since the
         # previous tag. Generated notes would come from the public repository, which has no history.
@@ -140,13 +186,23 @@ jobs:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
           GH_REPO: ${{ env.PUBLIC_REPO }}
         run: |
+          for file in Swipelate-Setup-x64.exe Swipelate-macOS-AppleSilicon.dmg SHA256SUMS.txt; do
+            test -s "out/$file" || { echo "::error::Missing release asset: $file"; exit 1; }
+          done
+          trimmed_pub=$(printf '%s' "$SWIPELATE_UPDATER_PUBLIC_KEY" | tr -d '[:space:]')
+          if [ -n "$trimmed_pub" ]; then
+            test -s out/SHA256SUMS.txt.sig || { echo "::error::Missing updater signature SHA256SUMS.txt.sig"; exit 1; }
+          fi
+          (cd out && sha256sum --check SHA256SUMS.txt)
           if [ -z "$GH_TOKEN" ]; then
             echo "::error::Secret RELEASE_TOKEN is missing (docs/private-source.md)"; exit 1
           fi
+          release_flags=(--prerelease --latest=false)
           if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --prerelease --latest=false
             gh release upload "$TAG" out/* --clobber
           else
             # The tag is created on the public repository's main (README only), so the
             # "Source code" archives GitHub adds to every release hold no source.
-            gh release create "$TAG" out/* --target main --title "Swipelate ${TAG#v}" --notes-file notes.md
+            gh release create "$TAG" out/* --target main --title "Swipelate ${TAG#v}" --notes-file notes.md "${release_flags[@]}"
           fi

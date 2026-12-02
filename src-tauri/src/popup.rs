@@ -41,6 +41,9 @@ pub struct PopupState {
     /// The window the shown text was selected in, for "Replace"; 0 when the
     /// text did not come from a selection (hover, OCR, clipboard list).
     pub target: isize,
+    lookup_targets: Vec<isize>,
+    /// OCR pixels stay in memory and never enter the serialized payload.
+    pub image: Option<arboard::ImageData<'static>>,
 }
 
 impl Default for PopupState {
@@ -53,8 +56,21 @@ impl Default for PopupState {
             payload: json!({ "mode": "hidden" }),
             generation: 0,
             target: 0,
+            lookup_targets: Vec::new(),
+            image: None,
         }
     }
+}
+
+impl PopupState {
+    fn next_result(&mut self) {
+        self.generation += 1;
+        self.image = None;
+    }
+}
+
+pub fn translate_ocr(app: &AppHandle, text: String, anchor: Rect, image: Option<arboard::ImageData<'static>>) {
+    translate_with_html(app, text, None, None, Some(anchor), false, TargetAction::Clear, image);
 }
 
 /// Creates the hidden popup window. Done in code, after the settings window,
@@ -119,7 +135,7 @@ pub fn hide(app: &AppHandle) {
         popup.mode = Mode::Hidden;
         popup.pending = None;
         popup.pinned = false;
-        popup.generation += 1;
+        popup.next_result();
         popup.payload = json!({ "mode": "hidden" });
     }
     if let Some(window) = window(app) {
@@ -193,6 +209,14 @@ fn show(app: &AppHandle) {
 
 /// Shows the small icon next to the pointer after a selection gesture.
 pub fn show_icon(app: &AppHandle, pending: Pending, x: i32, y: i32, rect: Option<Rect>) {
+    let pending = match pending {
+        Pending::Text(text, context) => {
+            let text = crate::text::clean(&text);
+            if text.is_empty() { return; }
+            Pending::Text(text, context.map(|s| crate::text::clean(&s)).filter(|s| !s.is_empty()))
+        }
+        other => other,
+    };
     {
         let mut popup = state(app).popup.lock();
         if popup.mode == Mode::Card && popup.pinned {
@@ -207,7 +231,7 @@ pub fn show_icon(app: &AppHandle, pending: Pending, x: i32, y: i32, rect: Option
             Some(r) if r.left - 40 <= x && x <= r.right + 40 && r.top - 40 <= y && y <= r.bottom + 40 => r,
             _ => Rect { left: x, top: y - 10, right: x, bottom: y + 12 },
         };
-        popup.generation += 1;
+        popup.next_result();
         popup.payload = json!({ "mode": "icon" });
     }
     let icon_anchor = Rect { left: x + 10, top: y, right: x + 10, bottom: y + 6 };
@@ -216,31 +240,99 @@ pub fn show_icon(app: &AppHandle, pending: Pending, x: i32, y: i32, rect: Option
     show(app);
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum EmptyTextAction {
+    KeepPinned,
+    ShowError,
+    Dismiss,
+}
+
+fn empty_text_action(popup: &PopupState, explicit: bool) -> EmptyTextAction {
+    if popup.mode == Mode::Card && popup.pinned {
+        EmptyTextAction::KeepPinned
+    } else if explicit {
+        EmptyTextAction::ShowError
+    } else {
+        EmptyTextAction::Dismiss
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TargetAction {
+    Keep,
+    Clear,
+    Foreground,
+}
+
+fn resolve_target(action: TargetAction, foreground: impl FnOnce() -> isize) -> Option<isize> {
+    match action {
+        TargetAction::Keep => None,
+        TargetAction::Clear => Some(0),
+        TargetAction::Foreground => Some(foreground()),
+    }
+}
+
 /// Opens the card in its loading state and translates `text` into it.
 /// Translates text that was not selected by the user (hover, OCR, clipboard
 /// list), so there is nothing to replace.
 pub fn translate_text(app: &AppHandle, text: String, anchor: Option<Rect>) {
-    state(app).popup.lock().target = 0;
-    translate_in_context(app, text, None, anchor);
+    translate_with_html(app, text, None, None, anchor, false, TargetAction::Clear, None);
 }
 
 /// Translates the user's selection in the window in front, which "Replace" can paste into.
 pub fn translate_selected(app: &AppHandle, text: String, context: Option<String>, anchor: Rect) {
-    state(app).popup.lock().target = platform::foreground_handle();
-    translate_in_context(app, text, context, Some(anchor));
+    translate_with_html(app, text, None, context, Some(anchor), false, TargetAction::Foreground, None);
+}
+
+fn translate_selected_rich(app: &AppHandle, text: String, html: Option<String>, context: Option<String>, anchor: Rect) {
+    translate_with_html(app, text, html, context, Some(anchor), true, TargetAction::Foreground, None);
 }
 
 /// Like `translate_text`; a short `text` is also explained through `context`,
 /// the sentence it was selected in.
 pub fn translate_in_context(app: &AppHandle, text: String, context: Option<String>, anchor: Option<Rect>) {
+    translate_with_html(app, text, None, context, anchor, false, TargetAction::Clear, None);
+}
+
+fn translate_with_html(
+    app: &AppHandle,
+    text: String,
+    html: Option<String>,
+    context: Option<String>,
+    anchor: Option<Rect>,
+    explicit: bool,
+    target_action: TargetAction,
+    image: Option<arboard::ImageData<'static>>,
+) {
+    let text = crate::text::clean(&text);
+    if text.is_empty() {
+        let action = {
+            let popup = state(app).popup.lock();
+            empty_text_action(&popup, explicit)
+        };
+        match action {
+            EmptyTextAction::KeepPinned => {}
+            EmptyTextAction::ShowError => show_error(app, crate::i18n::text("Không tìm thấy văn bản đang bôi đen.", "No selected text found."), anchor),
+            EmptyTextAction::Dismiss => dismiss(app),
+        }
+        return;
+    }
+    let next_target = resolve_target(target_action, platform::foreground_handle);
+    let source_runs = html.as_deref().and_then(|h| engine::rich::parse_html(h, &text));
+    let context = context.map(|s| crate::text::clean(&s)).filter(|s| !s.is_empty());
     let (generation, anchor) = {
         let mut popup = state(app).popup.lock();
+        if let Some(target) = next_target {
+            popup.target = target;
+            popup.lookup_targets.clear();
+        }
         popup.mode = Mode::Card;
         popup.pending = None;
         if let Some(anchor) = anchor {
             popup.anchor = anchor;
         }
-        popup.generation += 1;
+        popup.next_result();
+        popup.image = image;
         popup.payload = json!({ "mode": "loading", "source": text });
         (popup.generation, popup.anchor)
     };
@@ -252,8 +344,8 @@ pub fn translate_in_context(app: &AppHandle, text: String, context: Option<Strin
     tauri::async_runtime::spawn(async move {
         let settings = crate::effective(&app);
         let context = context.filter(|sentence| settings.explain_in_context && engine::context::applies(&text, sentence));
-        // JSON keeps the fields apart even when the text contains "|".
-        let key = serde_json::json!([settings.engine, settings.primary_lang, settings.secondary_lang, text]).to_string();
+        // JSON keeps the fields apart even when the text contains "|", and separates plain vs formatted runs.
+        let key = serde_json::json!([settings.engine, settings.primary_lang, settings.secondary_lang, text, source_runs]).to_string();
         // Contextual answers are never cached, so a cached plain translation must not stand in for one.
         let cached = if context.is_none() { state(&app).cache.lock().get(&key).cloned() } else { None };
         let models = engine::offline::models_dir(&app);
@@ -274,7 +366,7 @@ pub fn translate_in_context(app: &AppHandle, text: String, context: Option<Strin
         }
         let result = match cached {
             Some(hit) => Ok(hit),
-            None => match engine::translate_text(&settings, &models, &text).await {
+            None => match engine::translate_text_rich(&settings, &models, &text, source_runs.as_deref()).await {
                 Ok(mut translation) => {
                     log(format!("translated by {} in {} ms", translation.engine, started.elapsed().as_millis()));
                     // The definitions and the contextual meaning take longer:
@@ -287,9 +379,9 @@ pub fn translate_in_context(app: &AppHandle, text: String, context: Option<Strin
                     }
                     engine::define(&settings, &text, &mut translation).await;
                     if let Some(sentence) = &context {
-                        match engine::context::explain(&settings, &models, &text, sentence, &translation.to).await {
+                        match engine::context::explain(&settings, &models, &text, sentence, &translation.to, Some(&translation.text)).await {
                             Ok(found) => translation.context = Some(found),
-                            Err(error) => log(format!("context failed: {error:#}")),
+                            Err(error) => log(format!("context failed: {}", crate::safe_error(error.as_ref()))),
                         }
                     }
                     Ok(translation)
@@ -297,7 +389,7 @@ pub fn translate_in_context(app: &AppHandle, text: String, context: Option<Strin
                 // The dictionary's answer is already on screen: better than an error.
                 Err(error) => match preview {
                     Some(found) => {
-                        log(format!("translate failed, keeping the dictionary's answer: {error:#}"));
+                        log(format!("translate failed, keeping the dictionary's answer: {}", crate::safe_error(error.as_ref())));
                         Ok(found)
                     }
                     None => Err(error),
@@ -317,7 +409,7 @@ pub fn translate_in_context(app: &AppHandle, text: String, context: Option<Strin
                 json!({ "mode": "result", "source": text, "result": translation })
             }
             Err(error) => {
-                log(format!("translate failed: {error:#}"));
+                log(format!("translate failed: {}", crate::safe_error(error.as_ref())));
                 json!({ "mode": "error", "source": text, "message": error.to_string() })
             }
         };
@@ -334,6 +426,7 @@ fn publish(app: &AppHandle, generation: u64, payload: Value) -> bool {
         }
         let mut payload = payload;
         if let Some(fields) = payload.as_object_mut() {
+            fields.insert("imageGeneration".into(), json!(popup.image.as_ref().map(|_| generation)));
             fields.insert("replaceable".into(), json!(popup.target != 0));
         }
         popup.payload = payload;
@@ -350,7 +443,7 @@ pub fn show_error(app: &AppHandle, message: &str, anchor: Option<Rect>) {
         if let Some(anchor) = anchor {
             popup.anchor = anchor;
         }
-        popup.generation += 1;
+        popup.next_result();
         popup.payload = json!({ "mode": "error", "source": "", "message": message });
         popup.anchor
     };
@@ -359,26 +452,29 @@ pub fn show_error(app: &AppHandle, message: &str, anchor: Option<Rect>) {
     show(app);
 }
 
-/// Reads the current selection, accessibility first, then copy: the text, the
-/// sentence around it, and where to anchor the card.
-fn read_selection() -> (Option<String>, Option<String>, Rect, Rect) {
+/// Reads the current selection, accessibility first, then copy: the text,
+/// optional clipboard HTML (copy path only), surrounding sentence, and anchor.
+fn read_selection() -> (Option<String>, Option<String>, Option<String>, Rect, Rect) {
     let (x, y) = platform::cursor_pos();
     let pointer = Rect { left: x, top: y - 10, right: x, bottom: y + 12 };
     let selection = platform::selection_via_accessibility();
-    let (text, rect, context) = match selection {
-        Some(s) => (Some(s.text), s.rect, s.context),
-        None => (crate::clipboard::own(platform::selection_via_copy), None, None),
+    let (text, html, rect, context) = match selection {
+        Some(s) => (Some(s.text), None, s.rect, s.context),
+        None => match crate::clipboard::own(platform::selection_via_copy) {
+            Some(copied) => (Some(copied.text), copied.html, None, None),
+            None => (None, None, None, None),
+        },
     };
-    log(format!("hotkey: text={:?} rect={:?}", text.as_deref().map(preview), rect));
-    (text, context, rect.unwrap_or(pointer), pointer)
+    log(format!("hotkey: {} chars, rect={}", text.as_deref().unwrap_or_default().chars().count(), rect.is_some()));
+    (text, html, context, rect.unwrap_or(pointer), pointer)
 }
 
 /// Translates the current selection.
 pub fn translate_selection(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || match read_selection() {
-        (Some(text), context, anchor, _) => translate_selected(&app, text, context, anchor),
-        (None, _, _, pointer) => show_error(&app, "Không tìm thấy văn bản đang bôi đen.", Some(pointer)),
+        (Some(text), html, context, anchor, _) => translate_selected_rich(&app, text, html, context, anchor),
+        (None, _, _, _, pointer) => show_error(&app, crate::i18n::text("Không tìm thấy văn bản đang bôi đen.", "No selected text found."), Some(pointer)),
     });
 }
 
@@ -386,16 +482,29 @@ pub fn translate_selection(app: &AppHandle) {
 pub fn polish_selection(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || match read_selection() {
-        (Some(text), _, anchor, _) => {
+        (Some(text), _, _, anchor, _) => {
+            let cleaned = crate::text::clean(&text);
+            if cleaned.is_empty() {
+                let pinned = {
+                    let popup = state(&app).popup.lock();
+                    popup.mode == Mode::Card && popup.pinned
+                };
+                if !pinned {
+                    show_error(&app, crate::i18n::text("Không tìm thấy văn bản đang bôi đen.", "No selected text found."), Some(anchor));
+                }
+                return;
+            }
             state(&app).popup.lock().target = platform::foreground_handle();
-            show_polish(&app, text, Some(anchor));
+            show_polish(&app, cleaned, Some(anchor));
         }
-        (None, _, _, pointer) => show_error(&app, "Không tìm thấy văn bản đang bôi đen.", Some(pointer)),
+        (None, _, _, _, pointer) => show_error(&app, crate::i18n::text("Không tìm thấy văn bản đang bôi đen.", "No selected text found."), Some(pointer)),
     });
 }
 
 /// Shows `text` on the "Polish" tab; the card runs the polish itself.
 fn show_polish(app: &AppHandle, text: String, anchor: Option<Rect>) {
+    let text = crate::text::clean(&text);
+    if text.is_empty() { return; }
     let (generation, anchor) = {
         let mut popup = state(app).popup.lock();
         popup.mode = Mode::Card;
@@ -403,16 +512,12 @@ fn show_polish(app: &AppHandle, text: String, anchor: Option<Rect>) {
         if let Some(anchor) = anchor {
             popup.anchor = anchor;
         }
-        popup.generation += 1;
+        popup.next_result();
         (popup.generation, popup.anchor)
     };
     publish(app, generation, json!({ "mode": "polish", "source": text }));
     place(app, anchor, CARD_WIDTH, LOADING_HEIGHT);
     show(app);
-}
-
-pub fn preview(text: &str) -> String {
-    text.chars().take(60).collect()
 }
 
 // ---------------------------------------------------------------- commands
@@ -427,11 +532,11 @@ pub fn popup_state(app: AppHandle) -> Value {
 pub fn popup_activate(app: AppHandle) {
     let pending = state(&app).popup.lock().pending.take();
     match pending {
-        Some(Pending::Text(text, context)) => translate_in_context(&app, text, context, None),
+        Some(Pending::Text(text, context)) => translate_with_html(&app, text, None, context, None, true, TargetAction::Keep, None),
         Some(Pending::NeedCopy) => {
             std::thread::spawn(move || match crate::clipboard::own(platform::selection_via_copy) {
-                Some(text) => translate_in_context(&app, text, None, None),
-                None => show_error(&app, "Không lấy được văn bản ở ứng dụng này.", None),
+                Some(copied) => translate_with_html(&app, copied.text, copied.html, None, None, true, TargetAction::Keep, None),
+                None => show_error(&app, crate::i18n::text("Không lấy được văn bản ở ứng dụng này.", "Could not get text from this application."), None),
             });
         }
         None => hide(&app),
@@ -463,10 +568,20 @@ pub fn popup_pin(app: AppHandle, pinned: bool) {
 
 /// Translates a word or phrase picked inside the card, in the same card.
 #[tauri::command]
-pub fn popup_lookup(app: AppHandle, text: String, context: Option<String>) {
+pub fn popup_lookup(app: AppHandle, text: String, context: Option<String>, back: Option<bool>) {
     let text = text.trim().to_string();
     if !text.is_empty() {
-        translate_in_context(&app, text, context, None);
+        {
+            let mut popup = state(&app).popup.lock();
+            if back.unwrap_or(false) {
+                popup.target = popup.lookup_targets.pop().unwrap_or(0);
+            } else {
+                let target = popup.target;
+                popup.lookup_targets.push(target);
+                popup.target = 0;
+            }
+        }
+        translate_with_html(&app, text, None, context, None, false, TargetAction::Keep, None);
     }
 }
 
@@ -488,6 +603,24 @@ pub fn popup_default_tone(app: AppHandle) -> Value {
     json!({ "tone": tone, "fixed": tone != general })
 }
 
+fn is_script_guessed(code: &str) -> bool {
+    matches!(code, "vi" | "ja" | "ko" | "zh" | "ru" | "th")
+}
+
+/// Picks the language to polish `text` in when `lang::guess` cannot identify its script.
+fn polish_language(settings: &crate::settings::Settings, text: &str, has_source: bool) -> String {
+    if let Some(code) = engine::lang::guess(text) {
+        return code;
+    }
+    if has_source || !is_script_guessed(&settings.secondary_lang) {
+        return settings.secondary_lang.clone();
+    }
+    if !is_script_guessed(&settings.primary_lang) {
+        return settings.primary_lang.clone();
+    }
+    "en".into()
+}
+
 /// Fixes or rewrites `text` in `tone`. `source` is the user's original when
 /// `text` is the translation the popup just showed.
 #[tauri::command]
@@ -499,7 +632,8 @@ pub async fn popup_polish(
     previous: Option<String>,
 ) -> Result<engine::writing::Polished, String> {
     let settings = crate::effective(&app);
-    let lang = engine::lang::guess(&text).unwrap_or_else(|| settings.secondary_lang.clone());
+    let has_source = source.as_deref().is_some_and(|s| !s.trim().is_empty());
+    let lang = polish_language(&settings, &text, has_source);
     match engine::writing::polish(&settings, &text, source.as_deref(), &tone, &lang, previous.as_deref()).await {
         Ok(polished) => {
             log(format!("polished by {}: {} in, {} out tokens", polished.engine, polished.usage.0, polished.usage.1));
@@ -509,7 +643,7 @@ pub async fn popup_polish(
             Ok(polished)
         }
         Err(error) => {
-            log(format!("polish failed: {error:#}"));
+            log(format!("polish failed: {}", crate::safe_error(error.as_ref())));
             Err(error.to_string())
         }
     }
@@ -522,7 +656,7 @@ pub async fn popup_polish(
 pub async fn popup_replace(app: AppHandle, text: String) -> Result<&'static str, String> {
     let target = state(&app).popup.lock().target;
     if target == 0 {
-        return Err("Không biết văn bản này được bôi đen ở đâu".into());
+        return Err(crate::i18n::text("Không biết văn bản này được bôi đen ở đâu", "The source of this text selection is unknown").into());
     }
     let pasted = tauri::async_runtime::spawn_blocking(move || crate::clipboard::replace_in(target, &text))
         .await
@@ -536,6 +670,19 @@ pub async fn popup_replace(app: AppHandle, text: String) -> Result<&'static str,
     }
 }
 
+/// Only an explicit click for the current OCR result may copy its image.
+#[tauri::command]
+pub fn popup_copy_image(app: AppHandle, generation: u64) -> Result<(), String> {
+    let popup = state(&app).popup.lock();
+    if popup.generation != generation || popup.mode != Mode::Card {
+        return Err(crate::i18n::text("Ảnh OCR không còn khả dụng", "OCR image is no longer available").into());
+    }
+    let image = popup.image.as_ref().ok_or(crate::i18n::text("Ảnh OCR không còn khả dụng", "OCR image is no longer available"))?;
+    crate::clipboard::own(|| {
+        arboard::Clipboard::new().and_then(|mut clipboard| clipboard.set_image(image.clone()))
+    }).map_err(|_| "Could not copy image".into())
+}
+
 #[tauri::command]
 pub fn copy_text(text: String) -> Result<(), String> {
     arboard::Clipboard::new()
@@ -546,6 +693,19 @@ pub fn copy_text(text: String) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn replacing_or_closing_result_releases_ocr_image() {
+        let mut popup = PopupState::default();
+        popup.image = Some(arboard::ImageData {
+            width: 1, height: 1, bytes: std::borrow::Cow::Owned(vec![1, 2, 3, 255]),
+        });
+        let old = popup.generation;
+        popup.next_result();
+        assert!(popup.image.is_none());
+        assert_ne!(popup.generation, old);
+        assert!(!popup.payload.to_string().contains("bytes"));
+    }
 
     const AREA: Rect = Rect { left: 0, top: 0, right: 1920, bottom: 1040 };
 
@@ -578,5 +738,48 @@ mod tests {
     fn tall_anchor_with_no_room_is_pinned_to_the_bottom() {
         let anchor = Rect { left: 100, top: 20, right: 900, bottom: 1030 };
         assert_eq!(placement(anchor, AREA, 400, 150), (100, 1040 - 8 - 150));
+    }
+
+    #[test]
+    fn empty_text_keeps_pinned_card_untouched_and_errors_on_explicit_action() {
+        let pinned_card = PopupState { mode: Mode::Card, pinned: true, ..Default::default() };
+        assert_eq!(empty_text_action(&pinned_card, false), EmptyTextAction::KeepPinned);
+        assert_eq!(empty_text_action(&pinned_card, true), EmptyTextAction::KeepPinned);
+
+        let unpinned_card = PopupState { mode: Mode::Card, pinned: false, ..Default::default() };
+        assert_eq!(empty_text_action(&unpinned_card, false), EmptyTextAction::Dismiss);
+        assert_eq!(empty_text_action(&unpinned_card, true), EmptyTextAction::ShowError);
+
+        let icon = PopupState { mode: Mode::Icon, pinned: false, ..Default::default() };
+        assert_eq!(empty_text_action(&icon, false), EmptyTextAction::Dismiss);
+        assert_eq!(empty_text_action(&icon, true), EmptyTextAction::ShowError);
+
+        let hidden = PopupState::default();
+        assert_eq!(empty_text_action(&hidden, true), EmptyTextAction::ShowError);
+        assert_eq!(empty_text_action(&hidden, false), EmptyTextAction::Dismiss);
+    }
+
+    #[test]
+    fn target_action_resolves_keep_clear_and_foreground() {
+        assert_eq!(resolve_target(TargetAction::Keep, || 42), None);
+        assert_eq!(resolve_target(TargetAction::Clear, || 42), Some(0));
+        assert_eq!(resolve_target(TargetAction::Foreground, || 42), Some(42));
+    }
+
+    #[test]
+    fn polish_language_avoids_script_guessed_secondary_for_latin_text() {
+        let mut settings = crate::settings::Settings {
+            primary_lang: "en".into(),
+            secondary_lang: "vi".into(),
+            ..Default::default()
+        };
+        assert_eq!(polish_language(&settings, "I am go to school", false), "en");
+        assert_eq!(polish_language(&settings, "Tôi đi học", false), "vi");
+        assert_eq!(polish_language(&settings, "OK", true), "vi");
+
+        settings.primary_lang = "vi".into();
+        settings.secondary_lang = "ja".into();
+        assert_eq!(polish_language(&settings, "Hello team", false), "en");
+        assert_eq!(polish_language(&settings, "こんにちは", false), "ja");
     }
 }

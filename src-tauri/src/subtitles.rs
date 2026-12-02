@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 
 use crate::engine;
 use crate::settings::Settings;
@@ -15,6 +15,8 @@ use crate::settings::Settings;
 /// small enough for every engine to accept.
 const BATCH_LINES: usize = 40;
 const BATCH_CHARS: usize = 1800;
+/// Short pause between single-line fallback requests to avoid rate-limiting (429).
+const LINE_FALLBACK_DELAY: Duration = Duration::from_millis(150);
 
 #[derive(Debug, PartialEq)]
 pub enum Part {
@@ -111,6 +113,21 @@ pub fn output_path(source: &Path, lang: &str) -> PathBuf {
     source.with_file_name(format!("{base}.{lang}.{extension}"))
 }
 
+async fn translate_lines_with<F, Fut>(lines: &[String], delay: Duration, mut translate_fn: F) -> anyhow::Result<Vec<String>>
+where
+    F: FnMut(String) -> Fut,
+    Fut: std::future::Future<Output = anyhow::Result<String>>,
+{
+    let mut out = Vec::with_capacity(lines.len());
+    for (index, line) in lines.iter().enumerate() {
+        if index > 0 && !delay.is_zero() {
+            tokio::time::sleep(delay).await;
+        }
+        out.push(translate_fn(line.clone()).await?);
+    }
+    Ok(out)
+}
+
 /// One request for the whole batch, so the engine sees the lines around each
 /// line; line by line when it does not answer with as many lines.
 async fn translate_batch(settings: &Settings, models: &Path, lines: &[String]) -> anyhow::Result<Vec<String>> {
@@ -126,12 +143,10 @@ async fn translate_batch(settings: &Settings, models: &Path, lines: &[String]) -
     if parts.len() == lines.len() && parts.iter().all(|part| !part.is_empty()) {
         return Ok(parts);
     }
-    let mut out = Vec::with_capacity(lines.len());
-    for line in lines {
-        let translated = engine::translate_text(settings, models, line).await;
-        out.push(translated.map(|found| found.text).unwrap_or_else(|_| line.clone()));
-    }
-    Ok(out)
+    translate_lines_with(lines, LINE_FALLBACK_DELAY, |line| async move {
+        Ok(engine::translate_text(settings, models, &line).await?.text)
+    })
+    .await
 }
 
 /// Subtitle files are UTF-8 or, from older Windows tools, UTF-16 with a byte order mark.
@@ -157,15 +172,15 @@ struct Progress {
 /// Translates the subtitle file at `path` into the user's language and
 /// returns where the translation was written.
 pub async fn translate_file(app: &AppHandle, path: &Path) -> anyhow::Result<PathBuf> {
-    let settings = crate::effective(app);
+    let settings = app.state::<crate::AppState>().settings.read().clone();
     let output = output_path(path, &settings.primary_lang);
     // "film.vi.srt" would be written over itself.
-    anyhow::ensure!(output != path, "File này đã mang tên của bản dịch ({})", settings.primary_lang);
+    anyhow::ensure!(output != path, "{}", crate::ui_format!("File này đã mang tên của bản dịch ({})", "This file already has the translated filename ({})", settings.primary_lang));
     let bytes = tokio::fs::read(path).await?;
     let parts = parse(&decode(&bytes));
     let texts: Vec<String> =
         parts.iter().filter_map(|part| if let Part::Cue { text, .. } = part { Some(text.clone()) } else { None }).collect();
-    anyhow::ensure!(!texts.is_empty(), "Không tìm thấy dòng phụ đề nào trong file");
+    anyhow::ensure!(!texts.is_empty(), "{}", crate::ui_format!("Không tìm thấy dòng phụ đề nào trong file", "No subtitle lines were found in the file"));
 
     let models = engine::offline::models_dir(app);
     let shown = path.display().to_string();
@@ -236,6 +251,35 @@ mod tests {
         assert_eq!(output_path(Path::new("a/film.srt"), "vi"), Path::new("a/film.vi.srt"));
         assert_eq!(output_path(Path::new("a/film.en.srt"), "vi"), Path::new("a/film.vi.srt"));
         assert_eq!(output_path(Path::new("a/film.2019.vtt"), "vi"), Path::new("a/film.2019.vi.vtt"));
+    }
+
+    #[test]
+    fn line_fallback_propagates_errors_and_paces_requests() {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let lines = vec!["one".to_string(), "two".to_string(), "three".to_string()];
+
+        let mut seen = Vec::new();
+        let err = rt.block_on(translate_lines_with(&lines, Duration::ZERO, |line| {
+            seen.push(line.to_string());
+            async move {
+                if line == "two" {
+                    anyhow::bail!("rate limited");
+                }
+                Ok(format!("vi:{line}"))
+            }
+        }));
+        assert!(err.is_err());
+        assert_eq!(seen, vec!["one", "two"]);
+
+        let started = std::time::Instant::now();
+        let ok = rt
+            .block_on(translate_lines_with(&lines, Duration::from_millis(20), |line| {
+                let out = format!("vi:{line}");
+                async move { Ok(out) }
+            }))
+            .unwrap();
+        assert_eq!(ok, vec!["vi:one", "vi:two", "vi:three"]);
+        assert!(started.elapsed() >= Duration::from_millis(30));
     }
 
     /// A real engine answers a batch with one line per line.

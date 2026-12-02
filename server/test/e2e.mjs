@@ -105,6 +105,11 @@ check("code works only once", (await call("POST", "/auth/verify", { email: email
 
 check("fake token refused by /me", (await call("GET", "/me", undefined, "x".repeat(43))).status === 401);
 check("fake token refused by /polish", (await call("POST", "/polish", { text: "Hi" }, "x".repeat(43))).status === 401);
+check("mobile routes are off (404) by default",
+  (await call("GET", "/v1/mobile/languages")).status === 404 &&
+  (await call("POST", "/v1/mobile/translate", { items: ["Hi"] })).status === 404 &&
+  (await call("POST", "/v1/mobile/polish", { text: "Hi" }, token)).status === 404 &&
+  (await fetch(BASE + "/v1/mobile/translate", { method: "OPTIONS" })).status === 404);
 const me = await call("GET", "/me", undefined, token);
 check("new account has 30 trial calls", me.data?.trial_left === 30 && me.data?.plan === "free", JSON.stringify(me.data));
 
@@ -258,6 +263,16 @@ check("contact: message accepted", (await call("POST", "/contact", contactMessag
 check("contact: second message accepted", (await call("POST", "/contact", { ...contactMessage, topic: "question", email: "" })).status === 200);
 check("contact: fourth message in a minute refused", (await call("POST", "/contact", contactMessage)).status === 429);
 
+// Telemetry must work against schema.sql on a fresh local D1.
+const pingId = "e2e-telemetry-device";
+const pingBody = { kind: "app", id: pingId, version: "0.1.43", os: "windows" };
+check("ping rejects invalid IDs", (await call("POST", "/ping", { ...pingBody, id: "bad" })).status === 400);
+check("ping inserts a new app visitor", (await call("POST", "/ping", pingBody)).status === 200);
+check("ping accepts duplicates", (await call("POST", "/ping", pingBody)).status === 200);
+check("ping inserts a web visitor", (await call("POST", "/ping", { kind: "web", id: "e2e-web-visitor" })).status === 200);
+check("visitors require admin", (await call("GET", "/admin/visitors")).status === 401);
+check("mark mine requires admin", (await call("POST", "/admin/mine", { id: pingId, mine: true })).status === 401);
+
 // Admin: PIN, then every admin route needs the session.
 {
   check("contact list needs admin", (await call("GET", "/admin/contact")).status === 401);
@@ -269,10 +284,35 @@ check("contact: fourth message in a minute refused", (await call("POST", "/conta
   const adminToken = signin.data?.token;
   check("right PIN gives an admin session", signin.status === 200 && !!adminToken);
   check("stats open with admin", (await call("GET", "/stats?days=7", undefined, adminToken)).status === 200);
+  const telemetry = await call("GET", "/stats?days=7", undefined, adminToken);
+  check("stats count unique app and web pings", telemetry.status === 200 &&
+    telemetry.data?.totals?.find(row => row.kind === "app")?.total === 1 &&
+    telemetry.data?.totals?.find(row => row.kind === "web")?.total === 1);
+  check("stats include version and OS", telemetry.data?.versions?.some(row => row.version === "0.1.43" && row.n === 1) &&
+    telemetry.data?.systems?.some(row => row.os === "windows" && row.n === 1));
+  const visitors = await call("GET", "/admin/visitors?kind=app", undefined, adminToken);
+  check("visitors read fresh schema and deduplicate", visitors.status === 200 && visitors.data?.visitors?.length === 1 &&
+    visitors.data.visitors[0].id === pingId && visitors.data.visitors[0].name === "" && visitors.data.visitors[0].mine === 0);
+  check("mine rejects invalid ID", (await call("POST", "/admin/mine", { id: "bad", mine: true }, adminToken)).status === 400);
+  check("mark own device", (await call("POST", "/admin/mine", { id: pingId, mine: true }, adminToken)).status === 200);
+  check("owner ping accepted", (await call("POST", "/ping", pingBody)).status === 200);
+  const ownStats = await call("GET", "/stats", undefined, adminToken);
+  check("owner removed from past and future counts", ownStats.status === 200 &&
+    !ownStats.data?.totals?.some(row => row.kind === "app"));
+  const ownVisitors = await call("GET", "/admin/visitors?kind=app", undefined, adminToken);
+  check("owner still visible and marked", ownVisitors.status === 200 && ownVisitors.data?.visitors?.[0]?.mine === 1);
+  check("unmark own device", (await call("POST", "/admin/mine", { id: pingId, mine: false }, adminToken)).status === 200);
+  check("unmarked device pings again", (await call("POST", "/ping", pingBody)).status === 200);
+  const restored = await call("GET", "/stats", undefined, adminToken);
+  check("unmarked device counted again", restored.status === 200 &&
+    restored.data?.totals?.find(row => row.kind === "app")?.total === 1);
   const o = await call("GET", "/admin/overview", undefined, adminToken);
   check("overview counts AI calls", o.status === 200 && o.data?.month_calls >= 4 && o.data?.pro >= 1, JSON.stringify(o.data));
-  const logs = await call("GET", "/admin/polish-logs?q=very", undefined, adminToken);
-  check("AI log keeps what was sent and written", logs.data?.logs?.some((l) => l.input === "I very like it" && l.output === "I like it very much."), JSON.stringify(logs.data).slice(0, 200));
+  const logs = await call("GET", "/admin/polish-logs", undefined, adminToken);
+  check("AI log keeps token metadata only", logs.data?.logs?.length > 0 && logs.data.logs.every((l) =>
+    l.input_tokens > 0 && !('input' in l) && !('source' in l) && !('output' in l)), JSON.stringify(logs.data).slice(0, 200));
+  const contentSearch = await call("GET", "/admin/polish-logs?q=very", undefined, adminToken);
+  check("AI log does not search user content", contentSearch.data?.logs?.length === 0);
   const later = Date.now() + 86400000;
   check("save a promo that starts tomorrow", (await call("POST", "/admin/promos", { code: "Later2026", days: 7, starts_at: later }, adminToken)).status === 200);
   check("bad promo dates refused", (await call("POST", "/admin/promos", { code: "bad2026", days: 1, starts_at: later, expires_at: later - 1 }, adminToken)).status === 400);
