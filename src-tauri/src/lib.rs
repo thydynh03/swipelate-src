@@ -285,6 +285,13 @@ fn get_settings(app: AppHandle, window: tauri::WebviewWindow) -> Settings {
     settings
 }
 
+fn merge_settings_patch(current: &Settings, patch: serde_json::Value) -> Result<Settings, String> {
+    let fields = patch.as_object().ok_or("Settings patch must be an object")?;
+    let mut merged = serde_json::to_value(current).map_err(|e| e.to_string())?;
+    merged.as_object_mut().ok_or("Invalid settings")?.extend(fields.clone());
+    serde_json::from_value(merged).map_err(|e| e.to_string())
+}
+
 /// Saves the settings and applies them. Returns shortcuts that are taken.
 #[tauri::command]
 fn save_settings(app: AppHandle, window: tauri::WebviewWindow, mut settings: Settings, patch: Option<serde_json::Value>) -> Result<Vec<String>, String> {
@@ -293,10 +300,7 @@ fn save_settings(app: AppHandle, window: tauri::WebviewWindow, mut settings: Set
     let state = app.state::<AppState>();
     let mut current = state.settings.write();
     if let Some(patch) = patch {
-        let fields = patch.as_object().ok_or("Settings patch must be an object")?;
-        let mut merged = serde_json::to_value(&*current).map_err(|e| e.to_string())?;
-        merged.as_object_mut().ok_or("Invalid settings")?.extend(fields.clone());
-        settings = serde_json::from_value(merged).map_err(|e| e.to_string())?;
+        settings = merge_settings_patch(&current, patch)?;
     }
     // The settings window never holds the session: keep the one signed in.
     {
@@ -396,13 +400,13 @@ fn toggle_auto(app: &AppHandle) {
         let state = app.state::<AppState>();
         let mut settings = state.settings.write();
         settings.auto_trigger = auto_after_click(was_paused, settings.auto_trigger);
+        let _ = settings::save(app, &settings);
         settings.clone()
     };
     if was_paused { register_hotkeys(app); }
     if !updated.auto_trigger {
         popup::dismiss(app);
     }
-    let _ = settings::save(app, &updated);
     let _ = app.emit("settings-changed", ());
     sync_tray(app);
 }
@@ -653,6 +657,15 @@ pub fn run() {
 #[cfg(test)]
 mod tray_tests {
     use super::*;
+    #[test]
+    fn settings_patch_preserves_tray_changes_and_rejects_bad_fields() {
+        let current = Settings { auto_trigger: false, ..Settings::default() };
+        let patched = merge_settings_patch(&current, serde_json::json!({"anthropic_key": "new"})).unwrap();
+        assert!(!patched.auto_trigger);
+        assert_eq!(patched.anthropic_key, "new");
+        assert!(merge_settings_patch(&current, serde_json::json!({"auto_trigger": "wrong"})).is_err());
+        assert!(merge_settings_patch(&current, serde_json::json!([])).is_err());
+    }
     #[test]
     fn tray_labels_follow_language_shortcuts_and_update() {
         let mut settings = Settings::default();
