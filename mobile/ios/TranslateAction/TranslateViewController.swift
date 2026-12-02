@@ -53,7 +53,7 @@ final class TranslateViewController: UIViewController {
         result.font = .preferredFont(forTextStyle: .title3)
         result.adjustsFontForContentSizeCategory = true
         result.numberOfLines = 0
-        result.accessibilityLabel = "Bản dịch"
+        result.accessibilityHint = "Bản dịch"
         stack.addArrangedSubview(result)
         let attribution = UIImageView(image: UIImage(named: "google-translate.png"))
         attribution.contentMode = .scaleAspectFit
