@@ -9,7 +9,7 @@
 
 ## Hợp đồng Rust -> React (trường tùy chọn, camelCase không đổi tên)
 - Translation.rich?: { source: Run[], result: Run[] }; Run = { text, bold, italic, underline }. Nối text của Run phải bằng đúng source / result.text; lệch thì Rust bỏ rich.
-- ContextMeaning (result.context).highlight?: string | null: đoạn con đúng nguyên văn của context.translation.
+- Translation.context (Rust `Context`, TypeScript `TranslationContext`).highlight?: string | null: đoạn con đúng nguyên văn của context.translation.
 - Văn bản thuần vẫn là nguồn cho copy, lưu từ, lịch sử, đọc.
 
 ## Không làm
