@@ -15,6 +15,7 @@ import { IconBug, IconCopy, IconAbout, IconAccount, IconEngine, IconGeneral, Ico
 import { AppLanguage, getStrings, useT } from "./i18n";
 import { formatHotkey, IS_MAC } from "./hotkey";
 import { HotkeyInput } from "./HotkeyInput";
+import { FirstRunOfflineBanner } from "./FirstRunOfflineBanner";
 import { cleanNotes } from "./notes";
 import { usePagination } from "./usePagination";
 import { useUpdateProgress } from "./useUpdateProgress";
@@ -465,6 +466,7 @@ export default function Settings() {
 
         {tab === "general" && (
           <>
+            <FirstRunOfflineBanner appLang={appLang} onOpenEngine={() => setTab("engine")} />
             {/* Card 1: Ngôn ngữ dịch */}
             <div className="card-box">
               <h3>

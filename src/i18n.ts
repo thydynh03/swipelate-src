@@ -204,6 +204,14 @@ export const DICTIONARY = {
 
     // Offline models
     offline_title: "Model offline",
+    offline_prompt_title: "Tải sẵn gói dịch offline cho lần chạy đầu?",
+    offline_prompt_desc: "Tải model Anh ↔ Việt (~107 MB/chiều) giúp dịch ngay cả khi mất mạng hoặc Google giới hạn 429.",
+    offline_prompt_vietocr: "Kèm gói VietOCR (~147 MB) để Alt+W đọc tiếng Việt có dấu trên Windows",
+    offline_prompt_download: "Tải ngay",
+    offline_prompt_downloading: "Đang tải gói offline…",
+    offline_prompt_done: "Đã tải xong gói offline!",
+    offline_prompt_later: "Để sau",
+    offline_prompt_manage: "Xem chi tiết",
     offline_help:
       "Mỗi model dịch một chiều. Tải một lần, sau đó dịch không cần mạng. Windows không đọc được dấu tiếng Việt trên ảnh; tải model cuối danh sách để quét vùng màn hình có chữ tiếng Việt.",
     model_ocr_label: "Đọc chữ tiếng Việt khi quét vùng màn hình",
@@ -577,6 +585,14 @@ export const DICTIONARY = {
 
     // Offline models
     offline_title: "Offline models",
+    offline_prompt_title: "Download offline translation packs?",
+    offline_prompt_desc: "Download English ↔ Vietnamese models (~107 MB each) so translation keeps working offline or during Google 429 limits.",
+    offline_prompt_vietocr: "Also include VietOCR (~147 MB) for Vietnamese accents with Alt+W on Windows",
+    offline_prompt_download: "Download now",
+    offline_prompt_downloading: "Downloading offline packs…",
+    offline_prompt_done: "Offline packs are ready!",
+    offline_prompt_later: "Later",
+    offline_prompt_manage: "Manage models",
     offline_help:
       "Each model translates in one direction. Download once to translate anywhere without Internet. To recognize Vietnamese text with accents on screen, download the model at the bottom.",
     model_ocr_label: "Recognize Vietnamese text in screen OCR",

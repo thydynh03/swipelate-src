@@ -607,6 +607,53 @@ html[data-window="popup"] body {
   color: var(--success);
 }
 
+.offline-banner {
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--border));
+  border-radius: 10px;
+  padding: 14px 16px;
+  margin-bottom: 16px;
+  color: var(--text);
+}
+
+.offline-banner-head {
+  font-size: 13.5px;
+  margin-bottom: 4px;
+}
+
+.offline-banner .hint {
+  margin: 4px 0 8px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.offline-banner-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  margin: 6px 0 10px;
+  cursor: pointer;
+}
+
+.offline-banner-done {
+  margin: 6px 0;
+  font-size: 12.5px;
+  color: var(--success);
+  font-weight: 500;
+}
+
+.offline-banner-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.offline-banner-actions button {
+  margin-top: 0;
+}
+
 .card-banner {
   display: flex;
   align-items: center;
