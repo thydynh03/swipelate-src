@@ -100,11 +100,26 @@ pub struct AppState {
     pub gesture: AtomicU64,
 }
 
-/// Appends a line to `swipelate.log` in the temp folder.
+const MAX_LOG_BYTES: u64 = 1024 * 1024;
+
+fn rotate_log_if_needed(path: &std::path::Path, max_bytes: u64) {
+    if let Ok(meta) = std::fs::metadata(path) {
+        if meta.len() >= max_bytes {
+            let old = path.with_extension("log.old");
+            let _ = std::fs::remove_file(&old);
+            if std::fs::rename(path, &old).is_err() {
+                let _ = std::fs::remove_file(path);
+            }
+        }
+    }
+}
+
+/// Appends a line to `swipelate.log` in the temp folder, rotating above 1 MiB.
 pub fn log(message: impl AsRef<str>) {
     let path = std::env::temp_dir().join("swipelate.log");
     static CLEAN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     if !*CLEAN.get_or_init(|| purge_legacy_log(&path).is_ok()) { return; }
+    rotate_log_if_needed(&path, MAX_LOG_BYTES);
     if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
         let secs = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -112,6 +127,19 @@ pub fn log(message: impl AsRef<str>) {
             .unwrap_or(0);
         let _ = writeln!(file, "{secs} {}", message.as_ref());
     }
+}
+
+/// Returns the previous version only when `current` is strictly newer than `previous`,
+/// so rollbacks and restarts on the same version never show an "Updated" banner.
+fn detect_upgrade(first_run: bool, noted: bool, previous: Option<&str>, current: &str) -> Option<String> {
+    if first_run || !noted {
+        return None;
+    }
+    let prev = previous?.trim();
+    if prev.is_empty() || !updater::is_newer(current, prev) {
+        return None;
+    }
+    Some(prev.to_string())
 }
 
 // A persistent migration marker also covers upgrades with the same package version.
@@ -165,6 +193,37 @@ mod privacy_tests {
         assert_eq!(big.len(), super::TRANSLATION_CACHE_CAP);
         big.clear();
         assert_eq!(big.len(), 0);
+    }
+
+    #[test]
+    fn log_rotates_once_size_exceeds_limit() {
+        let dir = std::env::temp_dir().join(format!("swipelate-log-rotate-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join("swipelate.log");
+        let old = path.with_extension("log.old");
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(&old);
+
+        std::fs::write(&path, vec![b'x'; 64]).unwrap();
+        super::rotate_log_if_needed(&path, 128);
+        assert!(path.exists());
+        assert!(!old.exists());
+
+        std::fs::write(&path, vec![b'y'; 200]).unwrap();
+        super::rotate_log_if_needed(&path, 128);
+        assert!(!path.exists());
+        assert_eq!(std::fs::metadata(&old).unwrap().len(), 200);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn detect_upgrade_ignores_rollback_and_same_version() {
+        assert_eq!(super::detect_upgrade(false, true, Some("0.1.43"), "0.1.44"), Some("0.1.43".into()));
+        assert_eq!(super::detect_upgrade(false, true, Some("0.1.44"), "0.1.44"), None);
+        assert_eq!(super::detect_upgrade(false, true, Some("0.1.45"), "0.1.44"), None);
+        assert_eq!(super::detect_upgrade(true, true, Some("0.1.43"), "0.1.44"), None);
+        assert_eq!(super::detect_upgrade(false, false, Some("0.1.43"), "0.1.44"), None);
+        assert_eq!(super::detect_upgrade(false, true, None, "0.1.44"), None);
     }
 }
 
@@ -686,8 +745,9 @@ pub fn run() {
             let previous = std::fs::read_to_string(&version_file).map(|text| text.trim().to_string()).ok();
             // Without the note of this version, every start would look like an update.
             let noted = std::fs::write(&version_file, &current).is_ok();
-            let updated = noted && !first_run && previous.as_deref() != Some(current.as_str());
-            app.manage(UpdatedFrom(Mutex::new(updated.then(|| previous.unwrap_or_default()))));
+            let upgraded = detect_upgrade(first_run, noted, previous.as_deref(), &current);
+            let updated = upgraded.is_some();
+            app.manage(UpdatedFrom(Mutex::new(upgraded)));
             let loaded = settings::load(&handle);
             i18n::set_language(&loaded.app_language);
             if first_run {

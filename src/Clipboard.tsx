@@ -275,7 +275,10 @@ export default function Clipboard() {
   const [query, setQuery] = useState("");
   const [notice, setNotice] = useState("");
   const [active, setActive] = useState(0);
+  const [confirmClear, setConfirmClear] = useState(false);
+  const confirmTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [appLang, setAppLang] = useState<AppLanguage>("vi");
+  useEffect(() => () => { if (confirmTimer.current) clearTimeout(confirmTimer.current); }, []);
   const search = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const follow = useRef<number | null>(null);
@@ -504,7 +507,21 @@ export default function Clipboard() {
       </div>
       {notice && <div role="status" style={{ padding: "6px 10px" }}>{notice}</div>}
       <div className="board-foot">
-        <button disabled={items.every((item) => item.pinned)} onClick={() => invoke("clipboard_clear")}>{t.clipboard_clear}</button>
+        <button
+          disabled={items.every((item) => item.pinned)}
+          onClick={() => {
+            if (!confirmClear) {
+              setConfirmClear(true);
+              if (confirmTimer.current) clearTimeout(confirmTimer.current);
+              confirmTimer.current = setTimeout(() => setConfirmClear(false), 4000);
+              return;
+            }
+            setConfirmClear(false);
+            void invoke("clipboard_clear");
+          }}
+        >
+          {confirmClear ? t.confirm_action_again : t.clipboard_clear}
+        </button>
         <button disabled={!current} onClick={() => paste(current)}>
           {t.clipboard_paste}<kbd>↵</kbd>
         </button>

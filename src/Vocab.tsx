@@ -14,7 +14,11 @@ export default function Vocab({ lang = "vi" }: { lang?: AppLanguage }) {
   const [qr, setQr] = useState<{ count: number; svg: string } | null>(null);
   const [note, setNote] = useState("");
   const [visibleCount, setVisibleCount] = useState(40);
+  const [confirmClearMatches, setConfirmClearMatches] = useState(false);
+  const confirmTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => () => { if (confirmTimer.current) clearTimeout(confirmTimer.current); }, []);
 
   const load = () =>
     invoke<Card[]>("vocab_list")
@@ -103,6 +107,13 @@ export default function Vocab({ lang = "vi" }: { lang?: AppLanguage }) {
   };
 
   const clearMatches = attempt(async () => {
+    if (!confirmClearMatches) {
+      setConfirmClearMatches(true);
+      if (confirmTimer.current) clearTimeout(confirmTimer.current);
+      confirmTimer.current = setTimeout(() => setConfirmClearMatches(false), 4000);
+      return;
+    }
+    setConfirmClearMatches(false);
     const count = await invoke<number>("vocab_clear_matches", { query: needle });
     setQuery("");
     setNote(t.vocab_message_8(count));
@@ -163,7 +174,7 @@ export default function Vocab({ lang = "vi" }: { lang?: AppLanguage }) {
             </button>
             {needle && (
               <button className="danger" onClick={clearMatches}>
-                {t.clear_vocab_matches(shown.length)}
+                {confirmClearMatches ? t.confirm_action_again : t.clear_vocab_matches(shown.length)}
               </button>
             )}
           </p>

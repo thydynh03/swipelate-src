@@ -303,7 +303,7 @@ pub fn start_window(app: &AppHandle) {
             Ok(blocks) => blocks,
             Err(error) => {
                 log(format!("window ocr failed: {}", crate::safe_error(error.as_ref())));
-                popup::show_error(&app, &format!("OCR lỗi: {error}"), None);
+                popup::show_error(&app, &crate::ui_format!("OCR lỗi: {error}", "OCR error: {error}"), None);
                 return;
             }
         };
@@ -1074,7 +1074,7 @@ fn follow(app: AppHandle, session: u64, screen: Rect, target: Rect) {
             hide_live_overlay(&app);
         }
         log(format!("live ocr failed: {}", crate::safe_error(error.as_ref())));
-        popup::show_error(&app, &format!("OCR lỗi: {error}"), None);
+        popup::show_error(&app, &crate::ui_format!("OCR lỗi: {error}", "OCR error: {error}"), None);
     }
 }
 

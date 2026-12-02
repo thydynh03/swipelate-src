@@ -98,9 +98,16 @@ function About({
   useEffect(() => {
     getVersion().then(setVersion);
     invoke<string>("device_id").then(setDeviceId).catch(() => setCopyStatus(t.device_id_unavailable));
-    invoke<boolean>("store_build").then((packaged) => {
+    invoke<boolean>("store_build").then(async (packaged) => {
       setStore(packaged);
-      if (checkUpdates && !packaged) check();
+      if (packaged) return;
+      const cached = await invoke<UpdateInfo | null>("update_latest").catch(() => null);
+      if (cached) {
+        setUpdate(cached);
+        setStatus(cached.available ? "" : t.up_to_date(cached.current));
+      } else if (checkUpdates) {
+        void check();
+      }
     });
     const progressed = listen<{ done: number; total: number }>("update-progress", (event) => {
       const { done, total } = event.payload;
@@ -116,7 +123,7 @@ function About({
       <h2>{t.about_title}</h2>
       <p>{t.about_version(version)}</p>
       <p>{t.device_id}: <code>{deviceId}</code> <button disabled={!deviceId} onClick={async () => {
-        try { await invoke("copy_text", { text: deviceId }); setCopyStatus(t.polish_copied); }
+        try { await invoke("copy_text", { text: deviceId, internal: true }); setCopyStatus(t.polish_copied); }
         catch { setCopyStatus(t.clipboard_message_6); }
       }}><IconCopy size={14} /> {t.polish_copy}</button></p>
       {copyStatus && <p className="help" role="status">{copyStatus}</p>}
@@ -135,7 +142,7 @@ function About({
                   <small> · {new Date(update.published).toLocaleDateString(t.settings_message_2)}</small>
                 )}
               </p>
-              {update.assigned && <p className="help">Phiên bản do quản trị viên chỉ định · {update.current} → {update.latest}</p>}
+              {update.assigned && <p className="help">{t.update_assigned_notice(update.current, update.latest)}</p>}
               {cleanNotes(update.notes) && <pre className="notes">{cleanNotes(update.notes, 20)}</pre>}
               <div className="actions">
                 <button className="primary" onClick={install} disabled={busy}>
@@ -290,6 +297,14 @@ export default function Settings() {
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [historyQuery, setHistoryQuery] = useState("");
   const [historyVisibleCount, setHistoryVisibleCount] = useState(40);
+  const [confirmClear, setConfirmClear] = useState<"filtered" | "all" | null>(null);
+  const confirmTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const armConfirm = (kind: "filtered" | "all") => {
+    setConfirmClear(kind);
+    if (confirmTimer.current) clearTimeout(confirmTimer.current);
+    confirmTimer.current = setTimeout(() => setConfirmClear(null), 4000);
+  };
+  useEffect(() => () => { if (confirmTimer.current) clearTimeout(confirmTimer.current); }, []);
   const nextProfileKey = useRef(1);
   const profileKeys = useRef<number[]>([]);
   const [enhancedMode, setEnhancedMode] = useState<boolean>(() => {
@@ -977,6 +992,11 @@ export default function Settings() {
                     <button
                       className="danger"
                       onClick={async () => {
+                        if (confirmClear !== "filtered") {
+                          armConfirm("filtered");
+                          return;
+                        }
+                        setConfirmClear(null);
                         const count = await invoke<number>("history_clear_matches", { query: historyQuery.trim() });
                         setHistoryQuery("");
                         setHistoryVisibleCount(40);
@@ -984,18 +1004,23 @@ export default function Settings() {
                         setHistory(await invoke<HistoryEntry[]>("history_list"));
                       }}
                     >
-                      {t.clear_filtered(filteredHistory.length)}
+                      {confirmClear === "filtered" ? t.confirm_action_again : t.clear_filtered(filteredHistory.length)}
                     </button>
                   )}
                   <button
                     className="danger"
                     onClick={async () => {
+                      if (confirmClear !== "all") {
+                        armConfirm("all");
+                        return;
+                      }
+                      setConfirmClear(null);
                       await invoke("history_clear");
                       setHistory([]);
                       setStatus(t.settings_message_13);
                     }}
                   >
-                    {t.clear_all_history(history.length)}
+                    {confirmClear === "all" ? t.confirm_action_again : t.clear_all_history(history.length)}
                   </button>
                 </div>
                 <input

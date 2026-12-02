@@ -56,7 +56,7 @@ export default function UpdatePrompt() {
     <div className="update-prompt">
       <h1>{t.update_prompt_title(info.latest)}</h1>
       <p className="help">{t.update_prompt_current(info.current)}</p>
-      {info.assigned && <p className="help">Phiên bản do quản trị viên chỉ định · {info.current} → {info.latest}</p>}
+      {info.assigned && <p className="help">{t.update_assigned_notice(info.current, info.latest)}</p>}
       {notes && <pre className="notes">{notes}</pre>}
       {status && <p className="help">{status}</p>}
       <div className="actions">

@@ -310,6 +310,8 @@ export const DICTIONARY = {
     update_prompt_install: "Cập nhật",
     update_prompt_later: "Để sau",
     update_prompt_close: "Đóng",
+    update_assigned_notice: (cur: string, next: string) => `Phiên bản do quản trị viên chỉ định · ${cur} → ${next}`,
+    confirm_action_again: "Nhấn lại để xác nhận",
     auto_check_update: "Tự kiểm tra bản mới khi mở app và mỗi ngày",
     about_notice:
       "Bộ cài được kiểm tra mã SHA-256 trước khi chạy. Trên Windows app tự đóng, cài bản mới rồi mở lại.",
@@ -714,6 +716,8 @@ export const DICTIONARY = {
     update_prompt_install: "Update",
     update_prompt_later: "Later",
     update_prompt_close: "Close",
+    update_assigned_notice: (cur: string, next: string) => `Version assigned by administrator · ${cur} → ${next}`,
+    confirm_action_again: "Click again to confirm",
     auto_check_update: "Check for updates on app start and daily",
     about_notice:
       "Installer is SHA-256 verified before running. On Windows, app closes automatically, installs, and restarts.",
