@@ -344,6 +344,7 @@
   color: var(--accent);
 }
 
+.sidebar-close,
 .sidebar-toggle {
   display: none;
 }
@@ -1162,12 +1163,13 @@
 /* Forms & Feature switches */
 .promo-form {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
   gap: 12px;
   margin-bottom: 16px;
 }
 
 .promo-form label {
+  min-width: 0;
   display: grid;
   gap: 4px;
   font-size: 0.82rem;
@@ -1177,6 +1179,9 @@
 
 .promo-form input,
 .promo-form select {
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
   font: inherit;
   font-weight: 400;
   color: var(--ink);
