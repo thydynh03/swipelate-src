@@ -416,7 +416,7 @@ export default function Popup() {
   const back = () => {
     const previous = trail[trail.length - 1];
     setTrail((t) => t.slice(0, -1));
-    invoke("popup_lookup", { text: previous.text, context: previous.context });
+    invoke("popup_lookup", { text: previous.text, context: previous.context, back: true });
   };
 
   const copy = async () => {

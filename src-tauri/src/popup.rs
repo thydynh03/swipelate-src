@@ -41,6 +41,7 @@ pub struct PopupState {
     /// The window the shown text was selected in, for "Replace"; 0 when the
     /// text did not come from a selection (hover, OCR, clipboard list).
     pub target: isize,
+    lookup_targets: Vec<isize>,
     /// OCR pixels stay in memory and never enter the serialized payload.
     pub image: Option<arboard::ImageData<'static>>,
 }
@@ -55,6 +56,7 @@ impl Default for PopupState {
             payload: json!({ "mode": "hidden" }),
             generation: 0,
             target: 0,
+            lookup_targets: Vec::new(),
             image: None,
         }
     }
@@ -322,6 +324,7 @@ fn translate_with_html(
         let mut popup = state(app).popup.lock();
         if let Some(target) = next_target {
             popup.target = target;
+            popup.lookup_targets.clear();
         }
         popup.mode = Mode::Card;
         popup.pending = None;
@@ -565,10 +568,20 @@ pub fn popup_pin(app: AppHandle, pinned: bool) {
 
 /// Translates a word or phrase picked inside the card, in the same card.
 #[tauri::command]
-pub fn popup_lookup(app: AppHandle, text: String, context: Option<String>) {
+pub fn popup_lookup(app: AppHandle, text: String, context: Option<String>, back: Option<bool>) {
     let text = text.trim().to_string();
     if !text.is_empty() {
-        translate_in_context(&app, text, context, None);
+        {
+            let mut popup = state(&app).popup.lock();
+            if back.unwrap_or(false) {
+                popup.target = popup.lookup_targets.pop().unwrap_or(0);
+            } else {
+                let target = popup.target;
+                popup.lookup_targets.push(target);
+                popup.target = 0;
+            }
+        }
+        translate_with_html(&app, text, None, context, None, false, TargetAction::Keep, None);
     }
 }
 
