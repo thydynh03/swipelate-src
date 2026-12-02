@@ -72,3 +72,10 @@ android {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // The plugin only bundles Latin by default; these scripts are offered in our UI.
+    implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
+    implementation("com.google.mlkit:text-recognition-japanese:16.0.1")
+    implementation("com.google.mlkit:text-recognition-korean:16.0.1")
+}
