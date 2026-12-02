@@ -233,7 +233,7 @@ final class TranslateViewController: UIViewController {
                     self.markers.addArrangedSubview(select)
                 }
                 self.markerScroll.isHidden = lines.isEmpty
-                self.editor.text = lines.joined(separator: "\n")
+                if self.editor.text.isEmpty { self.editor.text = lines.joined(separator: "\n") }
                 self.status.text = lines.isEmpty ? "Chưa nhận ra chữ. Bạn có thể nhập lại văn bản." : ""
             }
         }
