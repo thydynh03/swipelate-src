@@ -134,9 +134,23 @@ fn valid_tag(tag: &str) -> bool {
         .is_some_and(|n| !n.is_empty() && n.bytes().all(|c| c.is_ascii_digit())))
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ChannelAssignment {
+    tag: String,
+    locked: bool,
+}
+
 /// Device overrides and global stable both arrive as a server-authorized tag.
+fn channel_assignment(value: Option<&Value>) -> Option<ChannelAssignment> {
+    let value = value?;
+    let tag = value.get("tag")?.as_str().filter(|tag| valid_tag(tag))?.to_string();
+    let locked = value.get("locked").and_then(Value::as_bool).unwrap_or(false);
+    Some(ChannelAssignment { tag, locked })
+}
+
+#[cfg(test)]
 fn channel_tag(value: Option<&Value>) -> Option<String> {
-    value?.get("tag")?.as_str().filter(|tag| valid_tag(tag)).map(str::to_string)
+    channel_assignment(value).map(|assignment| assignment.tag)
 }
 
 fn assigned_info(release: &Value, current: &str, tag: &str) -> Option<UpdateInfo> {
@@ -147,17 +161,53 @@ fn assigned_info(release: &Value, current: &str, tag: &str) -> Option<UpdateInfo
     Some(info)
 }
 
-async fn assigned_tag(app: &AppHandle) -> Option<String> {
-    let (url, id) = crate::telemetry::channel_request(app)?;
-    request_channel(&url, &id).await
+/// Chooses between an assigned release and the latest stable release.
+/// Locked rollbacks stay pinned; unlocked pins automatically upgrade when
+/// a newer stable release becomes available.
+fn select_update(
+    current: &str,
+    assigned: Option<(UpdateInfo, bool)>,
+    latest_stable: Option<UpdateInfo>,
+) -> Option<UpdateInfo> {
+    let Some((assigned_info, locked)) = assigned else {
+        return latest_stable;
+    };
+    if !locked {
+        if let Some(stable) = latest_stable {
+            if stable.available
+                && is_newer(&stable.latest, current)
+                && is_newer(&stable.latest, &assigned_info.latest)
+            {
+                return Some(stable);
+            }
+        }
+    }
+    Some(assigned_info)
 }
 
-async fn request_channel(url: &str, id: &str) -> Option<String> {
-    let url = format!("{url}?id={}", urlencoding::encode(id));
+async fn assigned_channel(app: &AppHandle) -> Option<ChannelAssignment> {
+    let (url, id) = crate::telemetry::channel_request(app)?;
+    request_channel_assignment(&url, id.as_deref()).await
+}
+
+async fn assigned_tag(app: &AppHandle) -> Option<String> {
+    assigned_channel(app).await.map(|assignment| assignment.tag)
+}
+
+async fn request_channel_assignment(url: &str, id: Option<&str>) -> Option<ChannelAssignment> {
+    let url = match id {
+        Some(id) if !id.is_empty() => format!("{url}?id={}", urlencoding::encode(id)),
+        _ => url.to_string(),
+    };
     let response = client().ok()?.get(url)
         .timeout(Duration::from_secs(5)).send().await.ok()?.error_for_status().ok()?;
     let value: Value = response.json().await.ok()?;
-    channel_tag(Some(&value))
+    channel_assignment(Some(&value))
+}
+
+#[cfg(test)]
+async fn request_channel(url: &str, id: &str) -> Option<String> {
+    request_channel_assignment(url, Some(id)).await.map(|assignment| assignment.tag)
 }
 
 fn client() -> reqwest::Result<reqwest::Client> {
@@ -280,11 +330,15 @@ async fn latest(current: &str) -> anyhow::Result<UpdateInfo> {
 
 pub async fn check(app: &AppHandle) -> anyhow::Result<UpdateInfo> {
     let current = app.package_info().version.to_string();
-    let info = if let Some(tag) = assigned_tag(app).await {
-        let url = format!("https://api.github.com/repos/thydynh03/swipelate/releases/tags/{tag}");
-        let proxy = release_proxy_url(option_env!("QT_STATS_URL"), &tag);
-        let release = request_release(&client()?, proxy.as_deref(), &url, &tag).await?;
-        assigned_info(&release, &current, &tag).ok_or_else(|| anyhow::anyhow!("Assigned release tag mismatch"))?
+    let info = if let Some(assignment) = assigned_channel(app).await {
+        let url = format!("https://api.github.com/repos/thydynh03/swipelate/releases/tags/{}", assignment.tag);
+        let proxy = release_proxy_url(option_env!("QT_STATS_URL"), &assignment.tag);
+        let release = request_release(&client()?, proxy.as_deref(), &url, &assignment.tag).await?;
+        let assigned = assigned_info(&release, &current, &assignment.tag)
+            .ok_or_else(|| anyhow::anyhow!("Assigned release tag mismatch"))?;
+        let stable = if assignment.locked { None } else { latest(&current).await.ok() };
+        select_update(&current, Some((assigned, assignment.locked)), stable)
+            .ok_or_else(|| anyhow::anyhow!("Unable to resolve update"))?
     } else { latest(&current).await? };
     *app.state::<UpdateState>().0.lock() = Some(info.clone());
     if info.available {
@@ -744,6 +798,43 @@ mod tests {
         assert!(selected.assigned);
         assert_eq!(selected.available, !ASSET.is_empty());
         assert!(!assigned_info(&release, "0.1.42", &tag).unwrap().available);
+    }
+
+    #[test]
+    fn unlocked_pin_upgrades_to_newer_stable_while_locked_rollback_stays_pinned() {
+        let make = |tag: &str| serde_json::json!({
+            "tag_name": tag,
+            "assets": [{ "name": ASSET, "browser_download_url": format!("https://github.com/thydynh03/swipelate/releases/download/{tag}/setup") }]
+        });
+        let unlocked = channel_assignment(Some(&serde_json::json!({"tag":"v0.1.41"}))).unwrap();
+        assert!(!unlocked.locked);
+        let locked = channel_assignment(Some(&serde_json::json!({"tag":"v0.1.41","locked":true}))).unwrap();
+        assert!(locked.locked);
+
+        let pin_41 = assigned_info(&make("v0.1.41"), "0.1.41", "v0.1.41").unwrap();
+        let stable_44 = info_from_release(&make("v0.1.44"), "0.1.41");
+        assert!(!pin_41.available);
+        assert_eq!(stable_44.available, !ASSET.is_empty());
+
+        // Unlocked pin on v0.1.41 upgrades to v0.1.44 stable.
+        let chosen = select_update("0.1.41", Some((pin_41.clone(), false)), Some(stable_44.clone())).unwrap();
+        if !ASSET.is_empty() {
+            assert_eq!(chosen.latest, "0.1.44");
+            assert!(chosen.available);
+            assert!(!chosen.assigned);
+        }
+
+        // Explicitly locked rollback on v0.1.41 stays pinned despite v0.1.44 stable.
+        let pinned_locked = select_update("0.1.41", Some((pin_41, true)), Some(stable_44.clone())).unwrap();
+        assert_eq!(pinned_locked.latest, "0.1.41");
+        assert!(!pinned_locked.available);
+        assert!(pinned_locked.assigned);
+
+        // Unlocked beta pin newer than stable stays on beta.
+        let pin_beta = assigned_info(&make("v0.1.45-beta.1"), "0.1.41", "v0.1.45-beta.1").unwrap();
+        let stayed_beta = select_update("0.1.41", Some((pin_beta, false)), Some(stable_44)).unwrap();
+        assert_eq!(stayed_beta.latest, "0.1.45-beta.1");
+        assert!(stayed_beta.assigned);
     }
 
     #[test]
