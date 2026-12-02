@@ -42,7 +42,7 @@ function setup(t, active) {
 test("missing topup table preserves quota and settles active top-ups once", async t => {
   const { sqlite, DB, user, order, callback, advance } = setup(t, true);
   order(1);
-  sqlite.exec("INSERT INTO usage VALUES(1,'2026-01',27,100,50); INSERT INTO usage_daily VALUES(1,'2026-01-31',9)");
+  sqlite.exec("INSERT INTO usage(user_id,month,calls,input_tokens,output_tokens) VALUES(1,'2026-01',27,100,50); INSERT INTO usage_daily VALUES(1,'2026-01-31',9)");
   const before = await quota({ DB }, user());
   assert.equal(before.kind, "pro");
   assert.equal(before.extra, 0);

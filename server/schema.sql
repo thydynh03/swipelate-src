@@ -60,6 +60,7 @@ CREATE TABLE IF NOT EXISTS usage (
   calls INTEGER NOT NULL DEFAULT 0,
   input_tokens INTEGER NOT NULL DEFAULT 0,
   output_tokens INTEGER NOT NULL DEFAULT 0,
+  reserved_cost REAL NOT NULL DEFAULT 0,
   PRIMARY KEY (user_id, month)
 );
 
