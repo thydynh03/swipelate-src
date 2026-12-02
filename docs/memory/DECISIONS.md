@@ -46,3 +46,5 @@
 
 - 2026-12-02: Native UI messages use the existing pro::tr helper through a shared language selector synchronized at startup and after successful settings saves, including blocking workers. iOS writing shows neutral quota exhaustion and excludes external purchase/promo controls.
 - 2026-12-02 (refs #94): Stop the per-display SCALE replacement as explicitly requested when tao compatibility cannot be established. tao 0.37.1 set_outer_position divides by the receiving window's current backingScaleFactor; display frames and scales alone cannot determine its physical input. Evidence and counterexample: docs/issue-94-coordinate-blocker.md. No code/test changes; issue remains open.
+
+- 2026-12-02 PR118 follow-up: Run visitor/mobile quota retention on the daily schedule; delete all expired polish rows with an indexed DELETE instead of an artificial 10000-row ceiling. Clipboard previews resolve only a bounded subset of simple class selectors to allowlisted inline CSS; unsupported CSS is discarded. Reuse the existing branded iOS app artwork for launch images.

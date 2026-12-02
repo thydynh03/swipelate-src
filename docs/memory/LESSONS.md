@@ -64,3 +64,5 @@
 - 2026-12-02 (refs #94): On macOS, tao physical window positions are window-scale-dependent, while monitor origins use monitor scale. Scaling each global point by its containing display can produce overlapping coordinates and cannot safely feed set_position across displays. Verify consumers and preserve display/window context before introducing a pure mapping; see docs/issue-94-coordinate-blocker.md.
 
 - 2026-12-02 (PR 118): Windows shell encoding can silently replace Vietnamese with literal question marks. Write UTF-8 bytes directly, preserve existing newlines, scan all changed text extensions, and test dynamic prices across VI/EN switches. Review follow-up and outstanding findings: docs/pr118-review-followup.md.
+
+- 2026-12-02 PR118: A queued whole-settings snapshot can overwrite a concurrent tray toggle. Send field patches, merge under the backend write lock, and keep tray disk persistence inside that same lock. Retention tests must exceed the former daily row cap; provider-error tests must verify quota refunds.
