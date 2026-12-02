@@ -262,6 +262,7 @@
 
   window.addEventListener("swipelate-lang-changed", () => {
     updateBreadcrumb(currentRoute);
+    renderDeviceSelection(); renderReleaseOptions();
     if (token) $("refresh")?.click();
   });
 
@@ -1120,25 +1121,94 @@
   });
 
   const displayDeviceName = d => d.nickname || d.name || (d.id || d.device_id).slice(0, 8);
-  let pickerOffset = 0, pickerGeneration = 0;
+  let pickerOffset = 0, pickerGeneration = 0, pickerDevices = [], pickerLoading = false;
+  let namesEditable = false, releasesEditable = false, releaseSaving = false, releaseRequest = null;
+  const selectedDevices = new Map();
+  function removeDeviceIcon() {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    for (const [key, value] of Object.entries({viewBox:"0 0 16 16", width:"14", height:"14", fill:"none", stroke:"currentColor", "stroke-width":"1.5", "aria-hidden":"true"})) svg.setAttribute(key, value);
+    const path = document.createElementNS(svg.namespaceURI, "path");
+    path.setAttribute("d", "m4 4 8 8m0-8-8 8"); svg.append(path); return svg;
+  }
+  function renderDeviceSelection() {
+    const count = selectedDevices.size;
+    $("device-selected-count").textContent = T("Đã chọn {0}/200 máy", count);
+    $("device-selection-clear").disabled = !count;
+    $("release-save").disabled = !count || !releasesEditable || releaseSaving;
+    $("device-name-save").disabled = count !== 1 || !namesEditable;
+    $("device-nickname").disabled = count !== 1 || !namesEditable;
+    $("device-name-state").textContent = !namesEditable ? T("Chủ dự án cần chạy migration server/device-names.sql.") : count !== 1 ? T("Chọn một máy để sửa biệt danh.") : "";
+    $("device-picker-all").disabled = pickerLoading || !pickerDevices.length;
+    const checked = pickerDevices.filter(d => selectedDevices.has(d.id)).length;
+    $("device-picker-all").checked = !!pickerDevices.length && checked === pickerDevices.length;
+    $("device-picker-all").indeterminate = checked > 0 && checked < pickerDevices.length;
+    for (const input of $("device-picker").querySelectorAll("input")) input.checked = selectedDevices.has(input.value);
+    $("device-selected").replaceChildren(...[...selectedDevices].map(([id, d]) =>
+      el("button", {type: "button", class: "device-chip", title: id, "aria-label": T("Bỏ chọn {0}", displayDeviceName(d)), onclick: () => {
+        selectedDevices.delete(id); syncNickname(); renderDeviceSelection();
+      }}, el("span", {}, displayDeviceName(d)), removeDeviceIcon())));
+  }
+  function syncNickname() {
+    const d = selectedDevices.size === 1 ? selectedDevices.values().next().value : null;
+    $("device-nickname").value = d?.nickname || "";
+  }
   function selectDevice(d) {
-    $("release-device").value = d.id || d.device_id;
-    $("device-nickname").value = d.nickname || "";
+    const id = d.id || d.device_id;
+    if (!selectedDevices.has(id) && selectedDevices.size >= 200) {
+      $("release-state").textContent = T("Chỉ được chọn tối đa 200 máy."); return;
+    }
+    selectedDevices.set(id, d);
+    $("release-device").value = id;
+    syncNickname(); renderDeviceSelection();
   }
   async function loadDevicePicker() {
     const generation = ++pickerGeneration;
+    pickerLoading = true;
+    $("device-picker").setAttribute("aria-busy", "true");
+    $("device-picker-prev").disabled = $("device-picker-next").disabled = true;
+    renderDeviceSelection();
     try {
       const data = await api(`/admin/devices?limit=25&offset=${pickerOffset}&q=${encodeURIComponent($("device-picker-search").value)}`);
       if (generation !== pickerGeneration) return;
-      $("device-name-save").disabled = !data.editable;
-      $("device-name-state").textContent = data.editable ? "" : T("Chủ dự án cần chạy migration server/device-names.sql.");
-      $("device-picker").replaceChildren(...(data.devices || []).map(d => el("button", {type:"button", class:"device-picker-option", onclick:()=>selectDevice(d)},
-        el("strong", {}, displayDeviceName(d)), el("small", {}, `${d.id} · ${d.os || "?"} · ${d.version || "?"} · ${when(d.at)}${d.mine ? " · " + T("của tôi") : ""}`))));
+      namesEditable = !!data.editable;
+      pickerDevices = data.devices || [];
+      for (const d of pickerDevices) if (selectedDevices.has(d.id)) selectedDevices.set(d.id, d);
+      $("device-picker").replaceChildren(...pickerDevices.map(d => el("label", {class:"device-picker-option"},
+        el("input", {type:"checkbox", value:d.id, onchange:event => {
+          if (event.target.checked) selectDevice(d);
+          else { selectedDevices.delete(d.id); syncNickname(); renderDeviceSelection(); }
+          event.target.checked = selectedDevices.has(d.id);
+        }}), el("span", {}, el("strong", {}, displayDeviceName(d)), el("small", {}, `${d.id} · ${d.os || "?"} · ${d.version || "?"} · ${when(d.at)}${d.mine ? " · " + T("của tôi") : ""}`)))));
       if (!data.devices?.length) $("device-picker").textContent = T("Không tìm thấy máy.");
       $("device-picker-prev").disabled = pickerOffset === 0;
       $("device-picker-next").disabled = !data.has_more;
-    } catch(error) { if (generation === pickerGeneration) $("device-picker").textContent = error.message; }
+      $("device-picker-page").textContent = T("Trang {0}", Math.floor(pickerOffset / 25) + 1);
+    } catch(error) {
+      if (generation === pickerGeneration) {
+        pickerDevices = []; $("device-picker").textContent = error.message;
+        $("device-picker-prev").disabled = pickerOffset === 0;
+      }
+    } finally {
+      if (generation === pickerGeneration) {
+        pickerLoading = false; $("device-picker").setAttribute("aria-busy", "false"); renderDeviceSelection();
+      }
+    }
   }
+  $("device-picker-all").addEventListener("change", event => {
+    const adding = pickerDevices.filter(d => !selectedDevices.has(d.id));
+    if (event.target.checked && selectedDevices.size + adding.length > 200) {
+      $("release-state").textContent = T("Chỉ được chọn tối đa 200 máy.");
+    } else for (const d of pickerDevices) {
+      if (event.target.checked) selectedDevices.set(d.id, d); else selectedDevices.delete(d.id);
+    }
+    syncNickname(); renderDeviceSelection();
+  });
+  $("device-selection-clear").addEventListener("click", () => { selectedDevices.clear(); syncNickname(); renderDeviceSelection(); });
+  $("device-add-form").addEventListener("submit", event => {
+    event.preventDefault();
+    const id = $("release-device").value.trim();
+    if (/^[A-Za-z0-9-]{8,64}$/.test(id)) selectDevice(pickerDevices.find(d => d.id === id) || {id});
+  });
   $("device-picker-search").addEventListener("input", () => { pickerOffset=0; loadDevicePicker(); });
   $("device-picker-prev").addEventListener("click", () => { pickerOffset=Math.max(0,pickerOffset-25); loadDevicePicker(); });
   $("device-picker-next").addEventListener("click", () => { pickerOffset+=25; loadDevicePicker(); });
@@ -1147,7 +1217,9 @@
     if ($("device-name-save").disabled) return;
     $("device-name-save").disabled = true;
     try {
-      await api("/admin/device-name", {method:"POST", body:JSON.stringify({device_id:$("release-device").value.trim(),nickname:$("device-nickname").value.trim(),request_id:crypto.randomUUID()})});
+      const id = selectedDevices.keys().next().value, nickname = $("device-nickname").value.trim();
+      await api("/admin/device-name", {method:"POST", body:JSON.stringify({device_id:id,nickname,request_id:crypto.randomUUID()})});
+      if (selectedDevices.has(id)) selectedDevices.set(id, {...selectedDevices.get(id), nickname});
       await loadDevicePicker(); await loadDeviceReleases();
       $("device-name-state").textContent=T("Đã lưu biệt danh.");
     } catch(error) { $("device-name-state").textContent=error.message; $("device-name-save").disabled=false; }
@@ -1157,6 +1229,7 @@
   async function loadRollouts() {
     try {
       rolloutData = await api("/admin/releases");
+      renderReleaseOptions();
       $("rollout-state").textContent = T("Stable toàn cục: {0}", rolloutData.stable || "GitHub latest") + " " +
         (!rolloutData.editable ? T("Chủ dự án cần chạy migration server/release-rollout.sql.") : !rolloutData.github_enabled ? rolloutStatus("manual") : "") + (rolloutData.error || "");
       $("rollout-releases").replaceChildren(tableOf([[T("Phiên bản")], [T("Cập nhật")], [T("Trạng thái")], [T("Tệp / chữ ký")], [T("Thao tác")]], (rolloutData.releases || []).map(r =>
@@ -1177,7 +1250,15 @@
           }))))));
       $("rollout-audit").replaceChildren(tableOf([[T("Cập nhật")], [T("Thao tác")], [T("Phiên bản")], [T("Lý do")], [T("Trạng thái")]], (rolloutData.audit || []).map(a =>
         el("tr", {}, el("td", {}, when(a.at)), el("td", {}, T(a.action === "rollback" ? "Thu hồi" : "Phát hành cho tất cả")), el("td", {}, `${a.before_value || "GitHub latest"} → ${a.after_value}`), el("td", {}, a.reason), el("td", {}, rolloutStatus(a.status))))));
-    } catch(error) { $("rollout-state").textContent = error.message; }
+    } catch(error) { $("rollout-state").textContent = error.message; $("release-options-state").textContent = T("Không tải được phiên bản. Bấm Làm mới để thử lại."); }
+  }
+  function renderReleaseOptions() {
+    const select = $("release-tag"), previous = select.value;
+    const releases = [...(rolloutData.releases || [])].sort((a, b) => (Date.parse(b.date) || 0) - (Date.parse(a.date) || 0));
+    select.replaceChildren(el("option", {value: "stable"}, T("stable (mặc định)")),
+      ...releases.map(r => el("option", {value: r.tag}, r.tag + (r.prerelease ? " · prerelease" : ""))));
+    select.value = [...select.options].some(o => o.value === previous) ? previous : "stable";
+    $("release-options-state").textContent = rolloutData.error ? T("Không tải được phiên bản. Bấm Làm mới để thử lại.") : "";
   }
   $("rollout-cancel").addEventListener("click", () => { if ($("rollout-submit").disabled) return; $("rollout-form").hidden = true; rolloutRequest = null; });
   $("rollout-form").addEventListener("submit", async event => {
@@ -1202,7 +1283,8 @@
       head: [[T("Mã thiết bị")], [T("Phiên bản")], [T("Lý do")], [T("Cập nhật")]], items: cachedReleases,
       filterFn: d => `${d.nickname || ""} ${d.name || ""} ${d.device_id} ${d.tag} ${d.note}`.toLowerCase().includes(q),
       renderRow: d => el("tr", {}, el("td", {}, el("button", {type: "button", class: "btn-mini", onclick: () => {
-          selectDevice(d); $("release-tag").value = d.tag;
+          selectDevice(d);
+          if ([...$("release-tag").options].some(o => o.value === d.tag)) $("release-tag").value = d.tag;
         }}, displayDeviceName(d)), el("small", {}, d.device_id)), el("td", {}, d.tag), el("td", {}, d.note), el("td", {}, when(d.updated_at)))
     });
   }
@@ -1212,24 +1294,26 @@
     loadDevicePicker();
     try {
       const data = await api("/admin/device-release");
-      $("release-save").disabled = !data.editable;
+      releasesEditable = !!data.editable; renderDeviceSelection();
       $("release-state").textContent = data.editable ? "" : T("Chủ dự án cần chạy migration server/device-release.sql.");
       cachedReleases = data.devices; renderReleases();
-    } catch(error) { $("release-state").textContent = error.message; }
+    } catch(error) { releasesEditable = false; renderDeviceSelection(); $("release-state").textContent = error.message; }
   }
   $("device-release-form")?.addEventListener("submit", async event => {
     event.preventDefault();
     if ($("release-save").disabled) return;
-    $("release-save").disabled = true;
+    const payload = {device_ids: [...selectedDevices.keys()].sort(), tag: $("release-tag").value, reason: $("release-reason").value.trim()};
+    if (!payload.tag || !payload.reason) return;
+    const fingerprint = JSON.stringify(payload);
+    if (releaseRequest?.fingerprint !== fingerprint) releaseRequest = {fingerprint, body: {...payload, request_id: crypto.randomUUID()}};
+    releaseSaving = true; renderDeviceSelection();
     try {
-      await api("/admin/device-release", {method: "POST", body: JSON.stringify({
-        device_id: $("release-device").value.trim(), tag: $("release-tag").value.trim(),
-        reason: $("release-reason").value.trim(), request_id: crypto.randomUUID()
-      })});
+      await api("/admin/device-release", {method: "POST", body: JSON.stringify(releaseRequest.body)});
+      releaseRequest = null;
       await loadDeviceReleases();
-      $("release-state").textContent = T("Đã lưu chỉ định phiên bản.");
+      $("release-state").textContent = T("Đã lưu chỉ định cho {0} máy.", payload.device_ids.length);
     } catch(error) { $("release-state").textContent = error.message; }
-    finally { $("release-save").disabled = false; }
+    finally { releaseSaving = false; renderDeviceSelection(); }
   });
 
   async function openDashboard() {

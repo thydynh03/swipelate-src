@@ -44,19 +44,28 @@ export const list = adminOnly(async (_request, env) => {
  } catch(e) { if (!missingTable(e)) throw e; return reply({devices: [], editable: false}); }
 });
 export const save = adminOnly(async (request, env) => {
- const b = await readJson(request, 2048);
- if (!validId(b?.device_id) || !(b?.tag === "stable" || validTag(b?.tag)) ||
+ const b = await readJson(request, 16384);
+ const input = b?.device_ids === undefined ? [b?.device_id] : b.device_ids;
+ if (!Array.isArray(input) || !input.length || input.length > 200 || !input.every(validId) ||
+     (b?.device_ids !== undefined && b?.device_id !== undefined) || !(b?.tag === "stable" || validTag(b?.tag)) ||
      typeof b?.reason !== "string" || !b.reason.trim() || b.reason.trim().length > 500 ||
      !/^[A-Za-z0-9_-]{16,100}$/.test(b?.request_id || "")) return reply({error: "Invalid device, tag, reason or request ID"}, 400);
  const reason = b.reason.trim(), action = b.tag === "stable" ? "clear" : "set";
+ const ids = [...new Set(input)].sort();
  const actor = await sha256(request.headers.get("authorization").slice(7).trim());
  try {
+   // One INSERT makes every audit row and its assignment trigger atomic, including
+   // on D1. The original request ID guards the entire group against retries.
    await env.DB.prepare(
      "INSERT INTO device_release_audit(request_id,actor,action,target,reason,before_value,after_value,at) " +
-     "VALUES(?,?,?,?,?,COALESCE((SELECT tag FROM device_release WHERE device_id=?),'stable'),?,?) ON CONFLICT(request_id) DO NOTHING"
-   ).bind(b.request_id, actor, action, b.device_id, reason, b.device_id, b.tag, Date.now()).run();
-   const row = await env.DB.prepare("SELECT * FROM device_release_audit WHERE request_id=?").bind(b.request_id).first();
-   if (!row || row.actor !== actor || row.target !== b.device_id || row.after_value !== b.tag || row.reason !== reason)
+     "SELECT CASE WHEN j.key=0 THEN ?1 ELSE ?1 || ':' || j.key END,?2,?3,j.value,?4," +
+     "COALESCE((SELECT tag FROM device_release WHERE device_id=j.value),'stable'),?5,?6 " +
+     "FROM json_each(?7) j WHERE NOT EXISTS (SELECT 1 FROM device_release_audit WHERE request_id=?1)"
+   ).bind(b.request_id, actor, action, reason, b.tag, Date.now(), JSON.stringify(ids)).run();
+   const {results: rows} = await env.DB.prepare(
+     "SELECT * FROM device_release_audit WHERE request_id=?1 OR substr(request_id,1,length(?1)+1)=?1 || ':'"
+   ).bind(b.request_id).all();
+   if (rows.length !== ids.length || rows.some(row => row.actor !== actor || !ids.includes(row.target) || row.after_value !== b.tag || row.reason !== reason))
      return reply({error: "Request ID conflict"}, 409);
    return reply({ok: true});
  } catch(e) { if (!missingTable(e)) throw e; return reply({error: "Apply server/device-release.sql first"}, 503); }

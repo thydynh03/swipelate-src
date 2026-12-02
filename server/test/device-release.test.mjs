@@ -20,6 +20,54 @@ async function setup(migrate = true) {
  }), {DB, ...extra})};
 }
 const assignment = (tag = "v0.1.43-beta.1") => ({device_id: "device-12345678",tag,reason: "Beta test",request_id: crypto.randomUUID()});
+const bulk = (device_ids = ["device-11111111", "device-22222222"], tag = "v0.1.43-beta.1") => {
+ const {device_id, ...body} = assignment(tag);
+ return {...body, device_ids};
+};
+test("bulk set and clear are audited per device, deduplicated and retry-safe", async () => {
+ const x = await setup(), b = bulk();
+ assert.equal((await x.call("/admin/device-release", b, false)).status, 401);
+ assert.equal((await x.call("/admin/device-release", b)).status, 200);
+ assert.equal(x.sqlite.prepare("SELECT count(*) n FROM device_release").get().n, 2);
+ assert.equal((await x.call("/admin/device-release", {...b,device_ids:[...b.device_ids].reverse().concat(b.device_ids[0])})).status, 200);
+ assert.equal(x.sqlite.prepare("SELECT count(*) n FROM device_release_audit").get().n, 2);
+ for (const change of [{device_ids:[b.device_ids[0]]},{device_ids:[...b.device_ids,"device-33333333"]},{tag:"v0.1.42"},{reason:"Changed"}])
+   assert.equal((await x.call("/admin/device-release", {...b,...change})).status, 409);
+ assert.equal(x.sqlite.prepare("SELECT count(*) n FROM device_release").get().n, 2);
+ assert.equal((await x.call("/admin/device-release", bulk(b.device_ids,"stable"))).status, 200);
+ assert.equal(x.sqlite.prepare("SELECT count(*) n FROM device_release").get().n, 0);
+ // A delayed retry must not undo a later clear.
+ assert.equal((await x.call("/admin/device-release", b)).status, 200);
+ assert.equal(x.sqlite.prepare("SELECT count(*) n FROM device_release").get().n, 0);
+ const audit = x.sqlite.prepare("SELECT * FROM device_release_audit WHERE action='clear'").all();
+ assert.equal(audit.length, 2);
+ assert.ok(audit.every(row => row.before_value === b.tag && row.after_value === "stable"));
+});
+test("bulk validates every ID before writing and accepts the 200-device boundary", async () => {
+ const x = await setup();
+ for (const ids of [[],null,"device-12345678",{},["device-11111111","short"],["device-11111111",null],Array(201).fill("device-11111111")])
+   assert.equal((await x.call("/admin/device-release", bulk(ids))).status, 400);
+ assert.equal((await x.call("/admin/device-release", {...bulk(), device_id:"device-12345678"})).status, 400);
+ assert.equal(x.sqlite.prepare("SELECT count(*) n FROM device_release_audit").get().n, 0);
+ const ids = Array.from({length:200}, (_, i) => "device-" + String(i).padStart(57,"0"));
+ assert.equal((await x.call("/admin/device-release", {...bulk(ids),reason:"é".repeat(500)})).status, 200);
+ assert.equal(x.sqlite.prepare("SELECT count(*) n FROM device_release").get().n, 200);
+ const y = await setup(false);
+ assert.equal((await y.call("/admin/device-release", bulk())).status, 503);
+});
+test("a failing device trigger rolls back the entire group and audit", async () => {
+ const x = await setup();
+ x.sqlite.exec("CREATE TRIGGER reject_test_device BEFORE INSERT ON device_release WHEN NEW.device_id='device-22222222' BEGIN SELECT RAISE(ABORT,'test storage failure'); END;");
+ assert.equal((await x.call("/admin/device-release", bulk())).status, 500);
+ assert.equal(x.sqlite.prepare("SELECT count(*) n FROM device_release").get().n, 0);
+ assert.equal(x.sqlite.prepare("SELECT count(*) n FROM device_release_audit").get().n, 0);
+});
+test("concurrent identical and conflicting groups never apply a partial request", async () => {
+ const x = await setup(), b = bulk();
+ const responses = await Promise.all([x.call("/admin/device-release", b), x.call("/admin/device-release", b), x.call("/admin/device-release", {...b,device_ids:["device-33333333"]})]);
+ assert.deepEqual(responses.map(r=>r.status), [200,200,409]);
+ assert.equal(x.sqlite.prepare("SELECT count(*) n FROM device_release_audit").get().n, 2);
+});
 test("owner authentication protects reads and writes", async () => {
  const x = await setup();
  assert.equal((await x.call("/admin/device-release", null, false)).status, 401);
