@@ -8,6 +8,7 @@ import { mobilePolish, polish } from "./polish.js";
 import { mobileLanguages, mobileTranslate } from "./mobile.js";
 import { checkout, webhook } from "./billing.js";
 import * as admin from "./admin.js";
+import * as deviceNames from "./device-names.js";
 import * as deviceRelease from "./device-release.js";
 import * as releaseRollout from "./release-rollout.js";
 import * as proAdmin from "./pro-admin.js";
@@ -81,6 +82,8 @@ const ROUTES = {
   "GET /update/channel": deviceRelease.channel,
   "GET /admin/releases": releaseRollout.list,
   "POST /admin/release-rollout": releaseRollout.save,
+  "GET /admin/devices": deviceNames.devices,
+  "POST /admin/device-name": deviceNames.save,
   "GET /admin/device-release": deviceRelease.list,
   "POST /admin/device-release": deviceRelease.save,
   "POST /admin/pro/sign-out-devices": signOutDevices,

@@ -1,5 +1,6 @@
 import { json, readJson, sha256, clientNetwork } from "./util.js";
 import { adminOnly } from "./admin.js";
+import { namesAvailable } from "./device-names.js";
 import { missingTable } from "./plans.js";
 export const validId = id => typeof id === "string" && /^[A-Za-z0-9-]{8,64}$/.test(id);
 export const validTag = tag => typeof tag === "string" && tag.length <= 100 && /^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-beta\.(0|[1-9][0-9]*))?$/.test(tag);
@@ -33,7 +34,13 @@ export async function channel(request, env) {
 }
 export const list = adminOnly(async (_request, env) => {
  try {
-   return reply({devices: (await env.DB.prepare("SELECT device_id, tag, note, updated_at FROM device_release ORDER BY updated_at DESC LIMIT 1000").all()).results, editable: true});
+   const names = await namesAvailable(env);
+   const devices = (await env.DB.prepare(`SELECT d.device_id,d.tag,d.note,d.updated_at,
+    (SELECT name FROM visitors WHERE kind='app' AND id=d.device_id ORDER BY at DESC LIMIT 1) AS name,
+    ${names ? "COALESCE(n.nickname,'')" : "''"} AS nickname
+    FROM device_release d ${names ? "LEFT JOIN device_names n ON n.device_id=d.device_id" : ""}
+    ORDER BY d.updated_at DESC LIMIT 1000`).all()).results;
+   return reply({devices, editable: true});
  } catch(e) { if (!missingTable(e)) throw e; return reply({devices: [], editable: false}); }
 });
 export const save = adminOnly(async (request, env) => {
