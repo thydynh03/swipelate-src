@@ -1,4 +1,4 @@
-import { json, readJson, sha256 } from "./util.js";
+import { noStoreJson as reply, readJson, sha256 } from "./util.js";
 import { adminOnly } from "./admin.js";
 import { missingTable } from "./plans.js";
 import { validTag } from "./device-release.js";
@@ -10,9 +10,6 @@ const CACHE_TTL = 600;
 const STALE_PENDING_MS = 120000;
 const inflight = new Set();
 const inventoryCacheKey = (request) => new Request(`${new URL(request.url).origin}/__release-inventory/v1`);
-const reply = (body, status = 200) => {
- const r = json(body, status); r.headers.set("cache-control", "no-store"); return r;
-};
 async function github(path, token, body) {
  const auth = typeof token === "string" ? token.trim() : "";
  const r = await fetch(ROOT + path, {

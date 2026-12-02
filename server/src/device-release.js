@@ -1,15 +1,10 @@
-import { json, readJson, sha256, clientNetwork } from "./util.js";
+import { DEVICE_ID_RE, noStoreJson as reply, readJson, sha256, clientNetwork } from "./util.js";
 import { adminOnly } from "./admin.js";
 import { namesAvailable } from "./device-names.js";
 import { missingTable } from "./plans.js";
-export const validId = id => typeof id === "string" && /^[A-Za-z0-9-]{8,64}$/.test(id);
+export const validId = id => typeof id === "string" && DEVICE_ID_RE.test(id);
 export const validTag = tag => typeof tag === "string" && tag.length <= 100 && /^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-beta\.(0|[1-9][0-9]*))?$/.test(tag);
 const recent = new Map();
-const reply = (body, status = 200) => {
- const response = json(body, status);
- response.headers.set("cache-control", "no-store");
- return response;
-};
 export async function channel(request, env) {
  const key = clientNetwork(request), now = Date.now();
  let slot = recent.get(key);

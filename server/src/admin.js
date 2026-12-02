@@ -4,7 +4,7 @@
 // minutes) and in total (20 per hour), stored in D1 so every Cloudflare
 // location shares the count.
 
-import { clientNetwork, json, randomToken, readJson, sameText, sha256 } from "./util.js";
+import { DEVICE_ID_RE, clientNetwork, json, randomToken, readJson, sameText, sha256 } from "./util.js";
 import { MONTHLY_LIMIT, PRICE, month } from "./quota.js";
 import { logDays } from "./retention.js";
 
@@ -194,7 +194,7 @@ export async function listVisitors(request, env) {
 export async function markMine(request, env) {
   const body = await readJson(request, 256);
   const id = typeof body?.id === "string" ? body.id : "";
-  if (!/^[A-Za-z0-9-]{8,64}$/.test(id)) return json({ error: "bad request" }, 400);
+  if (!DEVICE_ID_RE.test(id)) return json({ error: "bad request" }, 400);
   if (body.mine) {
     await env.DB.batch([
       env.DB.prepare("INSERT OR IGNORE INTO owner_ids (id) VALUES (?)").bind(id),

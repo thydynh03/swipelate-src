@@ -258,3 +258,18 @@ test("fresh schema includes all tables and indexes, scheduled cleans expired tab
  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM otps WHERE email='old@example.test'").get().n, 0);
  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM contact_messages").get().n, 0);
 });
+
+import { readFileSync } from "node:fs";
+test("trailing slash routes resolve consistently and mobile-beta wrangler defines shared bindings", async () => {
+ const {sqlite,DB}=database(), now=Date.now(), token="trailing-slash-session-token-12";
+ sqlite.prepare("INSERT INTO users(id,email,created_at) VALUES(91,'slash@example.test',?)").run(now);
+ sqlite.prepare("INSERT INTO sessions VALUES(?,91,'',?,?)").run(await sha256(token),now,now);
+ const r = await worker.fetch(new Request("https://test.local/me/", {headers:{authorization:`Bearer ${token}`}}), {DB});
+ assert.equal(r.status, 200);
+ assert.equal((await r.json()).email, "slash@example.test");
+
+ const beta = readFileSync(new URL("../wrangler.mobile-beta.toml", import.meta.url), "utf8");
+ for (const key of ["PING_LIMITER","AUTH_LIMITER","POLISH_LIMITER","CONTACT_LIMITER","MOBILE_TRANSLATION_LIMITER","MAIL_PROVIDER","MAIL_FROM","PUBLIC_SITE","LOG_DAYS","COST_CAP_USD","OTP_DAILY_CAP"]) {
+  assert.ok(beta.includes(key), `wrangler.mobile-beta.toml missing ${key}`);
+ }
+});

@@ -1,7 +1,7 @@
 // Swipelate accounts: sign in with a 6-digit code sent by email, no password.
 // Codes and session tokens are stored only as SHA-256 hashes.
 
-import { clientNetwork, json, limited, minuteCounter, noStoreJson, randomToken, readJson, sameText, sha256 } from "./util.js";
+import { EMAIL_RE, clientNetwork, json, limited, minuteCounter, noStoreJson, randomToken, readJson, sameText, sha256 } from "./util.js";
 import { codeMessage, sendMail } from "./mail.js";
 import { say } from "./messages.js";
 import { GRACE_DAYS, LONG_CHARS, TRIAL, isPro, left, quota, resets } from "./quota.js";
@@ -16,7 +16,7 @@ export const SESSION_TTL_MS = 90 * 86400000;
 const CODE_TTL = 10 * 60 * 1000;
 const RESEND_AFTER = 60 * 1000;
 const MAX_ATTEMPTS = 5;
-const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
+const EMAIL = EMAIL_RE;
 
 const startsPerNetwork = minuteCounter(5);
 const verifiesPerNetwork = minuteCounter(5);

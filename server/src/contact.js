@@ -4,13 +4,13 @@
 // 3 lần/phút và 5 tin/ngày mỗi mạng, 200 tin/ngày tổng cộng.
 // Mạng người gửi chỉ lưu dạng băm với muối của ngày (giống /ping), không lưu IP.
 
-import { clientNetwork, dailySender, json, limited, minuteCounter, readJson } from "./util.js";
+import { EMAIL_RE, clientNetwork, dailySender, json, limited, minuteCounter, readJson } from "./util.js";
 import { uiOf, text } from "./messages.js";
 import { sendMail } from "./mail.js";
 
 export const TOPICS = new Set(["feedback", "bug", "question", "billing", "license", "other"]);
 export const LIMITS = { name: 80, email: 254, message: 4000, minMessage: 10, version: 24 };
-const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
+const EMAIL = EMAIL_RE;
 const MAX_LINKS = 3;
 const TOPIC_NAMES = {
   feedback: "Góp ý trang web",

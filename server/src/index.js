@@ -2,7 +2,7 @@
 // - thống kê ẩn danh: app và web gửi POST /ping, dashboard đọc GET /stats;
 // - tài khoản và gói Pro cho Trau chuốt: /auth/*, /me, /polish, /billing/*;
 // - form liên hệ trên web: POST /contact, đọc trong trang quản trị.
-import { CORS, adminCorsOrigin, dailySender, json, minuteCounter, network, noStoreJson } from "./util.js";
+import { CORS, DEVICE_ID_RE, adminCorsOrigin, dailySender, json, minuteCounter, network, noStoreJson } from "./util.js";
 import { logout, me, redeem, start, verify } from "./account.js";
 import { mobilePolish, polish } from "./polish.js";
 import { mobileLanguages, mobileTranslate } from "./mobile.js";
@@ -22,7 +22,7 @@ import { cleanupExpiredTables, cleanupMobileUsage, cleanupPolishLogs } from "./r
 import { sendExpiryReminders } from "./expiry-reminder.js";
 
 const KINDS = new Set(["app", "web"]);
-const ID = /^[A-Za-z0-9-]{8,64}$/;
+const ID = DEVICE_ID_RE;
 const clip = (value) => String(value ?? "").replace(/[^\w.+-]/g, "").slice(0, 24);
 
 // Chống số liệu giả: mỗi địa chỉ mạng chỉ được thêm một số mã mới mỗi ngày.
@@ -176,18 +176,19 @@ export default {
       return new Response(null, { headers });
     }
 
-    const route = ROUTES[`${request.method} ${url.pathname}`];
+    const routePath = url.pathname.length > 1 ? url.pathname.replace(/\/+$/, "") : url.pathname;
+    const route = ROUTES[`${request.method} ${routePath}`];
     if (route) {
       try {
         return applySecurityHeaders(await route(request, env), request, env, normalizedPath);
       } catch (error) {
         // Provider/DB errors can echo user content. Log only the known route.
-        console.log("Request failed:", url.pathname);
+        console.log("Request failed:", routePath);
         return applySecurityHeaders(json({ error: "Lỗi máy chủ" }, 500), request, env, normalizedPath);
       }
     }
 
-    if (url.pathname === "/ping" && request.method === "POST") {
+    if (routePath === "/ping" && request.method === "POST") {
       const address = network(request.headers.get("cf-connecting-ip") || "unknown");
       // Chặn gửi dồn dập trước khi đụng tới cơ sở dữ liệu.
       if (tooFast(address, Date.now())) return json({ error: "too many requests" }, 429);
@@ -259,7 +260,7 @@ export default {
       return json({ ok: true });
     }
 
-    if (url.pathname === "/stats" && request.method === "GET") {
+    if (routePath === "/stats" && request.method === "GET") {
       // The dashboard is behind the admin PIN (website/stats.html).
       if (!(await admin.isAdmin(env, request))) {
         return applySecurityHeaders(noStoreJson({ error: "Cần đăng nhập quản trị" }, 401), request, env, normalizedPath);

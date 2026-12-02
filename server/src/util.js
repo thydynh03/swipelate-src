@@ -1,5 +1,8 @@
 // Helpers shared by the stats, account, polish and billing routes.
 
+export const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
+export const DEVICE_ID_RE = /^[A-Za-z0-9-]{8,64}$/;
+
 export const CORS = {
   "access-control-allow-origin": "*",
   "access-control-allow-methods": "GET, POST, OPTIONS",
