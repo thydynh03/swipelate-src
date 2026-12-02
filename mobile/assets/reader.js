@@ -2,6 +2,7 @@
   if (window.swipelateReader) return;
   const nodes = new Map();
   const rendered = new Map();
+  const wrappers = new Set();
   let bilingual = true;
   const selector = 'article p,main p,[role=main] p,article img,main img,[role=main] img';
   const style = document.createElement('style');
@@ -83,6 +84,7 @@
           wrapper.className = 'sl-image';
           node.before(wrapper);
           wrapper.append(node);
+          wrappers.add(wrapper);
         }
         const answer = item('div', 'sl-answer');
         answer.addEventListener('click', () => {answer.hidden = true;});
@@ -118,6 +120,8 @@
   const reset = () => preservePosition(() => {
     for (const {outputs} of rendered.values()) outputs.forEach(output => output.remove());
     rendered.clear();
+    for (const wrapper of wrappers) wrapper.replaceWith(...wrapper.childNodes);
+    wrappers.clear();
   });
   window.swipelateReader = {collect, render, show, reset};
 })();
