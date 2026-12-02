@@ -15,7 +15,9 @@ void main() {
       tester.view.devicePixelRatio = 2;
       addTearDown(tester.view.reset);
       FlutterSecureStorage.setMockInitialValues({'swipelate_pro_session': 'test'});
+      final paths = <String>[];
       final api = SwipelateApi(client: MockClient((request) async {
+        paths.add(request.url.path);
         return http.Response(jsonEncode(request.url.path == '/me'
           ? {'plan': 'trial', 'remaining': 0}
           : {'error': 'Purchase Pro now'}), request.url.path == '/me' ? 200 : 402,
@@ -24,7 +26,7 @@ void main() {
       Future<void> show(bool active) async {
         await tester.pumpWidget(MaterialApp(home: Scaffold(body: WritingView(
           api: api, languages: const {'vi': 'Vietnamese'},
-          requestedLanguage: 'vi', active: active))));
+          requestedLanguage: active ? 'vi' : 'en', active: active))));
         await tester.pumpAndSettle();
       }
       await show(false);
@@ -40,6 +42,8 @@ void main() {
       expect(find.text('Hết lượt thử. Xem hướng dẫn nâng cấp Pro'), ios ? findsNothing : findsOneWidget);
       expect(find.text('Bạn đã dùng hết lượt hiện có.'), ios ? findsOneWidget : findsNothing);
       if (ios) expect(find.text('Purchase Pro now'), findsNothing);
+      expect(paths, contains('/v1/mobile/polish'));
+      expect(paths, isNot(contains('/v1/mobile/translate')));
     }, variant: TargetPlatformVariant.only(platform));
   }
 }
