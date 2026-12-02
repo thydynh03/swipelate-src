@@ -89,7 +89,7 @@ Sau đó trong my.payos.vn đặt webhook là `https://<địa chỉ worker>/bil
 - POST /v1/mobile/translate nhận {items, source, target}, tối đa 20 mục và 5.000 ký tự mỗi lần. Dùng auto làm đích để chọn Việt → Anh hoặc ngoại ngữ → Việt. Ngân sách UTC hằng ngày chỉ lưu số ký tự.
 - POST /v1/mobile/polish dùng mã phiên, quyền Pro và hạn mức của endpoint desktop. Nhật ký mobile chỉ giữ dữ liệu vận hành và hạn mức.
 
-Chủ dự án cập nhật D1 bằng schema.sql, cấu hình secret GOOGLE_TRANSLATION_KEY và đặt MOBILE_TRANSLATION_DAILY_CHARS trong Worker beta. Giá trị 0 tắt dịch trực tuyến. Google Cloud Translation Basic là dịch vụ cung cấp bản dịch. Dùng Worker staging và dữ liệu thử cho đợt QA trước khi cập nhật production.
+Chủ dự án cập nhật DB tài khoản bằng schema.sql và MOBILE_DB riêng bằng mobile-beta.sql: `npx wrangler d1 execute swipelate-mobile-beta --config wrangler.mobile-beta.toml --remote --file mobile-beta.sql` (chủ dự án tự chạy). Chỉ provider Google Cloud Translation cần secret GOOGLE_TRANSLATION_KEY; desktop-google của beta không cần key. Đặt MOBILE_TRANSLATION_DAILY_CHARS trong Worker beta. Giá trị 0 tắt dịch trực tuyến. Google Cloud Translation Basic là dịch vụ cung cấp bản dịch. Dùng Worker staging và dữ liệu thử cho đợt QA trước khi cập nhật production.
 
 Công tắc đường dẫn mobile trong `src/index.js` (tắt mặc định trong `wrangler.toml`):
 - `MOBILE_API`: chỉ giá trị `"on"` mới bật các route `/v1/mobile/*`; mọi giá trị khác hoặc chưa đặt đều trả 404 (như route không tồn tại) ngay tại router cho mọi phương thức gồm `OPTIONS`/`HEAD` và mọi biến thể đường dẫn (dấu `/` cuối, chữ hoa/thường, mã hoá phần trăm), trước khi chạm auth, D1 hay AI.
