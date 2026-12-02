@@ -299,6 +299,7 @@ class _ReaderViewState extends State<ReaderView> {
           script,
         ));
         if (translated == null) {
+          await _render([{...item, 'regions': <Json>[]}], revision, chapter);
           if (mounted) setState(() {});
           return;
         }
@@ -522,7 +523,10 @@ class _ReaderViewState extends State<ReaderView> {
         if (_enabled && _bilingual) const TranslationAttribution(),
         if (_imageAttempts.failed.isNotEmpty)
           TextButton(
-            onPressed: () => setState(_imageAttempts.retry),
+            onPressed: () async {
+              await _web.runJavaScript('window.swipelateReader?.reset()');
+              if (mounted) setState(_imageAttempts.retry);
+            },
             child: const Text('Thử lại ảnh chưa dịch'),
           ),
         if (_error != null)
