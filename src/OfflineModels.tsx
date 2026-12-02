@@ -47,9 +47,11 @@ export default function OfflineModels({ lang = "vi" }: { lang?: AppLanguage }) {
   const load = () => invoke<Model[]>("offline_models").then(setModels).catch((e) => setError(String(e)));
 
   useEffect(() => {
+    let previous = sharedProgress;
     const onProgress = (next: Record<string, Progress>) => {
       setProgress(next);
-      const latestError = Object.values(next).find((item) => item.error)?.error;
+      const latestError = Object.values(next).find((item) => item.error && item !== previous[item.id])?.error;
+      previous = next;
       if (latestError) setError(latestError);
     };
     const onFinish = () => {
