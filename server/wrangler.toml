@@ -12,6 +12,13 @@ database_name = "quick-translate-stats"
 # Thay bằng id in ra từ `wrangler d1 create quick-translate-stats`.
 database_id = "87374570-04a7-4637-89c7-80f5255c3014"
 
+# Mobile translation counters stay separate from desktop/account data.
+# Existing database/schema verified read-only; rollout: docs/MOBILE-ROLLOUT.md.
+[[d1_databases]]
+binding = "MOBILE_DB"
+database_name = "swipelate-mobile-beta"
+database_id = "eb845a8b-e49e-4045-afd9-849a13b76141"
+
 # Mỗi địa chỉ mạng gọi /ping tối đa 10 lần mỗi phút.
 [[ratelimits]]
 name = "PING_LIMITER"
@@ -61,11 +68,13 @@ namespace_id = "1005"
 
 [vars]
 # "on" enables /v1/mobile/* routes; anything else or unset keeps them off (404).
-MOBILE_API = "off"
+MOBILE_API = "on"
 # "on" enables /v1/mobile/polish (requires MOBILE_API = "on" as well).
 MOBILE_POLISH = "off"
-# Set a daily character ceiling explicitly before enabling the mobile beta.
-MOBILE_TRANSLATION_DAILY_CHARS = "0"
+# Same keyless Google provider as beta; no GOOGLE_TRANSLATION_KEY required.
+MOBILE_TRANSLATION_PROVIDER = "desktop-google"
+# Shared global UTC-day budget (also used by beta); auto/auto counts twice.
+MOBILE_TRANSLATION_DAILY_CHARS = "20000"
 MAIL_PROVIDER = "resend"
 MAIL_FROM = "Swipelate <no-reply@swipelate.com>"
 PUBLIC_SITE = "https://swipelate.com"

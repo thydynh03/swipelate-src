@@ -85,13 +85,18 @@ Sau đó trong my.payos.vn đặt webhook là `https://<địa chỉ worker>/bil
 
 ## API cho Swipelate Mobile
 
+Rollout production, trạng thái D1 đã kiểm tra, lệnh deploy và rollback:
+[MOBILE-ROLLOUT.md](../docs/MOBILE-ROLLOUT.md). Cấu hình Phase 3 trong repo
+chuẩn bị bật dịch với `desktop-google`, trần chung 20.000 ký tự/ngày UTC và
+`MOBILE_DB` riêng; Trau chuốt mobile vẫn tắt. Thay đổi repo chưa có nghĩa đã deploy.
+
 - GET /v1/mobile/languages trả danh sách mã và tên ngôn ngữ tiếng Việt từ Google.
 - POST /v1/mobile/translate nhận {items, source, target}, tối đa 20 mục và 5.000 ký tự mỗi lần. Dùng auto làm đích để chọn Việt → Anh hoặc ngoại ngữ → Việt. Ngân sách UTC hằng ngày chỉ lưu số ký tự.
 - POST /v1/mobile/polish dùng mã phiên, quyền Pro và hạn mức của endpoint desktop. Nhật ký mobile chỉ giữ dữ liệu vận hành và hạn mức.
 
-Chủ dự án cập nhật DB tài khoản bằng schema.sql và MOBILE_DB riêng bằng mobile-beta.sql: `npx wrangler d1 execute swipelate-mobile-beta --config wrangler.mobile-beta.toml --remote --file mobile-beta.sql` (chủ dự án tự chạy). Chỉ provider Google Cloud Translation cần secret GOOGLE_TRANSLATION_KEY; desktop-google của beta không cần key. Đặt MOBILE_TRANSLATION_DAILY_CHARS trong Worker beta. Giá trị 0 tắt dịch trực tuyến. Google Cloud Translation Basic là dịch vụ cung cấp bản dịch. Dùng Worker staging và dữ liệu thử cho đợt QA trước khi cập nhật production.
+Schema hạn mức mobile nằm trong `mobile-beta.sql`; kiểm tra bảng trước khi áp dụng theo runbook, không chạy lại schema tài khoản chỉ để bật mobile. Chỉ provider Google Cloud Translation cần secret `GOOGLE_TRANSLATION_KEY`; `desktop-google` không cần key. `MOBILE_TRANSLATION_DAILY_CHARS = "0"` làm endpoint dịch trả 503, không đóng toàn bộ API; dùng `MOBILE_API = "off"` để đóng gate.
 
-Công tắc đường dẫn mobile trong `src/index.js` (tắt mặc định trong `wrangler.toml`):
+Công tắc đường dẫn mobile trong `src/index.js` (code mặc định đóng nếu thiếu biến; cấu hình production Phase 3 đặt API on, polish off):
 - `MOBILE_API`: chỉ giá trị `"on"` mới bật các route `/v1/mobile/*`; mọi giá trị khác hoặc chưa đặt đều trả 404 (như route không tồn tại) ngay tại router cho mọi phương thức gồm `OPTIONS`/`HEAD` và mọi biến thể đường dẫn (dấu `/` cuối, chữ hoa/thường, mã hoá phần trăm), trước khi chạm auth, D1 hay AI.
 - `MOBILE_POLISH`: chỉ giá trị `"on"` (và `MOBILE_API = "on"`) mới bật `/v1/mobile/polish`; mặc định `"off"` (404). Các route desktop/web/admin và route dùng chung (`/auth/*`, `/me`) không bị ảnh hưởng.
 
