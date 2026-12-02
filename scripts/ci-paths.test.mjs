@@ -3,6 +3,11 @@ import { test } from 'node:test';
 import { classify, changedPaths } from './ci-paths.mjs';
 
 const none = { desktop: false, server: false, website: false, mobile: false };
+test('desktop changes select both desktop tests and the macOS release build', () => {
+  for (const path of ['src/App.tsx', 'src-tauri/build.rs', 'src-tauri/Cargo.lock', 'src-tauri/tauri.conf.json']) {
+    assert.deepEqual(classify([path]), { ...none, desktop: true });
+  }
+});
 test('isolated changes only select their consumers', () => {
   assert.deepEqual(classify(['mobile/lib/main.dart']), { ...none, mobile: true });
   assert.deepEqual(classify(['server/src/index.js']), { ...none, server: true, website: true });

@@ -62,6 +62,33 @@ jobs:
       - run: cargo test
         working-directory: src-tauri
 
+  macos-release:
+    needs: changes
+    if: needs.changes.outputs.desktop == 'true'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: macos-release
+      - run: pnpm install --frozen-lockfile
+      # Match release.yml, including release LTO and DMG bundling. No signing secrets.
+      - run: pnpm tauri build --bundles dmg --target aarch64-apple-darwin
+        env:
+          QT_STATS_URL: ${{ vars.QT_STATS_URL }}
+          SWIPELATE_UPDATER_PUBLIC_KEY: ${{ vars.SWIPELATE_UPDATER_PUBLIC_KEY }}
+
   server:
     needs: changes
     if: needs.changes.outputs.server == 'true'
@@ -116,13 +143,14 @@ jobs:
 
   # The one check required before a merge: green when all required tests passed.
   ci:
-    needs: [changes, test, server, website, mobile]
+    needs: [changes, test, macos-release, server, website, mobile]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - env:
           CHANGES: ${{ needs.changes.result }}
           TEST: ${{ needs.test.result }}
+          MACOS_RELEASE: ${{ needs.macos-release.result }}
           SERVER: ${{ needs.server.result }}
           WEBSITE: ${{ needs.website.result }}
           MOBILE: ${{ needs.mobile.result }}
@@ -138,6 +166,7 @@ jobs:
             else return 1; fi
           }
           check "$WANT_TEST" "$TEST" || exit 1
+          check "$WANT_TEST" "$MACOS_RELEASE" || exit 1
           check "$WANT_SERVER" "$SERVER" || exit 1
           check "$WANT_WEBSITE" "$WEBSITE" || exit 1
           check "$WANT_MOBILE" "$MOBILE" || exit 1
