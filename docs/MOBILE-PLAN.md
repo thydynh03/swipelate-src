@@ -41,3 +41,8 @@ Mỗi phiên làm một giai đoạn. Kết quả ghi vào `docs/memory/PROGRESS
 1. Deploy server mobile ngay (A2)?
 2. Màu nhấn và phong cách: giữ giống desktop hay làm riêng cho mobile?
 3. Lên Android trước và iOS sau, đồng ý không?
+
+## Quyết định (02/12/2026)
+- Deploy server mobile ngay.
+- Phong cách giống desktop. Màu lấy theo logo; không dùng màu primary mặc định của Material làm nền giao diện.
+- Android trước, iOS sau.
