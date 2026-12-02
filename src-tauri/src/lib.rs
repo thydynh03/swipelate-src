@@ -492,6 +492,7 @@ pub fn run() {
             Some(vec!["--hidden"]),
         ))
         .invoke_handler(tauri::generate_handler![
+            telemetry::device_id,
             get_settings,
             save_settings,
             translate_now,

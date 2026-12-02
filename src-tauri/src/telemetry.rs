@@ -87,13 +87,20 @@ fn valid_id(id: &str) -> bool {
     (8..=64).contains(&id.len()) && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
 }
 
-fn body(id: &str) -> serde_json::Value {
-    serde_json::json!({
+#[tauri::command]
+pub fn device_id(app: AppHandle) -> String { install_id(&app) }
+
+fn body(id: &str, share_name: bool, name: impl FnOnce() -> String) -> serde_json::Value {
+    let mut value = serde_json::json!({
         "kind": "app",
         "id": id,
         "version": env!("CARGO_PKG_VERSION"),
         "os": std::env::consts::OS,
-    })
+    });
+    if share_name {
+        value["name"] = name().chars().filter(|c| !c.is_control()).take(64).collect::<String>().into();
+    }
+    value
 }
 
 /// Pings 10 minutes after start, so a first run can turn it off before anything is sent,
@@ -117,7 +124,8 @@ pub fn start(app: AppHandle) {
             let enabled = app.state::<AppState>().settings.read().usage_stats;
             if enabled {
                 let id = install_id(&app);
-                let sent = client.post(&url).json(&body(&id)).send().await;
+                let share_name = app.state::<AppState>().settings.read().send_computer_name;
+                let sent = client.post(&url).json(&body(&id, share_name, crate::platform::computer_name)).send().await;
                 match sent.and_then(|response| response.error_for_status()) {
                     Ok(_) => {}
                     Err(error) => {
@@ -136,6 +144,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn computer_name_requires_opt_in() {
+        let defaults: settings::Settings = serde_json::from_str("{}").unwrap();
+        assert!(!defaults.send_computer_name);
+        let value = body("abcdef0123456789", true, || "Owner PC".into());
+        assert_eq!(value["name"], "Owner PC");
+        assert_eq!(value.as_object().unwrap().len(), 5);
+    }
+
+    #[test]
     fn ids_are_random_and_valid() {
         let (a, b) = (new_id(), new_id());
         assert_ne!(a, b);
@@ -144,7 +161,7 @@ mod tests {
 
     #[test]
     fn body_has_only_the_expected_fields() {
-        let value = body("abcdef0123456789");
+        let value = body("abcdef0123456789", false, || panic!("must not read computer name when disabled"));
         let keys: Vec<_> = value.as_object().unwrap().keys().cloned().collect();
         assert_eq!(keys, ["id", "kind", "os", "version"]);
         assert_eq!(value["kind"], "app");

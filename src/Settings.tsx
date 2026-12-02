@@ -11,7 +11,7 @@ import Account from "./Account";
 import OfflineModels from "./OfflineModels";
 import Subtitles from "./Subtitles";
 import Vocab from "./Vocab";
-import { IconAbout, IconAccount, IconEngine, IconGeneral, IconGlobe, IconHistory, IconMoon, IconPen, IconSubtitles, IconSun, IconVocab } from "./icons";
+import { IconCopy, IconAbout, IconAccount, IconEngine, IconGeneral, IconGlobe, IconHistory, IconMoon, IconPen, IconSubtitles, IconSun, IconVocab } from "./icons";
 import { AppLanguage, useT } from "./i18n";
 import { formatHotkey, shortcutFrom, IS_MAC } from "./hotkey";
 import { cleanNotes } from "./notes";
@@ -33,15 +33,20 @@ const TAB_ICONS: Record<Tab, React.ReactNode> = {
 const SITE = "https://swipelate.com/";
 
 function About({
+  shareName, setShareName,
   checkUpdates,
   setCheckUpdates,
   lang = "vi",
 }: {
+  shareName: boolean;
+  setShareName: (on: boolean) => void;
   checkUpdates: boolean;
   setCheckUpdates: (on: boolean) => void;
   lang?: AppLanguage;
 }) {
   const t = useT(lang);
+  const [deviceId, setDeviceId] = useState("");
+  const [copyStatus, setCopyStatus] = useState("");
   const [version, setVersion] = useState("");
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
   const [status, setStatus] = useState("");
@@ -82,6 +87,7 @@ function About({
 
   useEffect(() => {
     getVersion().then(setVersion);
+    invoke<string>("device_id").then(setDeviceId).catch(() => setCopyStatus(t.settings_message_1("Device ID unavailable")));
     invoke<boolean>("store_build").then((packaged) => {
       setStore(packaged);
       if (checkUpdates && !packaged) check();
@@ -99,6 +105,13 @@ function About({
     <section>
       <h2>{t.about_title}</h2>
       <p>{t.about_version(version)}</p>
+      <p>{t.device_id}: <code>{deviceId}</code> <button disabled={!deviceId} onClick={async () => {
+        try { await navigator.clipboard.writeText(deviceId); setCopyStatus(t.polish_copied); }
+        catch { setCopyStatus(t.clipboard_message_6); }
+      }}><IconCopy size={14} /> {t.polish_copy}</button></p>
+      {copyStatus && <p className="help" role="status">{copyStatus}</p>}
+      <label className="row"><span>{t.send_computer_name}</span><input type="checkbox" checked={shareName} onChange={e => setShareName(e.target.checked)} /></label>
+      <p className="help">{t.send_computer_name_help}</p>
 
       {store ? (
         <p className="help">{t.store_notice}</p>
@@ -1026,7 +1039,7 @@ export default function Settings() {
         {tab === "vocab" && <Vocab lang={appLang} />}
 
         {tab === "about" && (
-          <About lang={appLang} checkUpdates={config.check_updates} setCheckUpdates={(on) => update({ check_updates: on })} />
+          <About shareName={config.send_computer_name} setShareName={on => update({ send_computer_name: on })} lang={appLang} checkUpdates={config.check_updates} setCheckUpdates={(on) => update({ check_updates: on })} />
         )}
       </main>
     </div>

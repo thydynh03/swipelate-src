@@ -76,6 +76,7 @@ export type Settings = {
   history_retention_days: number;
   history_max_entries: number;
   usage_stats: boolean;
+  send_computer_name: boolean;
   theme: "system" | "light" | "dark";
   app_language: "vi" | "en";
   english_definitions: boolean;

@@ -1109,3 +1109,6 @@ pub fn start_live_captions_owned(generation: u64) -> anyhow::Result<bool> {
 }
 pub fn close_live_captions_owned(generation: u64) { live_audio::close_owned(generation); }
 pub fn live_captions_error(generation: u64) -> Option<String> { live_audio::take_error(generation) }
+
+/// Read only when the user opts in to sharing the computer name.
+pub fn computer_name() -> String { std::process::Command::new("/usr/sbin/scutil").arg("--get").arg("ComputerName").output().ok().filter(|o| o.status.success()).map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default() }

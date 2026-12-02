@@ -77,6 +77,8 @@ pub struct Settings {
     pub profiles: Vec<Profile>,
     /// Sends an anonymous daily ping (random id, version, OS) to count users.
     pub usage_stats: bool,
+    /// Explicit opt-in for sharing the computer name with the administrator.
+    pub send_computer_name: bool,
     /// "system", "light" or "dark".
     pub theme: String,
     /// "vi" or "en".
@@ -156,6 +158,7 @@ impl Default for Settings {
             openai_model: String::new(),
             profiles: Vec::new(),
             usage_stats: true,
+            send_computer_name: false,
             theme: "system".into(),
             app_language: "vi".into(),
             polish_hotkey: if cfg!(target_os = "macos") { "Option+T".into() } else { "Alt+T".into() },

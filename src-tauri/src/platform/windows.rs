@@ -989,3 +989,6 @@ mod clipboard_tests {
         assert_eq!(clipboard_html().as_deref(), Some(html.as_str()));
     }
 }
+
+/// Read only when the user opts in to sharing the computer name.
+pub fn computer_name() -> String { std::env::var("COMPUTERNAME").unwrap_or_default() }
