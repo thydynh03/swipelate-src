@@ -113,3 +113,163 @@ test("mobile network refusal does not submit an empty D1 batch", async () => {
  const result=await mobileTranslate(request({items:["Hello"],target:"vi"}),{DB:guarded,MOBILE_TRANSLATION_PROVIDER:"desktop-google",MOBILE_TRANSLATION_DAILY_CHARS:"1"});
  assert.equal(result.status,429);
 });
+
+test("PayOS webhook rejects missing, non-numeric, negative, fractional or insufficient amounts", async () => {
+ for (const badAmount of [undefined, null, "abc", "", 0, -39000, 39000.5, true, 38999]) {
+  const {sqlite,DB}=database();
+  sqlite.exec("INSERT INTO users(id,email,created_at) VALUES(1,'nan@example.test',0)");
+  sqlite.exec("INSERT INTO payments(user_id,provider,provider_ref,plan,amount,currency,status,created_at) VALUES(1,'payos','999','month',39000,'VND','pending',0)");
+  const data = badAmount === undefined ? {orderCode:999,code:"00"} : {orderCode:999,amount:badAmount,code:"00"};
+  const res = await webhook(request({code:"00",success:true,data,signature:await sign("test",data)}),{DB,PAYOS_CHECKSUM_KEY:"test"});
+  assert.equal(res.status,200);
+  assert.equal(sqlite.prepare("SELECT status FROM payments WHERE provider_ref='999'").get().status,"pending");
+  assert.equal(sqlite.prepare("SELECT pro_until FROM users WHERE id=1").get().pro_until,0);
+ }
+});
+
+import worker from "../src/index.js";
+test("admin list endpoints truncate float limits and /admin/mine caps body size", async () => {
+ const {sqlite,DB}=database(), token="admin-float-limit-session-token";
+ const now=Date.now();
+ sqlite.prepare("INSERT INTO admin_sessions VALUES(?,?,?)").run(await sha256(token),now,now+60000);
+ sqlite.prepare("INSERT INTO users(id,email,created_at) VALUES(1,'u@example.test',?)").run(now);
+ for (let i=1;i<=12;i++) {
+  sqlite.prepare("INSERT INTO polish_logs(user_id,at,tone,lang,input,source,output,input_tokens,output_tokens) VALUES(1,?,'','','','','',10,5)").run(now+i);
+  sqlite.prepare("INSERT INTO visitors(day,kind,id,at) VALUES('2026-12-01','app',?,?)").run(`dev-000000${i}`,now+i);
+  sqlite.prepare("INSERT INTO contact_messages(at,topic,name,email,message,version,lang,sender,status) VALUES(?,'bug','','','msg','','vi','s','new')").run(now+i);
+ }
+ const get = (path) => worker.fetch(new Request(`https://test.local${path}`, {headers:{authorization:`Bearer ${token}`}}), {DB});
+ const logs = await get("/admin/polish-logs?limit=10.5&before=999999.9");
+ assert.equal(logs.status, 200); assert.equal((await logs.json()).logs.length, 10);
+ const vis = await get("/admin/visitors?limit=10.5");
+ assert.equal(vis.status, 200); assert.equal((await vis.json()).visitors.length, 10);
+ const msg = await get("/admin/contact?limit=10.5&before=999999.9");
+ assert.equal(msg.status, 200); assert.equal((await msg.json()).messages.length, 10);
+
+ const huge = await worker.fetch(new Request("https://test.local/admin/mine", {
+  method:"POST",
+  headers:{authorization:`Bearer ${token}`,"content-type":"application/json"},
+  body: JSON.stringify({id:"device-12345678",mine:true,pad:"x".repeat(300)}),
+ }), {DB});
+ assert.equal(huge.status, 400);
+});
+
+test("expired user sessions return 401 and admin/me responses set no-store and scoped admin CORS", async () => {
+ const {sqlite,DB}=database(), now=Date.now();
+ const staleToken="stale-user-session-token-12345", liveToken="live-user-session-token-12345", adminToken="admin-cors-session-token-12345";
+ sqlite.prepare("INSERT INTO users(id,email,created_at) VALUES(1,'s@example.test',?)").run(now);
+ sqlite.prepare("INSERT INTO sessions VALUES(?,1,'old',?,?),(?,1,'new',?,?)").run(
+  await sha256(staleToken), now - 91 * 86400000, now - 91 * 86400000,
+  await sha256(liveToken), now, now,
+ );
+ sqlite.prepare("INSERT INTO admin_sessions VALUES(?,?,?)").run(await sha256(adminToken), now, now + 60000);
+
+ const expiredRes = await worker.fetch(new Request("https://api.swipelate.test/me", {headers:{authorization:`Bearer ${staleToken}`}}), {DB});
+ assert.equal(expiredRes.status, 401);
+ assert.equal(expiredRes.headers.get("cache-control"), "no-store");
+ assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM sessions").get().n, 1);
+
+ const meRes = await worker.fetch(new Request("https://api.swipelate.test/me", {headers:{authorization:`Bearer ${liveToken}`}}), {DB});
+ assert.equal(meRes.status, 200);
+ assert.equal(meRes.headers.get("cache-control"), "no-store");
+
+ const adminRes = await worker.fetch(new Request("https://api.swipelate.test/admin/overview", {headers:{authorization:`Bearer ${adminToken}`}}), {DB});
+ assert.equal(adminRes.status, 200);
+ assert.equal(adminRes.headers.get("cache-control"), "no-store");
+ assert.equal(adminRes.headers.get("access-control-allow-origin"), "https://swipelate.com");
+
+ const statsRes = await worker.fetch(new Request("https://api.swipelate.test/stats", {headers:{authorization:`Bearer ${adminToken}`}}), {DB});
+ assert.equal(statsRes.status, 200);
+ assert.equal(statsRes.headers.get("cache-control"), "no-store");
+ assert.equal(statsRes.headers.get("access-control-allow-origin"), "https://swipelate.com");
+
+ const preflight = await worker.fetch(new Request("https://api.swipelate.test/admin/users", {method:"OPTIONS",headers:{origin:"https://evil.example"}}), {DB});
+ assert.equal(preflight.headers.get("access-control-allow-origin"), "https://swipelate.com");
+
+ // Scheduled cleanup removes expired sessions.
+ sqlite.prepare("INSERT INTO sessions VALUES('expired-hash',1,'cron',0,?)").run(now - 95 * 86400000);
+ await worker.scheduled({}, {DB});
+ assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM sessions WHERE token_hash='expired-hash'").get().n, 0);
+});
+
+test("Claude and Resend requests carry AbortSignal timeouts and contact strips newlines from email subjects", async t => {
+ const {sqlite,DB}=database(), now=Date.now(), token="timeout-test-session-token-123";
+ sqlite.prepare("INSERT INTO users(id,email,trial_left,created_at) VALUES(77,'t@example.test',5,?)").run(now);
+ sqlite.prepare("INSERT INTO sessions VALUES(?,77,'',?,?)").run(await sha256(token),now,now);
+ sqlite.exec("UPDATE features SET pro_only=1 WHERE name='polish'");
+
+ const seenSignals = [];
+ let sentMailBody = null;
+ t.mock.method(globalThis, "fetch", async (url, init) => {
+  seenSignals.push({ url: String(url), hasSignal: init?.signal instanceof AbortSignal });
+  if (String(url).includes("anthropic")) throw new DOMException("Timed out", "TimeoutError");
+  if (String(url).includes("resend")) {
+   sentMailBody = JSON.parse(init.body);
+   return Response.json({ id: "mail-1" });
+  }
+  return new Response("unexpected", { status: 500 });
+ });
+
+ const polishRes = await worker.fetch(new Request("https://test.local/polish", {
+  method: "POST",
+  headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+  body: JSON.stringify({ text: "Hello world", tone: "fix" }),
+ }), { DB, ANTHROPIC_KEY: "test-key" });
+ assert.equal(polishRes.status, 503);
+ assert.equal(sqlite.prepare("SELECT trial_left FROM users WHERE id=77").get().trial_left, 5);
+ assert.ok(seenSignals.some(s => s.url.includes("anthropic") && s.hasSignal));
+
+ const contactRes = await contact(new Request("https://test.local/contact", {
+  method: "POST",
+  headers: { "content-type": "application/json", "cf-connecting-ip": "192.0.2.210" },
+  body: JSON.stringify({ topic: "bug", name: "Alice\r\nBcc: evil@example.com", message: "This is a valid bug report message", elapsed: 5000 }),
+ }), { DB, CONTACT_NOTIFY: "owner@swipelate.com", RESEND_KEY: "re_test" });
+ assert.equal(contactRes.status, 200);
+ assert.ok(seenSignals.some(s => s.url.includes("resend") && s.hasSignal));
+ assert.ok(sentMailBody && !/[\r\n]/.test(sentMailBody.subject));
+ assert.match(sentMailBody.subject, /Alice Bcc: evil@example\.com/);
+});
+
+test("fresh schema includes all tables and indexes, scheduled cleans expired tables, and quota skips topup writes", async () => {
+ const {sqlite,DB}=database(), now=Date.now();
+ for (const table of ["device_names","device_names_audit","device_release","device_release_audit","release_rollout","release_rollout_audit","release_rollout_result"]) {
+  assert.ok(sqlite.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(table), `missing table ${table}`);
+ }
+ for (const idx of ["usage_daily_day","users_created_at","payments_status_paid_at","visitors_kind_id_at","redemptions_code_at","sessions_last_seen","admin_sessions_expires_at","otps_expires_at"]) {
+  assert.ok(sqlite.prepare("SELECT name FROM sqlite_master WHERE type='index' AND name=?").get(idx), `missing index ${idx}`);
+ }
+
+ // quota() must not write to topup_credits when user has no paid top-ups.
+ sqlite.prepare("INSERT INTO users(id,email,pro_until,created_at) VALUES(88,'notopup@example.test',?,?)").run(now+86400000,now);
+ const writes = [];
+ const spyDB = {...DB, prepare(sql) { if (/^\s*(INSERT|UPDATE|DELETE)/i.test(sql)) writes.push(sql); return DB.prepare(sql); }};
+ const q = await quota({DB: spyDB}, {id:88, pro_until: now+86400000, trial_left: 0}, now, false);
+ assert.equal(q.extra, 0);
+ assert.deepEqual(writes, []);
+
+ // scheduled() cleans usage_daily (>7d), expired admin_sessions, expired otps, old contact_messages (>180d).
+ sqlite.prepare("INSERT INTO usage_daily VALUES(88,'2020-01-01',5)").run();
+ sqlite.prepare("INSERT INTO admin_sessions VALUES('old-admin',0,?)").run(now-1000);
+ sqlite.prepare("INSERT INTO otps VALUES('old@example.test','h',?,0,0)").run(now-1000);
+ sqlite.prepare("INSERT INTO contact_messages(at,topic,name,email,message,version,lang,sender,status) VALUES(?,'bug','','','old msg','','vi','s','done')").run(now-200*86400000);
+ await worker.scheduled({}, {DB});
+ assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM usage_daily").get().n, 0);
+ assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM admin_sessions WHERE token_hash='old-admin'").get().n, 0);
+ assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM otps WHERE email='old@example.test'").get().n, 0);
+ assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM contact_messages").get().n, 0);
+});
+
+import { readFileSync } from "node:fs";
+test("trailing slash routes resolve consistently and mobile-beta wrangler defines shared bindings", async () => {
+ const {sqlite,DB}=database(), now=Date.now(), token="trailing-slash-session-token-12";
+ sqlite.prepare("INSERT INTO users(id,email,created_at) VALUES(91,'slash@example.test',?)").run(now);
+ sqlite.prepare("INSERT INTO sessions VALUES(?,91,'',?,?)").run(await sha256(token),now,now);
+ const r = await worker.fetch(new Request("https://test.local/me/", {headers:{authorization:`Bearer ${token}`}}), {DB});
+ assert.equal(r.status, 200);
+ assert.equal((await r.json()).email, "slash@example.test");
+
+ const beta = readFileSync(new URL("../wrangler.mobile-beta.toml", import.meta.url), "utf8");
+ for (const key of ["PING_LIMITER","AUTH_LIMITER","POLISH_LIMITER","CONTACT_LIMITER","MOBILE_TRANSLATION_LIMITER","MAIL_PROVIDER","MAIL_FROM","PUBLIC_SITE","LOG_DAYS","COST_CAP_USD","OTP_DAILY_CAP"]) {
+  assert.ok(beta.includes(key), `wrangler.mobile-beta.toml missing ${key}`);
+ }
+});

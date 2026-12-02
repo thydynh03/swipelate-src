@@ -2,7 +2,7 @@
 // - thống kê ẩn danh: app và web gửi POST /ping, dashboard đọc GET /stats;
 // - tài khoản và gói Pro cho Trau chuốt: /auth/*, /me, /polish, /billing/*;
 // - form liên hệ trên web: POST /contact, đọc trong trang quản trị.
-import { CORS, dailySender, json, network } from "./util.js";
+import { CORS, DEVICE_ID_RE, adminCorsOrigin, dailySender, json, minuteCounter, network, noStoreJson } from "./util.js";
 import { logout, me, redeem, start, verify } from "./account.js";
 import { mobilePolish, polish } from "./polish.js";
 import { mobileLanguages, mobileTranslate } from "./mobile.js";
@@ -18,11 +18,11 @@ import { publicPlans, listPlans, savePlan, extrasAudit, signOutDevices } from ".
 import { health } from "./ai-health.js";
 import { contact } from "./contact.js";
 import * as features from "./features.js";
-import { cleanupMobileUsage, cleanupPolishLogs } from "./retention.js";
+import { cleanupExpiredTables, cleanupMobileUsage, cleanupPolishLogs } from "./retention.js";
 import { sendExpiryReminders } from "./expiry-reminder.js";
 
 const KINDS = new Set(["app", "web"]);
-const ID = /^[A-Za-z0-9-]{8,64}$/;
+const ID = DEVICE_ID_RE;
 const clip = (value) => String(value ?? "").replace(/[^\w.+-]/g, "").slice(0, 24);
 
 // Chống số liệu giả: mỗi địa chỉ mạng chỉ được thêm một số mã mới mỗi ngày.
@@ -33,18 +33,7 @@ const PER_MINUTE = 10;
 
 // Đếm tại chỗ số lần gọi mỗi phút của từng địa chỉ. Chỉ nằm trong bộ nhớ của worker đang chạy,
 // nên là lớp chặn thêm bên cạnh PING_LIMITER (bộ đếm của Cloudflare không chặn chặt khi thử thật).
-const recent = new Map();
-
-function tooFast(address, now) {
-  const slot = recent.get(address);
-  if (!slot || now - slot.start >= 60000) {
-    if (recent.size > 5000) recent.clear();
-    recent.set(address, { start: now, count: 1 });
-    return false;
-  }
-  slot.count += 1;
-  return slot.count > PER_MINUTE;
-}
+const tooFast = minuteCounter(PER_MINUTE);
 
 const notFound = () => json({ error: "not found" }, 404);
 const isSwitchOn = (value) => value === "on";
@@ -79,6 +68,26 @@ function normalizePath(pathname) {
 
 const isMobilePath = (path) => path === "/v1/mobile" || path.startsWith("/v1/mobile/");
 const isMobilePolishPath = (path) => path === "/v1/mobile/polish" || path.startsWith("/v1/mobile/polish/");
+const isAdminPath = (path) => path === "/stats" || path === "/admin" || path.startsWith("/admin/");
+const isPrivatePath = (path) =>
+  isAdminPath(path) ||
+  path === "/me" ||
+  path.startsWith("/auth/") ||
+  path === "/redeem" ||
+  path === "/polish" ||
+  path === "/v1/mobile/polish" ||
+  path === "/billing/checkout";
+
+function applySecurityHeaders(response, request, env, normalizedPath) {
+  if (!isPrivatePath(normalizedPath) && !isAdminPath(normalizedPath)) return response;
+  const headers = new Headers(response.headers);
+  if (isPrivatePath(normalizedPath)) headers.set("cache-control", "no-store");
+  if (isAdminPath(normalizedPath)) {
+    headers.set("access-control-allow-origin", adminCorsOrigin(request, env));
+    headers.set("vary", "Origin");
+  }
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
 
 const ROUTES = {
   "GET /update/channel": deviceRelease.channel,
@@ -151,6 +160,7 @@ export default {
     } catch {
       console.log("Expiry reminder failed");
     }
+    await cleanupExpiredTables(env);
   },
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -159,20 +169,26 @@ export default {
       if (!isSwitchOn(env?.MOBILE_API)) return notFound();
       if (isMobilePolishPath(normalizedPath) && !isSwitchOn(env?.MOBILE_POLISH)) return notFound();
     }
-    if (request.method === "OPTIONS") return new Response(null, { headers: CORS });
+    if (request.method === "OPTIONS") {
+      const headers = isAdminPath(normalizedPath)
+        ? { ...CORS, "access-control-allow-origin": adminCorsOrigin(request, env), vary: "Origin" }
+        : CORS;
+      return new Response(null, { headers });
+    }
 
-    const route = ROUTES[`${request.method} ${url.pathname}`];
+    const routePath = url.pathname.length > 1 ? url.pathname.replace(/\/+$/, "") : url.pathname;
+    const route = ROUTES[`${request.method} ${routePath}`];
     if (route) {
       try {
-        return await route(request, env);
+        return applySecurityHeaders(await route(request, env), request, env, normalizedPath);
       } catch (error) {
         // Provider/DB errors can echo user content. Log only the known route.
-        console.log("Request failed:", url.pathname);
-        return json({ error: "Lỗi máy chủ" }, 500);
+        console.log("Request failed:", routePath);
+        return applySecurityHeaders(json({ error: "Lỗi máy chủ" }, 500), request, env, normalizedPath);
       }
     }
 
-    if (url.pathname === "/ping" && request.method === "POST") {
+    if (routePath === "/ping" && request.method === "POST") {
       const address = network(request.headers.get("cf-connecting-ip") || "unknown");
       // Chặn gửi dồn dập trước khi đụng tới cơ sở dữ liệu.
       if (tooFast(address, Date.now())) return json({ error: "too many requests" }, 429);
@@ -244,9 +260,11 @@ export default {
       return json({ ok: true });
     }
 
-    if (url.pathname === "/stats" && request.method === "GET") {
+    if (routePath === "/stats" && request.method === "GET") {
       // The dashboard is behind the admin PIN (website/stats.html).
-      if (!(await admin.isAdmin(env, request))) return json({ error: "Cần đăng nhập quản trị" }, 401);
+      if (!(await admin.isAdmin(env, request))) {
+        return applySecurityHeaders(noStoreJson({ error: "Cần đăng nhập quản trị" }, 401), request, env, normalizedPath);
+      }
       const days = Math.min(Math.max(Math.trunc(Number(url.searchParams.get("days"))) || 30, 1), 365);
       const since = new Date(Date.now() - (days - 1) * 86400000).toISOString().slice(0, 10);
       const [daily, totals, versions, systems, churn] = await env.DB.batch([
@@ -270,7 +288,7 @@ export default {
              (SELECT COUNT(*) FROM (SELECT MAX(day) AS last FROM hits WHERE kind = 'app' GROUP BY id) WHERE last < date('now', '-14 day')) AS inactive`,
         ),
       ]);
-      return json({
+      return applySecurityHeaders(noStoreJson({
         days,
         since,
         daily: daily.results,
@@ -278,7 +296,7 @@ export default {
         versions: versions.results,
         systems: systems.results,
         churn: churn.results[0],
-      });
+      }), request, env, normalizedPath);
     }
 
     return notFound();

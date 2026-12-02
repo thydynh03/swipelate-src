@@ -3,7 +3,7 @@
 // https://payos.vn/docs/tich-hop-webhook/kiem-tra-du-lieu-voi-signature/
 // Secrets: PAYOS_CLIENT_ID, PAYOS_API_KEY, PAYOS_CHECKSUM_KEY.
 
-import { json, readJson, sameText, hmacSha256, minuteCounter } from "./util.js";
+import { clientNetwork, json, limited, readJson, sameText, hmacSha256, minuteCounter } from "./util.js";
 import { sessionUser } from "./account.js";
 import { isPro } from "./quota.js";
 import { DEFAULT_PLANS, readPlans, missingTable } from "./plans.js";
@@ -12,6 +12,7 @@ import { say } from "./messages.js";
 // Top-ups paid while Pro is inactive wait for the next active Pro period.
 export const PLANS = DEFAULT_PLANS;
 const checkoutLimit = minuteCounter(5);
+const checkoutPerNetwork = minuteCounter(5);
 const API = "https://api-merchant.payos.vn/v2/payment-requests";
 
 /** PayOS's signed string: keys sorted, `key=value` joined by `&`; null/undefined become "". */
@@ -56,7 +57,15 @@ export async function checkout(request, env) {
     return json({ error: say(request, "payments_off") }, 503);
   }
 
-  if (checkoutLimit(user.id)) return json({ error: say(request, "redeem_too_many") }, 429);
+  const where = clientNetwork(request);
+  if (
+    checkoutLimit(String(user.id)) ||
+    checkoutPerNetwork(where) ||
+    (await limited(env.AUTH_LIMITER, `checkout:user:${user.id}`)) ||
+    (await limited(env.AUTH_LIMITER, `checkout:ip:${where}`))
+  ) {
+    return json({ error: say(request, "redeem_too_many") }, 429);
+  }
   const catalog = await readPlans(env);
   const terms = catalog.plans[plan];
   const now = Date.now();
@@ -128,8 +137,9 @@ export async function webhook(request, env) {
   const ref = String(data.orderCode ?? "");
   const payment = await env.DB.prepare("SELECT * FROM payments WHERE provider = 'payos' AND provider_ref = ?").bind(ref).first();
   if (!payment || payment.status === "paid") return json({ ok: true });
-  if (Number(data.amount) < payment.amount) {
-    console.log(`payos ${ref}: paid ${data.amount}, expected ${payment.amount}`);
+  const paidAmount = Number(data.amount);
+  if (typeof data.amount === "boolean" || !Number.isSafeInteger(paidAmount) || paidAmount <= 0 || paidAmount < payment.amount) {
+    console.log(`payos ${ref}: invalid or insufficient amount, expected ${payment.amount}`);
     return json({ ok: true });
   }
 

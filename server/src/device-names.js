@@ -1,8 +1,7 @@
-import { json, readJson, sha256 } from "./util.js";
+import { noStoreJson as reply, readJson, sha256 } from "./util.js";
 import { adminOnly } from "./admin.js";
 import { missingTable } from "./plans.js";
 import { validId } from "./device-release.js";
-const reply = (data, status=200) => { const r=json(data,status); r.headers.set("cache-control","no-store"); return r; };
 export async function namesAvailable(env) {
  try { await env.DB.prepare("SELECT device_id FROM device_names LIMIT 1").all(); return true; }
  catch(e) { if (!missingTable(e)) throw e; return false; }

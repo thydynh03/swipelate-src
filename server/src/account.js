@@ -1,7 +1,7 @@
 // Swipelate accounts: sign in with a 6-digit code sent by email, no password.
 // Codes and session tokens are stored only as SHA-256 hashes.
 
-import { clientNetwork, json, limited, minuteCounter, randomToken, readJson, sameText, sha256 } from "./util.js";
+import { EMAIL_RE, clientNetwork, json, limited, minuteCounter, noStoreJson, randomToken, readJson, sameText, sha256 } from "./util.js";
 import { codeMessage, sendMail } from "./mail.js";
 import { say } from "./messages.js";
 import { GRACE_DAYS, LONG_CHARS, TRIAL, isPro, left, quota, resets } from "./quota.js";
@@ -11,12 +11,15 @@ import { claimNewTrial, reserveOtpGlobal, releaseOtpGlobal } from "./trial.js";
 export { MONTHLY_LIMIT, isPro, month } from "./quota.js";
 /** Signing in on one more device signs out the one used longest ago. */
 export const MAX_DEVICES = 2;
+/** Sliding inactivity TTL for user sessions (90 days). */
+export const SESSION_TTL_MS = 90 * 86400000;
 const CODE_TTL = 10 * 60 * 1000;
 const RESEND_AFTER = 60 * 1000;
 const MAX_ATTEMPTS = 5;
-const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
+const EMAIL = EMAIL_RE;
 
 const startsPerNetwork = minuteCounter(5);
+const verifiesPerNetwork = minuteCounter(5);
 
 const codeHash = (email, code) => sha256(`${email}:${code}`);
 
@@ -32,8 +35,12 @@ export async function sessionUser(env, request) {
     .bind(hash)
     .first();
   if (!user) return null;
-  // One write an hour at most, to know which sessions are still used.
   const now = Date.now();
+  if (!user.last_seen || now - user.last_seen > SESSION_TTL_MS) {
+    await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(hash).run();
+    return null;
+  }
+  // One write an hour at most, to know which sessions are still used.
   if (now - user.last_seen > 3600000) {
     await env.DB.prepare("UPDATE sessions SET last_seen = ? WHERE token_hash = ?").bind(now, hash).run();
   }
@@ -81,8 +88,7 @@ export async function start(request, env) {
   if (previous && now - previous.sent_at < RESEND_AFTER) {
     return json({ error: say(request, "code_just_sent") }, 429);
   }
-  const existing = await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(email).first();
-  if (!existing && !(await reserveOtpGlobal(env, now))) {
+  if (!(await reserveOtpGlobal(env, now))) {
     return json({ error: say(request, "otp_daily_cap") }, 429);
   }
   const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, "0");
@@ -96,7 +102,7 @@ export async function start(request, env) {
     await sendMail(env, codeMessage(email, code));
   } catch (error) {
     console.log(`mail failed: ${error.message}`);
-    if (!existing) await releaseOtpGlobal(env, now);
+    await releaseOtpGlobal(env, now);
     await env.DB.prepare("DELETE FROM otps WHERE email = ?").bind(email).run();
     return json({ error: say(request, "mail_failed") }, 502);
   }
@@ -105,6 +111,10 @@ export async function start(request, env) {
 
 /** POST /auth/verify {email, code, device}: answers with a session token. */
 export async function verify(request, env) {
+  const where = clientNetwork(request);
+  if (verifiesPerNetwork(where) || (await limited(env.AUTH_LIMITER, `verify:${where}`))) {
+    return json({ error: say(request, "auth_too_many") }, 429);
+  }
   const body = await readJson(request, 1024);
   const email = String(body?.email ?? "").trim().toLowerCase();
   const code = String(body?.code ?? "").trim();
@@ -130,20 +140,10 @@ export async function verify(request, env) {
     .bind(email, otp.code_hash, otp.sent_at, otp.expires_at).run();
   if (!claimed.meta.changes) return json({ error: say(request, "code_expired") }, 400);
 
-  const existing = await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(email).first();
-  let trialLeft = 0;
-  if (!existing) {
-    try {
-      trialLeft = await claimNewTrial(env, email, clientNetwork(request), now);
-    } catch {
-      console.log("trial claim failed");
-      trialLeft = 0;
-    }
-  }
   const token = randomToken();
   const device = String(body?.device ?? "").slice(0, 80);
-  const [, , dropped] = await env.DB.batch([
-    env.DB.prepare("INSERT OR IGNORE INTO users (email, trial_left, created_at) VALUES (?, ?, ?)").bind(email, trialLeft, now),
+  const [created, , dropped] = await env.DB.batch([
+    env.DB.prepare("INSERT OR IGNORE INTO users (email, trial_left, created_at) VALUES (?, 0, ?)").bind(email, now),
     env.DB.prepare(
       "INSERT INTO sessions (token_hash, user_id, device, created_at, last_seen) SELECT ?, id, ?, ?, ? FROM users WHERE email = ?",
     ).bind(await sha256(token), device, now, now, email),
@@ -153,6 +153,18 @@ export async function verify(request, env) {
         "(SELECT token_hash FROM sessions WHERE user_id = (SELECT id FROM users WHERE email = ?1) ORDER BY last_seen DESC, created_at DESC LIMIT ?2)",
     ).bind(email, MAX_DEVICES),
   ]);
+  if (created.meta?.changes === 1) {
+    let trialLeft = 0;
+    try {
+      trialLeft = await claimNewTrial(env, email, clientNetwork(request), now);
+    } catch {
+      console.log("trial claim failed");
+      trialLeft = 0;
+    }
+    if (trialLeft > 0) {
+      await env.DB.prepare("UPDATE users SET trial_left = ? WHERE email = ?").bind(trialLeft, email).run();
+    }
+  }
   return json({ token, signed_out: dropped.meta.changes ?? 0 });
 }
 
@@ -167,11 +179,12 @@ export async function logout(request, env) {
 /** GET /me: plan, end date, calls left. */
 export async function me(request, env) {
   const user = await sessionUser(env, request);
-  if (!user) return json({ error: say(request, "not_signed_in") }, 401);
-  return json(await describe(env, user));
+  if (!user) return noStoreJson({ error: say(request, "not_signed_in") }, 401);
+  return noStoreJson(await describe(env, user));
 }
 
 const redeemsPerUser = minuteCounter(5);
+const redeemsPerNetwork = minuteCounter(5);
 const DAY = 86400000;
 
 /** POST /redeem {code}: a promo code adds its days of Pro, once per account. */
@@ -179,7 +192,15 @@ export async function redeem(request, env) {
   const user = await sessionUser(env, request);
   if (!user) return json({ error: say(request, "not_signed_in") }, 401);
   // Few tries a minute, so codes cannot be guessed.
-  if (redeemsPerUser(String(user.id))) return json({ error: say(request, "redeem_too_many") }, 429);
+  const where = clientNetwork(request);
+  if (
+    redeemsPerUser(String(user.id)) ||
+    redeemsPerNetwork(where) ||
+    (await limited(env.AUTH_LIMITER, `redeem:user:${user.id}`)) ||
+    (await limited(env.AUTH_LIMITER, `redeem:ip:${where}`))
+  ) {
+    return json({ error: say(request, "redeem_too_many") }, 429);
+  }
   const body = await readJson(request, 1024);
   const code = String(body?.code ?? "").trim().toLowerCase();
   const invalid = json({ error: say(request, "promo_invalid") }, 400);
@@ -188,15 +209,25 @@ export async function redeem(request, env) {
   const now = Date.now();
   const promo = await env.DB.prepare("SELECT * FROM promo_codes WHERE code = ?").bind(code).first();
   if (!promo || !promo.active || promo.starts_at > now || (promo.expires_at && promo.expires_at < now)) return invalid;
-  const claimed = await env.DB.prepare("INSERT OR IGNORE INTO redemptions (user_id, code, at) VALUES (?, ?, ?)").bind(user.id, code, now).run();
-  if (!claimed.meta.changes) return json({ error: say(request, "promo_used") }, 409);
-  const counted = await env.DB.prepare("UPDATE promo_codes SET used = used + 1 WHERE code = ? AND (max_uses = 0 OR used < max_uses)").bind(code).run();
-  if (!counted.meta.changes) {
-    await env.DB.prepare("DELETE FROM redemptions WHERE user_id = ? AND code = ?").bind(user.id, code).run();
-    return invalid;
+  const [, claimed, , fresh] = await env.DB.batch([
+    env.DB.prepare(
+      "UPDATE users SET plan = 'pro', pro_until = MAX(pro_until, ?1) + (SELECT days FROM promo_codes WHERE code = ?2) * ?3 " +
+        "WHERE id = ?4 AND NOT EXISTS (SELECT 1 FROM redemptions WHERE user_id = ?4 AND code = ?2) " +
+        "AND EXISTS (SELECT 1 FROM promo_codes WHERE code = ?2 AND active = 1 AND starts_at <= ?1 " +
+        "AND (expires_at = 0 OR expires_at >= ?1) AND (max_uses = 0 OR used < max_uses))",
+    ).bind(now, code, DAY, user.id),
+    env.DB.prepare(
+      "INSERT OR IGNORE INTO redemptions (user_id, code, at) " +
+        "SELECT ?1, code, ?2 FROM promo_codes WHERE code = ?3 AND active = 1 AND starts_at <= ?2 " +
+        "AND (expires_at = 0 OR expires_at >= ?2) AND (max_uses = 0 OR used < max_uses) " +
+        "AND EXISTS (SELECT 1 FROM users WHERE id = ?1)",
+    ).bind(user.id, now, code),
+    env.DB.prepare("UPDATE promo_codes SET used = used + 1 WHERE code = ?1 AND changes() = 1").bind(code),
+    env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(user.id),
+  ]);
+  if (!claimed.meta.changes) {
+    const redeemed = await env.DB.prepare("SELECT 1 FROM redemptions WHERE user_id = ? AND code = ?").bind(user.id, code).first();
+    return redeemed ? json({ error: say(request, "promo_used") }, 409) : invalid;
   }
-  await env.DB.prepare("UPDATE users SET plan = 'pro', pro_until = MAX(pro_until, ?) + ? WHERE id = ?")
-    .bind(now, promo.days * DAY, user.id).run();
-  const fresh = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(user.id).first();
-  return json({ ...(await describe(env, fresh)), days: promo.days });
+  return json({ ...(await describe(env, fresh.results[0])), days: promo.days });
 }
