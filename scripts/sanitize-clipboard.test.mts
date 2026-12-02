@@ -55,6 +55,10 @@ test("strips CSS URLs, expression and var functions", () => {
 test("drops scripts and arbitrary attributes; preserves text", () => {
   assert.equal(sanitizeClipboardHtml('<script>alert(1)</script><p id="x" class="x" data-x="x" onmouseover="alert(1)">safe &amp; sound</p>'), "<p>safe &amp; sound</p>");
 });
+test("oversized HTML is rejected before parsing", () => {
+  assert.equal(sanitizeClipboardHtml("x".repeat(256_001)), "");
+});
+
 test("sanitizing twice is stable", () => {
   const once = sanitizeClipboardHtml('<p style="font-family:Arial; font-size:16px"><em>safe</em><img onerror="alert(1)"></p>');
   assert.equal(sanitizeClipboardHtml(once), once);

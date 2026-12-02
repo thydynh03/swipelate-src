@@ -206,8 +206,9 @@ function ImagePreview({ src, text, app, t }: { t: ReturnType<typeof useT>; src?:
 }
 
 /** Renders rich text HTML while preserving fonts, styles, and colors. */
-function HtmlPreview({ html }: { html: string }) {
+function HtmlPreview({ html, text }: { html: string; text: string }) {
   const clean = useMemo(() => sanitizeClipboardHtml(html), [html]);
+  if (!clean) return <TextPreview text={text} />;
 
   return (
     <div className="preview-html-wrap">
@@ -226,7 +227,7 @@ function RichPreview({ item, appLang, t }: { item: Item | undefined; appLang: Ap
   const kind = detectKind(item);
   const content = (() => {
     if (kind === "image") return <ImagePreview t={t} src={item.image_data} text={item.text} app={item.app} />;
-    if (kind === "rich" && item.html) return <HtmlPreview html={item.html} />;
+    if (kind === "rich" && item.html) return <HtmlPreview html={item.html} text={item.text} />;
     if (kind === "url") return <UrlPreview url={item.text.trim()} />;
     if (kind === "code") return <CodePreview code={item.text.slice(0, 8000)} />;
     return <TextPreview text={item.text.slice(0, 4000)} />;

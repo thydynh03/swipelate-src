@@ -16,6 +16,7 @@ const styles: Record<string, RegExp> = {
 };
 
 export function sanitizeClipboardHtml(html: string): string {
+  if (html.length > 256_000) return "";
   const input = document.createElement("template");
   input.innerHTML = html;
   const output = document.createElement("div");
