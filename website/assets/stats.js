@@ -8,7 +8,12 @@
   const $ = (id) => document.getElementById(id);
   const fmt = (n) => Number(n || 0).toLocaleString(window.SwipelateI18n?.getActiveLang() === "en" ? "en-US" : "vi-VN");
   const pct = (part, whole) => (whole ? `${Math.round((part / whole) * 100)}%` : "0%");
-  const dateVi = (iso) => new Date(iso).toLocaleDateString(window.SwipelateI18n?.getActiveLang() === "en" ? "en-US" : "vi-VN", { day: "2-digit", month: "2-digit", year: "numeric" });
+  const parseDate = (iso) => {
+    const m = typeof iso === "string" && /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso.trim());
+    return m ? new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))) : new Date(iso);
+  };
+  const dateVi = (iso, opts = { day: "2-digit", month: "2-digit", year: "numeric" }) =>
+    parseDate(iso).toLocaleDateString(window.SwipelateI18n?.getActiveLang() === "en" ? "en-US" : "vi-VN", { ...opts, timeZone: "UTC" });
 
   // The old "QuickTranslate-*" copies get one hit per release from bots, not people.
   const legacy = (name) => /^QuickTranslate-/i.test(name);
@@ -46,9 +51,22 @@
     return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`;
   }
 
+  function tipEl(tag, cls, text) {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text != null) node.textContent = text;
+    return node;
+  }
+
+  function tipRow(swCls, label, value) {
+    const row = tipEl("div", "row");
+    row.append(tipEl("i", `sw ${swCls}`), document.createTextNode(`${label} `), tipEl("b", "", value));
+    return row;
+  }
+
   const tip = $("tip");
-  function showTip(html, event) {
-    tip.innerHTML = html;
+  function showTip(nodes, event) {
+    tip.replaceChildren(...nodes);
     tip.hidden = false;
     const pad = 14;
     const { innerWidth: W, innerHeight: H } = window;
@@ -61,7 +79,6 @@
     tip.style.top = `${y}px`;
   }
   const hideTip = () => (tip.hidden = true);
-  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
   const tableState = new WeakMap();
   function table(container, head, rows) {
@@ -219,17 +236,22 @@
       label.textContent = d.tag;
       if (dated) svg("text", { x: cx, y: H - m.bottom + 33, "text-anchor": "middle", "font-size": 11 }, root).textContent = d.date;
 
-      hits.push({ cx, band, html: null, total });
       const isEn = window.SwipelateI18n?.getActiveLang?.() === "en";
-      const html = `<b>${esc(d.tag)}</b> · ${esc(d.date)}<div class="row"><i class="sw s1"></i>Windows <b>${fmt(d.win)}</b></div><div class="row"><i class="sw s2"></i>macOS <b>${fmt(d.mac)}</b></div><div>${isEn ? "Total" : T("Tổng")} <b>${fmt(total)}</b></div>`;
-      hits[hits.length - 1].html = html;
+      const buildTip = () => {
+        const header = document.createDocumentFragment();
+        header.append(tipEl("b", "", d.tag), document.createTextNode(` · ${d.date}`));
+        const totalRow = tipEl("div");
+        totalRow.append(document.createTextNode(`${isEn ? "Total" : T("Tổng")} `), tipEl("b", "", fmt(total)));
+        return [header, tipRow("s1", "Windows", fmt(d.win)), tipRow("s2", "macOS", fmt(d.mac)), totalRow];
+      };
+      hits.push({ cx, band, buildTip });
     });
     // Hit areas go last so labels drawn for later columns never sit on top of them.
-    for (const { cx, band, html } of hits) {
+    for (const { cx, band, buildTip } of hits) {
       const hit = svg("rect", { class: "hit", x: cx - slot / 2, y: m.top, width: slot, height: ih + m.bottom }, root);
       hit.addEventListener("pointermove", (e) => {
         band.classList.add("on");
-        showTip(html, e);
+        showTip(buildTip(), e);
       });
       hit.addEventListener("pointerleave", () => {
         band.classList.remove("on");
@@ -281,7 +303,7 @@
         dot.setAttribute("cy", y(series[k].values[i]));
         dot.setAttribute("visibility", "visible");
       });
-      showTip(`<b>${dateVi(days[i])}</b>` + series.map((s) => `<div class="row"><i class="sw ${s.cls}"></i>${s.name} <b>${fmt(s.values[i])}</b></div>`).join(""), e);
+      showTip([tipEl("b", "", dateVi(days[i])), ...series.map((s) => tipRow(s.cls, s.name, fmt(s.values[i])))], e);
     });
     hit.addEventListener("pointerleave", () => {
       cross.setAttribute("visibility", "hidden");
@@ -319,22 +341,29 @@
   }
 
   // --------------------------------------------------------- downloads
-  async function loadDownloads() {
-    const tiles = $("dl-tiles");
-    tiles.setAttribute("aria-busy", "true");
-    tiles.querySelectorAll("[data-k]").forEach((el) => (el.textContent = ""));
-    $("dl-state").hidden = true;
+  let cachedPublished = null;
+  let cachedDownloadsError = null;
+  let lastUpdatedAt = null;
 
-    const releases = [];
-    for (let page = 1; ; page++) {
-      const response = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=100&page=${page}`, { cache: "no-store" });
-      if (!response.ok) throw new Error(response.status === 403 ? T("GitHub tạm giới hạn số lần truy cập, thử lại sau ít phút.") : T("GitHub trả lỗi {0}.", response.status));
-      const batch = await response.json();
-      releases.push(...batch);
-      if (batch.length < 100) break;
+  function renderDownloads() {
+    const tiles = $("dl-tiles");
+    if (cachedDownloadsError) {
+      tiles.querySelectorAll("[data-k]").forEach((el) => (el.textContent = "–"));
+      $("dl-chart").replaceChildren();
+      $("dl-table").replaceChildren();
+      delete redraws.downloads;
+      tiles.setAttribute("aria-busy", "false");
+      const isEn = window.SwipelateI18n?.getActiveLang?.() === "en";
+      $("dl-state").textContent = isEn
+        ? `Failed to load downloads: ${cachedDownloadsError.message}`
+        : T("Không tải được lượt tải: {0}", cachedDownloadsError.message);
+      $("dl-state").hidden = false;
+      return;
     }
-    const published = releases.filter((r) => !r.draft).sort((a, b) => new Date(a.published_at) - new Date(b.published_at));
-    const items = published.map((r) => ({
+    if (!cachedPublished) return;
+    $("dl-state").textContent = "";
+    $("dl-state").hidden = true;
+    const items = cachedPublished.map((r) => ({
       tag: r.tag_name,
       date: dateVi(r.published_at),
       url: r.html_url,
@@ -362,6 +391,8 @@
 
     if (!items.length) {
       $("dl-chart").replaceChildren();
+      $("dl-table").replaceChildren();
+      delete redraws.downloads;
       $("dl-state").textContent = T("Chưa có bản phát hành nào.");
       $("dl-state").hidden = false;
       return;
@@ -376,6 +407,27 @@
     );
   }
 
+  async function loadDownloads() {
+    const tiles = $("dl-tiles");
+    tiles.setAttribute("aria-busy", "true");
+    tiles.querySelectorAll("[data-k]").forEach((el) => (el.textContent = ""));
+    $("dl-state").textContent = "";
+    $("dl-state").hidden = true;
+    cachedPublished = null;
+    cachedDownloadsError = null;
+
+    const releases = [];
+    for (let page = 1; ; page++) {
+      const response = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=100&page=${page}`, { cache: "no-store" });
+      if (!response.ok) throw new Error(response.status === 403 ? T("GitHub tạm giới hạn số lần truy cập, thử lại sau ít phút.") : T("GitHub trả lỗi {0}.", response.status));
+      const batch = await response.json();
+      releases.push(...batch);
+      if (batch.length < 100) break;
+    }
+    cachedPublished = releases.filter((r) => !r.draft).sort((a, b) => new Date(a.published_at) - new Date(b.published_at));
+    renderDownloads();
+  }
+
   // ------------------------------------------------------------- users
   function acquisitionValue(id, value, hint = "", status = false) {
     const el = $(id);
@@ -384,27 +436,21 @@
     el.classList.toggle("value-status", status);
   }
 
-  async function loadAcquisitions() {
+  let cachedAcq = null;
+  function renderAcquisitions() {
+    if (!cachedAcq) return;
     const tiles = $("acquisition-tiles");
-    tiles.setAttribute("aria-busy", "true");
-    for (const id of ["store-total", "store-30", "github-total"]) acquisitionValue(id, "–");
     const disconnected = () => {
       for (const id of ["store-total", "store-30"]) acquisitionValue(id, T("Chưa kết nối"),
         T("Chủ dự án cần cấu hình đủ bốn biến STORE_* trên Worker. Xem docs/STORE-ANALYTICS.md."), true);
     };
-    if (!STATS) {
+    if (cachedAcq.noStats) {
       disconnected();
       acquisitionValue("github-total", T("Chưa kết nối"), T("Chưa bật máy chủ thống kê."), true);
       tiles.setAttribute("aria-busy", "false");
       return;
     }
-    const get = async path => {
-      const response = await fetch(`${STATS}${path}`, { cache: "no-store", headers: window.SwipelateAdmin?.headers() ?? {} });
-      if (response.status === 401) window.SwipelateAdmin?.signOut();
-      if (!response.ok) throw new Error("Analytics unavailable");
-      return response.json();
-    };
-    const [store, github] = await Promise.allSettled([get("/admin/store-stats"), get("/admin/releases")]);
+    const { store, github } = cachedAcq;
     if (store.status === "fulfilled" && store.value.configured === false) disconnected();
     else if (store.status === "fulfilled" && store.value.configured === true &&
         Number.isSafeInteger(store.value.total) && Number.isSafeInteger(store.value.last30)) {
@@ -420,6 +466,26 @@
     tiles.setAttribute("aria-busy", "false");
   }
 
+  async function loadAcquisitions() {
+    const tiles = $("acquisition-tiles");
+    tiles.setAttribute("aria-busy", "true");
+    for (const id of ["store-total", "store-30", "github-total"]) acquisitionValue(id, "–");
+    if (!STATS) {
+      cachedAcq = { noStats: true };
+      renderAcquisitions();
+      return;
+    }
+    const get = async path => {
+      const response = await fetch(`${STATS}${path}`, { cache: "no-store", headers: window.SwipelateAdmin?.headers() ?? {} });
+      if (response.status === 401) window.SwipelateAdmin?.signOut();
+      if (!response.ok) throw new Error("Analytics unavailable");
+      return response.json();
+    };
+    const [store, github] = await Promise.allSettled([get("/admin/store-stats"), get("/admin/releases")]);
+    cachedAcq = { store, github };
+    renderAcquisitions();
+  }
+
   function usersEmpty(title, text) {
     $("users-live").hidden = true;
     $("users-empty").hidden = false;
@@ -427,19 +493,30 @@
     $("users-empty-text").textContent = text;
   }
 
-  async function loadUsers() {
-    if (!STATS) {
+  let cachedUsersData = null;
+  let cachedUsersError = null;
+  let usersNoStats = false;
+  let usersLoading = false;
+
+  function renderUsers() {
+    if (usersNoStats) {
       usersEmpty(
         T("Chưa bật đếm người dùng"),
         T("Số người dùng chỉ có khi máy chủ thống kê đã được triển khai và gắn vào web lẫn bản phát hành của app. Trang không hiển thị số ước đoán."),
       );
       return;
     }
-    usersEmpty(T("Đang tải số người dùng…"), "");
-    const response = await fetch(`${STATS}/stats?days=30`, { cache: "no-store", headers: window.SwipelateAdmin?.headers() ?? {} });
-    if (response.status === 401) return window.SwipelateAdmin?.signOut();
-    if (!response.ok) throw new Error(T("Máy chủ thống kê trả lỗi {0}.", response.status));
-    const data = await response.json();
+    if (usersLoading) {
+      usersEmpty(T("Đang tải số người dùng…"), "");
+      return;
+    }
+    if (cachedUsersError) {
+      const isEn = window.SwipelateI18n?.getActiveLang?.() === "en";
+      usersEmpty(isEn ? "Cannot connect to stats server" : T("Không kết nối được máy chủ thống kê"), cachedUsersError.message);
+      return;
+    }
+    const data = cachedUsersData;
+    if (!data) return;
 
     const days = [];
     for (let i = 0; i < data.days; i++) days.push(new Date(Date.parse(data.since) + i * 86400000).toISOString().slice(0, 10));
@@ -462,6 +539,8 @@
     setText(live, "inactive-meta", T("{0} số máy, quá 14 ngày không mở", share(churn.inactive || 0, machines)));
 
     $("users-empty").hidden = true;
+    $("users-empty-title").textContent = "";
+    $("users-empty-text").textContent = "";
     live.hidden = false;
     const series = [
       { name: "App", cls: "s1", color: "var(--series-1)", values: days.map((d) => by[d].app) },
@@ -474,11 +553,46 @@
     table(
       $("users-table"),
       [[isEn ? "Date" : T("Ngày")], ["App", 1], ["Web", 1]],
-      [...days].reverse().map((d) => [isEn ? new Date(d).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : dateVi(d), fmt(by[d].app), fmt(by[d].web)]),
+      [...days].reverse().map((d) => [isEn ? dateVi(d, { month: "short", day: "numeric", year: "numeric" }) : dateVi(d), fmt(by[d].app), fmt(by[d].web)]),
     );
     barList($("versions"), data.versions, (r) => (r.version ? `v${r.version}` : (isEn ? "Unknown" : T("Không rõ"))));
     const OS = { windows: "Windows", macos: "macOS", linux: "Linux" };
     barList($("systems"), data.systems, (r) => OS[r.os] || r.os || (isEn ? "Unknown" : T("Không rõ")));
+  }
+
+  async function loadUsers() {
+    cachedUsersData = null;
+    cachedUsersError = null;
+    usersNoStats = false;
+    usersLoading = false;
+    if (!STATS) {
+      usersNoStats = true;
+      renderUsers();
+      return;
+    }
+    usersLoading = true;
+    renderUsers();
+    try {
+      const response = await fetch(`${STATS}/stats?days=30`, { cache: "no-store", headers: window.SwipelateAdmin?.headers() ?? {} });
+      if (response.status === 401) return window.SwipelateAdmin?.signOut();
+      if (!response.ok) throw new Error(T("Máy chủ thống kê trả lỗi {0}.", response.status));
+      cachedUsersData = await response.json();
+      usersLoading = false;
+      renderUsers();
+    } finally {
+      usersLoading = false;
+    }
+  }
+
+  function renderUpdatedAt() {
+    if (!lastUpdatedAt) return;
+    const isEn = window.SwipelateI18n?.getActiveLang?.() === "en";
+    const updated = $("updated");
+    if (updated) {
+      updated.textContent = isEn
+        ? `Updated at ${lastUpdatedAt.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" })}.`
+        : T("Cập nhật lúc {0}.", lastUpdatedAt.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }));
+    }
   }
 
   // -------------------------------------------------------------- run
@@ -488,29 +602,16 @@
     try {
       const results = await Promise.allSettled([loadDownloads(), loadUsers(), loadAcquisitions()]);
       if (results[0].status === "fulfilled") {
-        const isEn = window.SwipelateI18n?.getActiveLang?.() === "en";
-        const updated = $("updated");
-        if (updated) {
-          updated.textContent = isEn
-            ? `Updated at ${new Date().toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" })}.`
-            : T("Cập nhật lúc {0}.", new Date().toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }));
-        }
+        lastUpdatedAt = new Date();
+        renderUpdatedAt();
       } else {
         // Old numbers would look current, so clear them.
-        $("dl-tiles").querySelectorAll("[data-k]").forEach((el) => (el.textContent = "–"));
-        $("dl-chart").replaceChildren();
-        $("dl-table").replaceChildren();
-        delete redraws.downloads;
-        $("dl-tiles").setAttribute("aria-busy", "false");
-        const isEn = window.SwipelateI18n?.getActiveLang?.() === "en";
-        $("dl-state").textContent = isEn
-          ? `Failed to load downloads: ${results[0].reason.message}`
-          : T("Không tải được lượt tải: {0}", results[0].reason.message);
-        $("dl-state").hidden = false;
+        cachedDownloadsError = results[0].reason;
+        renderDownloads();
       }
       if (results[1].status === "rejected") {
-        const isEn = window.SwipelateI18n?.getActiveLang?.() === "en";
-        usersEmpty(isEn ? "Cannot connect to stats server" : T("Không kết nối được máy chủ thống kê"), results[1].reason.message);
+        cachedUsersError = results[1].reason;
+        renderUsers();
       }
     } finally {
       button.disabled = false;
@@ -534,7 +635,10 @@
         ? (isEn ? "View as chart" : T("Xem dạng biểu đồ"))
         : (isEn ? "View as table" : T("Xem dạng bảng"));
     });
-    Object.values(redraws).forEach((draw) => draw());
+    renderUpdatedAt();
+    renderDownloads();
+    renderAcquisitions();
+    renderUsers();
   });
 
   $("refresh").addEventListener("click", load);

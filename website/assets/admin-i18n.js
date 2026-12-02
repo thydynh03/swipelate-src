@@ -238,6 +238,7 @@
   "Người đã dùng mã {0} ({1})": "Code {0} redemptions ({1})",
   "Đang lưu…": "Saving…",
   "Đã lưu mã {0}.": "Saved code {0}.",
+  "Góp ý": "Feedback",
   "Báo lỗi": "Bug report",
   "Câu hỏi": "Question",
   "Tài khoản, thanh toán": "Accounts and billing",

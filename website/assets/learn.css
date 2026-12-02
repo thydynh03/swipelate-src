@@ -129,10 +129,10 @@
 }
 .grades button small { display: block; color: var(--soft); font-weight: 400; font-size: .78rem; margin-top: 2px; }
 
-.grades [data-grade="0"] { color: #e11d48; }
-.grades [data-grade="1"] { color: #d97706; }
-.grades [data-grade="2"] { color: #0284c7; }
-.grades [data-grade="3"] { color: #059669; }
+.grades [data-grade="0"] { color: #be123c; }
+.grades [data-grade="1"] { color: #b45309; }
+.grades [data-grade="2"] { color: #0369a1; }
+.grades [data-grade="3"] { color: #047857; }
 
 .choices { display: grid; gap: 10px; margin: 16px 0; }
 .choices button { padding: 14px 16px; border: 2px solid transparent; border-radius: 14px; background: var(--card); color: var(--ink); font: inherit; text-align: left; cursor: pointer; overflow-wrap: anywhere; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.03); }

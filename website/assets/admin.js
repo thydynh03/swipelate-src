@@ -262,8 +262,21 @@
 
   window.addEventListener("swipelate-lang-changed", () => {
     updateBreadcrumb(currentRoute);
-    renderDeviceSelection(); renderReleaseOptions();
-    if (token) $("refresh")?.click();
+    if (token) {
+      renderOverview();
+      renderFeatures();
+      renderPromosSection();
+      renderRedemptionsSection();
+      renderInboxSection();
+      renderLogsSection();
+      renderVisitorsSection();
+      renderAccountsSection();
+      renderDevicePicker();
+      renderRollouts();
+      renderDeviceReleasesSection();
+    }
+    renderDeviceSelection();
+    renderReleaseOptions();
   });
 
   $("sidebar-toggle")?.addEventListener("click", () => {
@@ -298,12 +311,20 @@
     $("gate-pin").focus();
   }
 
+  function setDashError(message = "") {
+    const banner = $("dash-error");
+    if (!banner) return;
+    banner.textContent = message;
+    banner.hidden = !message;
+  }
+
   function signOut() {
     if (token) fetch(API + "/admin/logout", { method: "POST", headers: { authorization: `Bearer ${token}` } }).catch(() => {});
     token = "";
     try {
       sessionStorage.removeItem(KEY);
     } catch {}
+    setDashError("");
     showGate();
   }
 
@@ -521,9 +542,9 @@
   });
 
   // ------------------------------------------------------------ overview
-  async function loadOverview() {
-    const o = await api("/admin/overview");
-    ovState.overview = o;
+  function renderOverview() {
+    const o = ovState.overview;
+    if (!o) return;
     const kpis = $("overview-kpis");
     if (kpis) kpis.setAttribute("aria-busy", "false");
 
@@ -535,11 +556,11 @@
     set("pro-meta", T("{0} lần trả phí · {1} đ · {2} người dùng mã", fmt(o.payments), fmt(o.revenue_vnd), fmt(o.redeemers)));
     set("calls", fmt(o.month_calls));
     set("calls-meta", T("{0} người, tháng {1}", fmt(o.month_users), o.month));
-    set("cost", `$${o.month_cost_usd.toFixed(4)}`);
+    set("cost", `$${Number(o.month_cost_usd || 0).toFixed(4)}`);
     set("cost-meta", T("{0} token vào · {1} token ra", fmt(o.month_input_tokens), fmt(o.month_output_tokens)));
     $("inbox-note").textContent = T("{0} tin chưa xử lý · giữ 180 ngày", fmt(o.contact_new));
 
-    const dailyItems = [...o.daily].reverse();
+    const dailyItems = [...(o.daily || [])].reverse();
     renderPagedTable({
       containerId: "pro-daily",
       pagerId: "pro-daily-pager",
@@ -549,6 +570,11 @@
       renderRow: (d) => el("tr", {}, el("td", {}, d.day), el("td", { class: "num" }, fmt(d.calls)), el("td", { class: "num" }, fmt(d.users))),
     });
     renderOverviewPanels();
+  }
+
+  async function loadOverview() {
+    ovState.overview = await api("/admin/overview");
+    renderOverview();
   }
 
   // ------------------------------------------------------------ promo codes
@@ -613,16 +639,27 @@
     });
   }
 
+  let cachedPromosLoaded = false;
+  let cachedRedemptionsCode = "";
+  let cachedRedemptionsLoaded = false;
+
+  function renderPromosSection() {
+    if (!cachedPromosLoaded) return;
+    const total = cachedPromos.reduce((sum, p) => sum + p.redeemers, 0);
+    $("promo-summary").textContent = T("{0} mã · {1} lượt dùng", cachedPromos.length, fmt(total));
+    renderPromosTable();
+  }
+
   async function loadPromos() {
     setTableLoading("promo-table");
     try {
       const { promos, now } = await api("/admin/promos");
       cachedPromos = promos;
       cachedPromosNow = now;
-      const total = promos.reduce((sum, p) => sum + p.redeemers, 0);
-      $("promo-summary").textContent = T("{0} mã · {1} lượt dùng", promos.length, fmt(total));
-      renderPromosTable();
+      cachedPromosLoaded = true;
+      renderPromosSection();
     } catch (error) {
+      cachedPromosLoaded = false;
       setTableError("promo-table", error.message);
       throw error;
     }
@@ -641,14 +678,21 @@
     });
   }
 
+  function renderRedemptionsSection() {
+    if (!cachedRedemptionsLoaded) return;
+    $("redeem-title").textContent = T("Người đã dùng mã {0} ({1})", cachedRedemptionsCode, fmt(cachedRedemptions.length));
+    renderRedemptionsTable();
+  }
+
   async function loadRedemptions(code) {
     $("redeem-card").hidden = false;
     setTableLoading("redeem-table");
     const { redemptions } = await api(`/admin/redemptions?code=${encodeURIComponent(code)}`);
     cachedRedemptions = redemptions;
+    cachedRedemptionsCode = code;
+    cachedRedemptionsLoaded = true;
     resetPagedPage("redeem-table");
-    $("redeem-title").textContent = T("Người đã dùng mã {0} ({1})", code, fmt(redemptions.length));
-    renderRedemptionsTable();
+    renderRedemptionsSection();
     $("redeem-card").scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
 
@@ -689,7 +733,7 @@
   });
 
   // ------------------------------------------------------------ contact inbox (cursor-paged)
-  const TOPIC = () => ({ bug: T("Báo lỗi"), question: T("Câu hỏi"), billing: T("Tài khoản, thanh toán"), license: T("Giấy phép"), other: T("Khác") });
+  const TOPIC = () => ({ feedback: T("Góp ý"), bug: T("Báo lỗi"), question: T("Câu hỏi"), billing: T("Tài khoản, thanh toán"), license: T("Giấy phép"), other: T("Khác") });
   let inboxCursors = [0];
   let inboxPageIndex = 0;
   let cachedInboxMessages = [];
@@ -724,7 +768,7 @@
         {},
         el("td", {}, el("span", { class: `badge ${done ? "off" : "warn"}` }, done ? T("Đã xử lý") : T("Mới"))),
         el("td", {}, when(m.at)),
-        el("td", {}, TOPIC[m.topic] || m.topic || "–"),
+        el("td", {}, TOPIC()[m.topic] || m.topic || "–"),
         el("td", {}, who, m.version ? el("div", { class: "meta" }, `app ${m.version} · ${m.lang || ""}`) : ""),
         el("td", { class: "cell-msg" }, m.message),
         el("td", {}, el("div", { class: "row-actions" }, toggle, reply)),
@@ -736,6 +780,14 @@
         ? tableOf([[T("Trạng thái")], [T("Thời gian")], [T("Chủ đề")], [T("Người gửi")], [T("Nội dung")], [T("Thao tác")]], rows)
         : el("p", { class: "state" }, T("Không có tin nào.")),
     );
+  }
+
+  let cachedInboxLoaded = false;
+
+  function renderInboxSection() {
+    if (!cachedInboxLoaded) return;
+    renderInboxTable();
+    if ($("inbox-page")) $("inbox-page").textContent = T("Trang {0} · {1} dòng", inboxPageIndex + 1, fmt(cachedInboxMessages.length));
   }
 
   async function loadInbox(reset = false) {
@@ -751,11 +803,12 @@
       if (before) params.set("before", String(before));
       const { messages } = await api(`/admin/contact?${params}`);
       cachedInboxMessages = messages;
+      cachedInboxLoaded = true;
       if (inboxPageIndex === 0) {
         ovState.inboxMessages = messages.slice(0, 8);
         renderOverviewPanels();
       }
-      renderInboxTable();
+      renderInboxSection();
 
       const hasMore = messages.length >= limit;
       if (hasMore && messages.length) {
@@ -763,10 +816,10 @@
       } else {
         inboxCursors.length = inboxPageIndex + 1;
       }
-      if ($("inbox-page")) $("inbox-page").textContent = T("Trang {0} · {1} dòng", inboxPageIndex + 1, fmt(messages.length));
       if ($("inbox-prev")) $("inbox-prev").disabled = inboxPageIndex <= 0;
       if ($("inbox-next")) $("inbox-next").disabled = !hasMore;
     } catch (error) {
+      cachedInboxLoaded = false;
       setTableError("inbox", error.message);
       throw error;
     }
@@ -792,6 +845,31 @@
   let logsCursors = [0];
   let logsPageIndex = 0;
   let query = "";
+  let cachedLogs = [];
+  let cachedLogDays = 7;
+  let cachedLogsLoaded = false;
+
+  function renderLogsSection() {
+    if (!cachedLogsLoaded) return;
+    $("logs-note").textContent = T("Các lần Trau chuốt qua máy chủ (giữ {0} ngày): tài khoản, thời gian và số token; từ 0.1.43 không lưu nội dung mới, log cũ có thể còn nội dung đến khi hết hạn", cachedLogDays);
+    const rows = cachedLogs.map((l) =>
+      el(
+        "tr",
+        {},
+        el("td", {}, when(l.at)),
+        el("td", {}, l.email),
+        el("td", { class: "num" }, fmt(l.input_tokens)),
+        el("td", { class: "num" }, fmt(l.output_tokens)),
+        el("td", { class: "num" }, fmt((l.input_tokens || 0) + (l.output_tokens || 0))),
+      ),
+    );
+    $("logs").replaceChildren(
+      rows.length
+        ? tableOf([[T("Thời gian")], ["Email"], [T("Token vào"), 1], [T("Token ra"), 1], [T("Tổng token"), 1]], rows)
+        : el("p", { class: "state" }, query ? T("Không tìm thấy.") : T("Chưa có lượt nào.")),
+    );
+    if ($("logs-page")) $("logs-page").textContent = T("Trang {0} · {1} dòng", logsPageIndex + 1, fmt(cachedLogs.length));
+  }
 
   async function loadLogs(reset = false) {
     if (reset) {
@@ -805,37 +883,24 @@
       const params = new URLSearchParams({ limit: String(limit), q: query });
       if (before) params.set("before", String(before));
       const { logs, log_days } = await api(`/admin/polish-logs?${params}`);
-      $("logs-note").textContent = T("Các lần Trau chuốt qua máy chủ (giữ {0} ngày): tài khoản, thời gian và số token; từ 0.1.43 không lưu nội dung mới, log cũ có thể còn nội dung đến khi hết hạn", log_days);
+      cachedLogs = logs;
+      cachedLogDays = log_days;
+      cachedLogsLoaded = true;
       if (logsPageIndex === 0 && !query) {
         ovState.logs = logs.slice(0, 8);
         renderOverviewPanels();
       }
-      const rows = logs.map((l) =>
-        el(
-          "tr",
-          {},
-          el("td", {}, when(l.at)),
-          el("td", {}, l.email),
-          el("td", { class: "num" }, fmt(l.input_tokens)),
-          el("td", { class: "num" }, fmt(l.output_tokens)),
-          el("td", { class: "num" }, fmt((l.input_tokens || 0) + (l.output_tokens || 0))),
-        ),
-      );
-      $("logs").replaceChildren(
-        rows.length
-          ? tableOf([[T("Thời gian")], ["Email"], [T("Token vào"), 1], [T("Token ra"), 1], [T("Tổng token"), 1]], rows)
-          : el("p", { class: "state" }, query ? T("Không tìm thấy.") : T("Chưa có lượt nào.")),
-      );
+      renderLogsSection();
       const hasMore = logs.length >= limit;
       if (hasMore && logs.length) {
         logsCursors[logsPageIndex + 1] = logs[logs.length - 1].id;
       } else {
         logsCursors.length = logsPageIndex + 1;
       }
-      if ($("logs-page")) $("logs-page").textContent = T("Trang {0} · {1} dòng", logsPageIndex + 1, fmt(logs.length));
       if ($("logs-prev")) $("logs-prev").disabled = logsPageIndex <= 0;
       if ($("logs-next")) $("logs-next").disabled = !hasMore;
     } catch (error) {
+      cachedLogsLoaded = false;
       setTableError("logs", error.message);
       throw error;
     }
@@ -867,10 +932,12 @@
     live: [T("Dịch thời gian thực"), T("Chạy trên máy người dùng; bật thì app đòi Pro trước khi mở.")],
   });
 
-  async function loadFeatures(data) {
-    const { features } = data || (await api("/admin/features"));
+  let cachedFeatures = null;
+
+  function renderFeatures() {
+    if (!cachedFeatures) return;
     $("features-list").replaceChildren(
-      ...features.map((f) => {
+      ...cachedFeatures.map((f) => {
         const [title, hint] = FEATURE_NAMES()[f.name] || [f.name, ""];
         const box = el("input", {
           type: "checkbox",
@@ -899,6 +966,12 @@
         );
       }),
     );
+  }
+
+  async function loadFeatures(data) {
+    const { features } = data || (await api("/admin/features"));
+    cachedFeatures = features;
+    renderFeatures();
   }
 
   // Short device name from the browser's user agent, or the app's OS.
@@ -1016,14 +1089,23 @@
     }
   }
 
+  let cachedAccountsLoaded = false;
+
+  function renderAccountsSection() {
+    if (!cachedAccountsLoaded) return;
+    $("users-title").textContent = T("Tài khoản đã đăng ký ({0})", fmt(cachedAccounts.length));
+    renderAccountsTable();
+  }
+
   async function loadUsers() {
     setTableLoading("accounts-table");
     try {
       const { users } = await api("/admin/users");
       cachedAccounts = users;
-      $("users-title").textContent = T("Tài khoản đã đăng ký ({0})", fmt(users.length));
-      renderAccountsTable();
+      cachedAccountsLoaded = true;
+      renderAccountsSection();
     } catch (error) {
+      cachedAccountsLoaded = false;
       setTableError("accounts-table", error.message);
       throw error;
     }
@@ -1082,6 +1164,22 @@
     });
   }
 
+  let cachedVisitorsLoaded = false;
+  let cachedVisitorsStrangers = 0;
+  let cachedVisitorsMe = "";
+
+  function renderVisitorsSection() {
+    if (!cachedVisitorsLoaded) return;
+    $("visitors-note").textContent = T(
+      "{0} lượt · {1} máy lạ · {2} máy của bạn · IP hiện tại: {3}",
+      fmt(cachedVisitors.length),
+      fmt(cachedVisitorsStrangers),
+      fmt(cachedVisitorsMine.size),
+      cachedVisitorsMe || "?",
+    );
+    renderVisitorsTable();
+  }
+
   async function loadVisitors() {
     setTableLoading("visitors-table");
     try {
@@ -1092,16 +1190,19 @@
       // Until a machine is marked, the one on this page's IP counts as the owner's.
       const isMine = (v) => mine.has(v.id) || (!mine.size && v.ip === me);
       const strangers = new Set(visitors.filter((v) => !isMine(v)).map((v) => v.id)).size;
-      $("visitors-note").textContent = T("{0} lượt · {1} máy lạ · {2} máy của bạn · IP hiện tại: {3}", fmt(visitors.length), fmt(strangers), fmt(mine.size), me || "?");
 
       $("release-devices")?.replaceChildren(...[...new Set(visitors.filter(v => v.kind === "app").map(v => v.id))].map(id => el("option", {value: id})));
       cachedVisitors = visitors;
       cachedVisitorsMine = mine;
       cachedVisitorsIsMine = isMine;
+      cachedVisitorsStrangers = strangers;
+      cachedVisitorsMe = me || "";
+      cachedVisitorsLoaded = true;
       ovState.strangers = strangers;
       renderOverviewPanels();
-      renderVisitorsTable();
+      renderVisitorsSection();
     } catch (error) {
+      cachedVisitorsLoaded = false;
       setTableError("visitors-table", error.message);
       throw error;
     }
@@ -1161,6 +1262,20 @@
     $("release-device").value = id;
     syncNickname(); renderDeviceSelection();
   }
+  let pickerLoaded = false;
+
+  function renderDevicePicker() {
+    if (!pickerLoaded) return;
+    $("device-picker").replaceChildren(...pickerDevices.map(d => el("label", {class:"device-picker-option"},
+      el("input", {type:"checkbox", value:d.id, checked: selectedDevices.has(d.id), onchange:event => {
+        if (event.target.checked) selectDevice(d);
+        else { selectedDevices.delete(d.id); syncNickname(); renderDeviceSelection(); }
+        event.target.checked = selectedDevices.has(d.id);
+      }}), el("span", {}, el("strong", {}, displayDeviceName(d)), el("small", {}, `${d.id} · ${d.os || "?"} · ${d.version || "?"} · ${when(d.at)}${d.mine ? " · " + T("của tôi") : ""}`)))));
+    if (!pickerDevices.length) $("device-picker").textContent = T("Không tìm thấy máy.");
+    $("device-picker-page").textContent = T("Trang {0}", Math.floor(pickerOffset / 25) + 1);
+  }
+
   async function loadDevicePicker() {
     const generation = ++pickerGeneration;
     pickerLoading = true;
@@ -1173,18 +1288,13 @@
       namesEditable = !!data.editable;
       pickerDevices = data.devices || [];
       for (const d of pickerDevices) if (selectedDevices.has(d.id)) selectedDevices.set(d.id, d);
-      $("device-picker").replaceChildren(...pickerDevices.map(d => el("label", {class:"device-picker-option"},
-        el("input", {type:"checkbox", value:d.id, onchange:event => {
-          if (event.target.checked) selectDevice(d);
-          else { selectedDevices.delete(d.id); syncNickname(); renderDeviceSelection(); }
-          event.target.checked = selectedDevices.has(d.id);
-        }}), el("span", {}, el("strong", {}, displayDeviceName(d)), el("small", {}, `${d.id} · ${d.os || "?"} · ${d.version || "?"} · ${when(d.at)}${d.mine ? " · " + T("của tôi") : ""}`)))));
-      if (!data.devices?.length) $("device-picker").textContent = T("Không tìm thấy máy.");
+      pickerLoaded = true;
+      renderDevicePicker();
       $("device-picker-prev").disabled = pickerOffset === 0;
       $("device-picker-next").disabled = !data.has_more;
-      $("device-picker-page").textContent = T("Trang {0}", Math.floor(pickerOffset / 25) + 1);
     } catch(error) {
       if (generation === pickerGeneration) {
+        pickerLoaded = false;
         pickerDevices = []; $("device-picker").textContent = error.message;
         $("device-picker-prev").disabled = pickerOffset === 0;
       }
@@ -1224,33 +1334,50 @@
       $("device-name-state").textContent=T("Đã lưu biệt danh.");
     } catch(error) { $("device-name-state").textContent=error.message; $("device-name-save").disabled=false; }
   });
-  let rolloutData = {}, rolloutRequest = null;
+  let rolloutData = {}, rolloutRequest = null, rolloutLoaded = false, rolloutLoadError = null;
   const rolloutStatus = status => T({synced: "Đã đồng bộ GitHub latest.", manual: "Chưa cấu hình token: bản cũ chỉ thấy khi chủ dự án đánh dấu latest trên GitHub.", failed: "Đã lưu stable nhưng đồng bộ GitHub thất bại. Kiểm tra GitHub rồi tạo yêu cầu mới.", pending: "Đang xử lý. Nếu trạng thái không đổi, chủ dự án cần kiểm tra audit và GitHub."}[status] || "");
+
+  function renderRollouts() {
+    if (rolloutLoadError) {
+      $("rollout-state").textContent = rolloutLoadError.message;
+      $("release-options-state").textContent = T("Không tải được phiên bản. Bấm Làm mới để thử lại.");
+      return;
+    }
+    if (!rolloutLoaded) return;
+    renderReleaseOptions();
+    $("rollout-state").textContent = T("Stable toàn cục: {0}", rolloutData.stable || "GitHub latest") + " " +
+      (!rolloutData.editable ? T("Chủ dự án cần chạy migration server/release-rollout.sql.") : !rolloutData.github_enabled ? rolloutStatus("manual") : "") + (rolloutData.error || "");
+    $("rollout-releases").replaceChildren(tableOf([[T("Phiên bản")], [T("Cập nhật")], [T("Trạng thái")], [T("Tệp / chữ ký")], [T("Thao tác")]], (rolloutData.releases || []).map(r =>
+      el("tr", {}, el("td", {}, r.tag), el("td", {}, when(Date.parse(r.date))),
+        el("td", {}, [r.prerelease ? "prerelease" : "release", r.latest ? "latest" : ""].filter(Boolean).join(" / ")),
+        el("td", {class: "cell-msg"}, r.assets.join(", "), " / ", T(r.signature ? "Có chữ ký" : "Thiếu chữ ký")),
+        el("td", {}, el("button", {type: "button", class: "btn-mini", onclick: () => {
+          $("release-tag").value = r.tag; $("device-picker-search").focus();
+        }}, T("Giao cho máy...")), ...["promote", "rollback"].map(action => {
+          const button = el("button", {type: "button", class: "btn-mini", onclick: () => {
+            if ($("rollout-submit").disabled) return;
+            rolloutRequest = {tag: r.tag, action, request_id: crypto.randomUUID()};
+            $("rollout-confirm").textContent = T("Đặt stable toàn cục từ {0} thành {1}. Chỉ định riêng của máy được giữ nguyên. App hỗ trợ channel có thể hạ phiên bản; người dùng vẫn xác nhận cài.", rolloutData.stable || "GitHub latest", r.tag) + " " +
+              (rolloutData.github_enabled ? T("GitHub sẽ bỏ prerelease và đặt bản này làm latest; app cũ và link tải web sẽ thấy bản này. App cũ không tự hạ phiên bản.") : rolloutStatus("manual"));
+            $("rollout-form").hidden = false; $("rollout-reason").readOnly = false; $("rollout-reason").value = ""; $("rollout-reason").focus();
+          }}, T(action === "promote" ? "Phát hành cho tất cả" : "Thu hồi"));
+          button.disabled = !rolloutData.editable || !r.ready; return button;
+        }))))));
+    $("rollout-audit").replaceChildren(tableOf([[T("Cập nhật")], [T("Thao tác")], [T("Phiên bản")], [T("Lý do")], [T("Trạng thái")]], (rolloutData.audit || []).map(a =>
+      el("tr", {}, el("td", {}, when(a.at)), el("td", {}, T(a.action === "rollback" ? "Thu hồi" : "Phát hành cho tất cả")), el("td", {}, `${a.before_value || "GitHub latest"} → ${a.after_value}`), el("td", {class: "cell-msg"}, a.reason), el("td", {class: "cell-msg"}, rolloutStatus(a.status))))));
+  }
+
   async function loadRollouts() {
+    rolloutLoadError = null;
     try {
       rolloutData = await api("/admin/releases");
-      renderReleaseOptions();
-      $("rollout-state").textContent = T("Stable toàn cục: {0}", rolloutData.stable || "GitHub latest") + " " +
-        (!rolloutData.editable ? T("Chủ dự án cần chạy migration server/release-rollout.sql.") : !rolloutData.github_enabled ? rolloutStatus("manual") : "") + (rolloutData.error || "");
-      $("rollout-releases").replaceChildren(tableOf([[T("Phiên bản")], [T("Cập nhật")], [T("Trạng thái")], [T("Tệp / chữ ký")], [T("Thao tác")]], (rolloutData.releases || []).map(r =>
-        el("tr", {}, el("td", {}, r.tag), el("td", {}, when(Date.parse(r.date))),
-          el("td", {}, [r.prerelease ? "prerelease" : "release", r.latest ? "latest" : ""].filter(Boolean).join(" / ")),
-          el("td", {class: "cell-msg"}, r.assets.join(", "), " / ", T(r.signature ? "Có chữ ký" : "Thiếu chữ ký")),
-          el("td", {}, el("button", {type: "button", class: "btn-mini", onclick: () => {
-            $("release-tag").value = r.tag; $("device-picker-search").focus();
-          }}, T("Giao cho máy...")), ...["promote", "rollback"].map(action => {
-            const button = el("button", {type: "button", class: "btn-mini", onclick: () => {
-              if ($("rollout-submit").disabled) return;
-              rolloutRequest = {tag: r.tag, action, request_id: crypto.randomUUID()};
-              $("rollout-confirm").textContent = T("Đặt stable toàn cục từ {0} thành {1}. Chỉ định riêng của máy được giữ nguyên. App hỗ trợ channel có thể hạ phiên bản; người dùng vẫn xác nhận cài.", rolloutData.stable || "GitHub latest", r.tag) + " " +
-                (rolloutData.github_enabled ? T("GitHub sẽ bỏ prerelease và đặt bản này làm latest; app cũ và link tải web sẽ thấy bản này. App cũ không tự hạ phiên bản.") : rolloutStatus("manual"));
-              $("rollout-form").hidden = false; $("rollout-reason").readOnly = false; $("rollout-reason").value = ""; $("rollout-reason").focus();
-            }}, T(action === "promote" ? "Phát hành cho tất cả" : "Thu hồi"));
-            button.disabled = !rolloutData.editable || !r.ready; return button;
-          }))))));
-      $("rollout-audit").replaceChildren(tableOf([[T("Cập nhật")], [T("Thao tác")], [T("Phiên bản")], [T("Lý do")], [T("Trạng thái")]], (rolloutData.audit || []).map(a =>
-        el("tr", {}, el("td", {}, when(a.at)), el("td", {}, T(a.action === "rollback" ? "Thu hồi" : "Phát hành cho tất cả")), el("td", {}, `${a.before_value || "GitHub latest"} → ${a.after_value}`), el("td", {class: "cell-msg"}, a.reason), el("td", {class: "cell-msg"}, rolloutStatus(a.status))))));
-    } catch(error) { $("rollout-state").textContent = error.message; $("release-options-state").textContent = T("Không tải được phiên bản. Bấm Làm mới để thử lại."); }
+      rolloutLoaded = true;
+      renderRollouts();
+    } catch(error) {
+      rolloutLoaded = false;
+      rolloutLoadError = error;
+      renderRollouts();
+    }
   }
   function renderReleaseOptions() {
     const select = $("release-tag"), previous = select.value;
@@ -1289,6 +1416,14 @@
     });
   }
   $("release-search").addEventListener("input", () => { resetPagedPage("release-table"); renderReleases(); });
+  let cachedReleasesLoaded = false;
+
+  function renderDeviceReleasesSection() {
+    if (!cachedReleasesLoaded) return;
+    if (!releasesEditable) $("release-state").textContent = T("Chủ dự án cần chạy migration server/device-release.sql.");
+    renderReleases();
+  }
+
   async function loadDeviceReleases() {
     loadRollouts();
     loadDevicePicker();
@@ -1296,8 +1431,10 @@
       const data = await api("/admin/device-release");
       releasesEditable = !!data.editable; renderDeviceSelection();
       $("release-state").textContent = data.editable ? "" : T("Chủ dự án cần chạy migration server/device-release.sql.");
-      cachedReleases = data.devices; renderReleases();
-    } catch(error) { releasesEditable = false; renderDeviceSelection(); $("release-state").textContent = error.message; }
+      cachedReleases = data.devices;
+      cachedReleasesLoaded = true;
+      renderReleases();
+    } catch(error) { cachedReleasesLoaded = false; releasesEditable = false; renderDeviceSelection(); $("release-state").textContent = error.message; throw error; }
   }
   $("device-release-form")?.addEventListener("submit", async event => {
     event.preventDefault();
@@ -1316,18 +1453,34 @@
     finally { releaseSaving = false; renderDeviceSelection(); }
   });
 
+  async function loadAllDashboard() {
+    setDashError("");
+    const results = await Promise.allSettled([
+      loadOverview(),
+      loadFeatures(),
+      loadPromos(),
+      loadInbox(true),
+      loadLogs(true),
+      loadVisitors(),
+      loadUsers(),
+      loadDeviceReleases(),
+    ]);
+    const failed = results.find((r) => r.status === "rejected");
+    if (failed && token) setDashError(failed.reason?.message || T("Lỗi máy chủ"));
+  }
+
   async function openDashboard() {
     $("gate").hidden = true;
     setChromeAuthed(true);
     $("dash").hidden = false;
     applyRoute(routeFromHash(), { replace: !location.hash });
     window.statsLoad?.();
-    const results = await Promise.allSettled([loadOverview(), loadFeatures(), loadPromos(), loadInbox(true), loadLogs(true), loadVisitors(), loadUsers(), loadDeviceReleases()]);
-    const failed = results.find((r) => r.status === "rejected");
-    if (failed && token) $("promo-state").textContent = failed.reason.message;
+    await loadAllDashboard();
   }
 
-  $("refresh")?.addEventListener("click", () => token && Promise.allSettled([loadOverview(), loadFeatures(), loadPromos(), loadInbox(true), loadLogs(true), loadVisitors(), loadUsers(), loadDeviceReleases()]));
+  $("refresh")?.addEventListener("click", () => {
+    if (token) loadAllDashboard();
+  });
 
   if (!API) {
     showGate(T("Chưa cấu hình địa chỉ máy chủ (assets/stats-config.js)."));

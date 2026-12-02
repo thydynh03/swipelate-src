@@ -69,24 +69,25 @@
 <body data-page="license">
   <a class="skip" href="#main" data-i18n="nav-skip">Bỏ qua điều hướng</a>
   <header class="top">
-    <a class="brand" href="./" aria-label="Swipelate, trang chủ">
+    <a class="brand" href="./" data-i18n-aria="aria-brand" aria-label="Swipelate, trang chủ">
       <img src="assets/icon.svg" alt="Swipelate Logo" width="28" height="28" decoding="async">
       <span>Swipelate</span>
     </a>
-    <nav class="nav" id="site-nav" aria-label="Điều hướng chính">
+    <nav class="nav" id="site-nav" data-i18n-aria="aria-nav-main" aria-label="Điều hướng chính">
       <a href="./#cach-dung" data-i18n="nav-how">Cách dùng</a>
       <a href="./#offline" data-i18n="nav-offline">Dịch offline</a>
       <a href="docs.html" data-i18n="nav-docs">Tài liệu</a>
       <a href="license.html" aria-current="page" data-i18n="nav-license">Giấy phép</a>
       <a href="index.html#bug-report" data-i18n="nav-report">Báo lỗi</a>
+      <a class="nav-mobile-download" href="./#tai-ve" data-i18n="nav-download">Tải về</a>
     </nav>
     <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="site-nav">
       <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
       <span class="sr-only" data-i18n="nav-menu">Menu</span>
     </button>
     <div class="top-controls">
-      <div class="lang-switch" role="group" aria-label="Ngôn ngữ / Language">
-        <button class="lang-btn active" data-lang="vi" type="button" title="Tiếng Việt">VI</button>
+      <div class="lang-switch" role="group" data-i18n-aria="aria-lang-switch" aria-label="Ngôn ngữ / Language">
+        <button class="lang-btn active" data-lang="vi" type="button" data-i18n-title="lang-vi-title" title="Tiếng Việt">VI</button>
         <button class="lang-btn" data-lang="en" type="button" title="English">EN</button>
       </div>
       <button class="theme-btn" id="theme-toggle" type="button" aria-label="Chuyển giao diện sáng/tối" title="Chuyển giao diện sáng/tối">
@@ -145,18 +146,20 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.</pre>
 
       <h2 id="ben-thu-ba" data-i18n="lic-3rd-title">Thành phần của bên thứ ba</h2>
-      <table>
-        <thead><tr><th data-i18n="lic-th-comp">Thành phần</th><th data-i18n="lic-th-role">Vai trò</th><th data-i18n="lic-th-lic">Giấy phép</th></tr></thead>
-        <tbody>
-          <tr><td data-i18n="lic-r1-comp">Danh sách từ Anh–Việt từ en.wiktionary.org, trích bởi Matthias Buchmeier (bản 2015-01-02)</td><td data-i18n="lic-r1-role">Tra từ đơn khi offline, đóng gói trong ứng dụng, giữ nguyên không chỉnh sửa</td><td data-i18n="lic-r1-lic">CC BY-SA 3.0, GFDL</td></tr>
-          <tr><td data-i18n="lic-r2-comp">Từ điển Anh–Việt rút gọn từ Wiktionary tiếng Việt (vi.wiktionary.org), qua bản trích của kaikki.org</td><td data-i18n="lic-r2-role">Tra từ đơn tiếng Anh khi offline (hơn 107.000 từ), đóng gói trong ứng dụng, đã rút gọn so với bản gốc</td><td data-i18n="lic-r2-lic">CC BY-SA 4.0, GFDL</td></tr>
-          <tr><td data-i18n="lic-r3-comp">Opus-MT của Helsinki-NLP, bản ONNX do Xenova chuyển đổi</td><td data-i18n="lic-r3-role">Model dịch offline, tải về khi người dùng yêu cầu</td><td data-i18n="lic-r3-lic">CC BY 4.0 (model), Apache 2.0 (mã chuyển đổi)</td></tr>
-          <tr><td data-i18n="lic-r4-comp">VietOCR của Phạm Quốc, bản ONNX do vemines chuyển đổi</td><td data-i18n="lic-r4-role">Đọc chữ tiếng Việt khi quét vùng màn hình, tải về khi người dùng yêu cầu</td><td data-i18n="lic-r4-lic">Apache 2.0 (VietOCR), MIT (bản ONNX)</td></tr>
-          <tr><td data-i18n="lic-r5-comp">Tauri, React</td><td data-i18n="lic-r5-role">Khung ứng dụng và giao diện</td><td data-i18n="lic-r5-lic">MIT hoặc Apache 2.0</td></tr>
-          <tr><td data-i18n="lic-r6-comp">ONNX Runtime, crate <code>ort</code>, <code>tokenizers</code></td><td data-i18n="lic-r6-role">Chạy model trên máy</td><td data-i18n="lic-r6-lic">MIT, Apache 2.0</td></tr>
-          <tr><td data-i18n="lic-r7-comp">Be Vietnam Pro</td><td data-i18n="lic-r7-role">Phông chữ của trang web này</td><td data-i18n="lic-r7-lic">SIL Open Font License 1.1</td></tr>
-        </tbody>
-      </table>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th data-i18n="lic-th-comp">Thành phần</th><th data-i18n="lic-th-role">Vai trò</th><th data-i18n="lic-th-lic">Giấy phép</th></tr></thead>
+          <tbody>
+            <tr><td data-i18n="lic-r1-comp">Danh sách từ Anh–Việt từ en.wiktionary.org, trích bởi Matthias Buchmeier (bản 2015-01-02)</td><td data-i18n="lic-r1-role">Tra từ đơn khi offline, đóng gói trong ứng dụng, giữ nguyên không chỉnh sửa</td><td data-i18n="lic-r1-lic">CC BY-SA 3.0, GFDL</td></tr>
+            <tr><td data-i18n="lic-r2-comp">Từ điển Anh–Việt rút gọn từ Wiktionary tiếng Việt (vi.wiktionary.org), qua bản trích của kaikki.org</td><td data-i18n="lic-r2-role">Tra từ đơn tiếng Anh khi offline (hơn 107.000 từ), đóng gói trong ứng dụng, đã rút gọn so với bản gốc</td><td data-i18n="lic-r2-lic">CC BY-SA 4.0, GFDL</td></tr>
+            <tr><td data-i18n="lic-r3-comp">Opus-MT của Helsinki-NLP, bản ONNX do Xenova chuyển đổi</td><td data-i18n="lic-r3-role">Model dịch offline, tải về khi người dùng yêu cầu</td><td data-i18n="lic-r3-lic">CC BY 4.0 (model), Apache 2.0 (mã chuyển đổi)</td></tr>
+            <tr><td data-i18n="lic-r4-comp">VietOCR của Phạm Quốc, bản ONNX do vemines chuyển đổi</td><td data-i18n="lic-r4-role">Đọc chữ tiếng Việt khi quét vùng màn hình, tải về khi người dùng yêu cầu</td><td data-i18n="lic-r4-lic">Apache 2.0 (VietOCR), MIT (bản ONNX)</td></tr>
+            <tr><td data-i18n="lic-r5-comp">Tauri, React</td><td data-i18n="lic-r5-role">Khung ứng dụng và giao diện</td><td data-i18n="lic-r5-lic">MIT hoặc Apache 2.0</td></tr>
+            <tr><td data-i18n="lic-r6-comp">ONNX Runtime, crate <code>ort</code>, <code>tokenizers</code></td><td data-i18n="lic-r6-role">Chạy model trên máy</td><td data-i18n="lic-r6-lic">MIT, Apache 2.0</td></tr>
+            <tr><td data-i18n="lic-r7-comp">Be Vietnam Pro</td><td data-i18n="lic-r7-role">Phông chữ của trang web này</td><td data-i18n="lic-r7-lic">SIL Open Font License 1.1</td></tr>
+          </tbody>
+        </table>
+      </div>
       <p data-i18n="lic-3rd-note">Ứng dụng còn dùng nhiều thư viện mã nguồn mở khác theo giấy phép MIT, Apache 2.0 hoặc tương tự. Cần danh sách đầy đủ, hãy gửi yêu cầu qua <a href="contact.html">trang Liên hệ</a>.</p>
 
       <h2 id="dich-vu" data-i18n="lic-ext-title">Dịch vụ bên ngoài và thương hiệu</h2>
@@ -171,7 +174,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
   <footer class="foot">
     <div class="wrap foot-row">
       <p data-i18n="footer-copy">© 2026 thydynh03. Miễn phí, xem <a href="license.html">giấy phép</a>.</p>
-      <nav aria-label="Liên kết cuối trang">
+      <nav data-i18n-aria="aria-footer-nav" aria-label="Liên kết cuối trang">
         <a href="./" data-i18n="nav-home">Trang chủ</a>
         <a href="docs.html" data-i18n="footer-doc">Tài liệu</a>
         <a href="privacy.html" data-i18n="footer-privacy">Quyền riêng tư</a>

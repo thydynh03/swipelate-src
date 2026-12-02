@@ -70,6 +70,8 @@ function createAdminDom({ hash = '', storedView = '' } = {}) {
       return ok({
         messages: [
           { id: 9, at: Date.now() - 1000, topic: 'bug', name: 'An', email: 'an@example.test', message: 'Test', version: '0.1.43', lang: 'vi', status: 'new' },
+          { id: 10, at: Date.now() - 2000, topic: 'feedback', name: 'Binh', email: 'binh@example.test', message: 'Nice web', version: '', lang: 'en', status: 'new' },
+          { id: 11, at: Date.now() - 3000, topic: 'question', name: 'Chi', email: 'chi@example.test', message: 'How to use', version: '0.1.44', lang: 'vi', status: 'done' },
         ],
       });
     }
@@ -298,4 +300,128 @@ test('English validation, confirmation and server failures use localized copy', 
  assert.match(w.document.querySelector('#pro-admin-state').textContent,/Request failed/);
  assert.doesNotMatch(w.document.querySelector('#pro-admin-state').textContent,/[À-ỹ]/);
  }finally{dom.window.close();}
+});
+
+test('inbox renders localized topic labels including feedback and filters by localized label', async () => {
+  const { dom, w } = createAdminDom({ hash: '#/inbox' });
+  try {
+    await tick(); await tick();
+    const topicsVi = [...w.document.querySelectorAll('#inbox tbody tr td:nth-child(3)')].map((td) => td.textContent);
+    assert.deepEqual(topicsVi, ['Báo lỗi', 'Góp ý', 'Câu hỏi']);
+
+    const search = w.document.getElementById('inbox-search');
+    search.value = 'Góp ý';
+    search.dispatchEvent(new w.Event('input'));
+    const filteredVi = [...w.document.querySelectorAll('#inbox tbody tr td:nth-child(3)')].map((td) => td.textContent);
+    assert.deepEqual(filteredVi, ['Góp ý']);
+
+    search.value = '';
+    search.dispatchEvent(new w.Event('input'));
+    w.SwipelateI18n.setLanguage('en');
+    await tick(); await tick();
+    const topicsEn = [...w.document.querySelectorAll('#inbox tbody tr td:nth-child(3)')].map((td) => td.textContent);
+    assert.deepEqual(topicsEn, ['Bug report', 'Feedback', 'Question']);
+
+    search.value = 'Feedback';
+    search.dispatchEvent(new w.Event('input'));
+    const filteredEn = [...w.document.querySelectorAll('#inbox tbody tr td:nth-child(3)')].map((td) => td.textContent);
+    assert.deepEqual(filteredEn, ['Feedback']);
+  } finally { dom.window.close(); }
+});
+
+test('pro-change user_id is editable and dashboard load/refresh errors show global banner on any tab', async () => {
+  const { dom, w } = createAdminDom({ hash: '#/inbox' });
+  try {
+    await tick(); await tick();
+    const userIdInput = w.document.querySelector('#pro-change [name="user_id"]');
+    assert.equal(userIdInput.hasAttribute('readonly'), false);
+    assert.equal(userIdInput.readOnly, false);
+
+    const banner = w.document.getElementById('dash-error');
+    assert.equal(banner.hidden, true);
+
+    const origFetch = w.fetch;
+    let failOverview = true;
+    w.fetch = async (reqUrl, opts) => {
+      if (failOverview && String(reqUrl).includes('/admin/overview')) {
+        return { ok: false, status: 502, json: async () => ({ error: 'Upstream unavailable' }) };
+      }
+      return origFetch(reqUrl, opts);
+    };
+
+    w.document.getElementById('refresh').click();
+    await tick(); await tick();
+    assert.equal(banner.hidden, false);
+    assert.match(banner.textContent, /Upstream unavailable|502/);
+    assert.equal(w.document.getElementById('promo-state').textContent, '');
+
+    failOverview = false;
+    w.document.getElementById('refresh').click();
+    await tick(); await tick();
+    assert.equal(banner.hidden, true);
+    assert.equal(banner.textContent, '');
+  } finally { dom.window.close(); }
+});
+
+test('stats dates use UTC in negative timezones, tooltips avoid innerHTML, and language switch makes no extra network requests', async () => {
+  const prevTz = process.env.TZ;
+  process.env.TZ = 'America/New_York';
+  const { dom, w, apiRequests } = createAdminDom({ hash: '#/visitors' });
+  try {
+    await tick(); await tick(); await tick();
+    // Override fetch to serve a release with an XSS-like tag & UTC midnight-ish timestamp, plus 2026-12-01 stats
+    const origFetch = w.fetch;
+    w.fetch = async (reqUrl, opts) => {
+      const u = String(reqUrl);
+      if (u.includes('api.github.com')) {
+        apiRequests.push(u);
+        return {
+          ok: true,
+          status: 200,
+          json: async () => [{
+            tag_name: '<img src=x>v1.0',
+            published_at: '2026-12-01T01:00:00Z',
+            html_url: 'https://example.com/r',
+            draft: false,
+            assets: [{ name: 'Swipelate-Setup-x64.exe', download_count: 10 }],
+          }],
+        };
+      }
+      return origFetch(reqUrl, opts);
+    };
+
+    await w.statsLoad();
+    await tick();
+
+    // Check UTC date formatting in America/New_York (UTC-5)
+    assert.equal(w.document.querySelector('#users-table tbody td')?.textContent, '01/12/2026');
+    assert.equal(w.document.querySelector('#dl-table tbody tr td:nth-child(2)')?.textContent, '01/12/2026');
+
+    // Check tooltip DOM builder escapes tag_name (no injected <img> element)
+    const dlHit = w.document.querySelector('#dl-chart rect.hit');
+    assert.ok(dlHit);
+    dlHit.dispatchEvent(new w.MouseEvent('pointermove', { clientX: 50, clientY: 50, bubbles: true }));
+    const tip = w.document.getElementById('tip');
+    assert.equal(tip.hidden, false);
+    assert.equal(tip.querySelector('img'), null);
+    assert.match(tip.textContent, /<img src=x>v1\.0/);
+
+    // Check language switch makes 0 network requests while re-rendering UI
+    const requestsBeforeSwitch = apiRequests.length;
+    w.SwipelateI18n.setLanguage('en');
+    await tick(); await tick();
+    assert.equal(apiRequests.length, requestsBeforeSwitch);
+    assert.equal(w.document.querySelector('#users-table tbody td')?.textContent, 'Dec 1, 2026');
+    assert.equal(w.document.querySelector('#dl-table th')?.textContent, 'Version');
+
+    w.SwipelateI18n.setLanguage('vi');
+    await tick(); await tick();
+    assert.equal(apiRequests.length, requestsBeforeSwitch);
+    assert.equal(w.document.querySelector('#users-table tbody td')?.textContent, '01/12/2026');
+    assert.equal(w.document.querySelector('#dl-table th')?.textContent, 'Phiên bản');
+  } finally {
+    dom.window.close();
+    if (prevTz === undefined) delete process.env.TZ;
+    else process.env.TZ = prevTz;
+  }
 });

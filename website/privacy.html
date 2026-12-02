@@ -69,24 +69,25 @@
 <body data-page="privacy">
   <a class="skip" href="#main" data-i18n="nav-skip">Bỏ qua điều hướng</a>
   <header class="top">
-    <a class="brand" href="./" aria-label="Swipelate, trang chủ">
+    <a class="brand" href="./" data-i18n-aria="aria-brand" aria-label="Swipelate, trang chủ">
       <img src="assets/icon.svg" alt="Swipelate Logo" width="28" height="28" decoding="async">
       <span>Swipelate</span>
     </a>
-    <nav class="nav" id="site-nav" aria-label="Điều hướng chính">
+    <nav class="nav" id="site-nav" data-i18n-aria="aria-nav-main" aria-label="Điều hướng chính">
       <a href="./#cach-dung" data-i18n="nav-how">Cách dùng</a>
       <a href="./#offline" data-i18n="nav-offline">Dịch offline</a>
       <a href="docs.html" data-i18n="nav-docs">Tài liệu</a>
       <a href="license.html" data-i18n="nav-license">Giấy phép</a>
       <a href="index.html#bug-report" data-i18n="nav-report">Báo lỗi</a>
+      <a class="nav-mobile-download" href="./#tai-ve" data-i18n="nav-download">Tải về</a>
     </nav>
     <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="site-nav">
       <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
       <span class="sr-only" data-i18n="nav-menu">Menu</span>
     </button>
     <div class="top-controls">
-      <div class="lang-switch" role="group" aria-label="Ngôn ngữ / Language">
-        <button class="lang-btn active" data-lang="vi" type="button" title="Tiếng Việt">VI</button>
+      <div class="lang-switch" role="group" data-i18n-aria="aria-lang-switch" aria-label="Ngôn ngữ / Language">
+        <button class="lang-btn active" data-lang="vi" type="button" data-i18n-title="lang-vi-title" title="Tiếng Việt">VI</button>
         <button class="lang-btn" data-lang="en" type="button" title="English">EN</button>
       </div>
       <button class="theme-btn" id="theme-toggle" type="button" aria-label="Chuyển giao diện sáng/tối" title="Chuyển giao diện sáng/tối">
@@ -160,7 +161,7 @@
   <footer class="foot">
     <div class="wrap foot-row">
       <p data-i18n="footer-copy">© 2026 thydynh03. Miễn phí, xem <a href="license.html">giấy phép</a>.</p>
-      <nav aria-label="Liên kết cuối trang">
+      <nav data-i18n-aria="aria-footer-nav" aria-label="Liên kết cuối trang">
         <a href="./" data-i18n="nav-home">Trang chủ</a>
         <a href="docs.html" data-i18n="footer-doc">Tài liệu</a>
         <a href="privacy.html" data-i18n="footer-privacy">Quyền riêng tư</a>

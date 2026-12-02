@@ -44,15 +44,15 @@
       <span class="sr-only" data-i18n="nav-menu">Menu</span>
     </button>
     <div class="top-controls">
-      <div class="lang-switch" role="group" aria-label="Ngôn ngữ / Language">
-        <button class="lang-btn active" data-lang="vi" type="button" title="Tiếng Việt">VI</button>
+      <div class="lang-switch" role="group" data-i18n-aria="aria-lang-switch" aria-label="Ngôn ngữ / Language">
+        <button class="lang-btn active" data-lang="vi" type="button" data-i18n-title="lang-vi-title" title="Tiếng Việt">VI</button>
         <button class="lang-btn" data-lang="en" type="button" title="English">EN</button>
       </div>
       <button class="theme-btn" id="theme-toggle" type="button" aria-label="Chuyển giao diện sáng/tối" title="Chuyển giao diện sáng/tối">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
       </button>
     </div>
-    <span class="streak" id="streak" title="Số ngày học liên tiếp"></span>
+    <span class="streak" id="streak" data-i18n-title="learn-streak-title" title="Số ngày học liên tiếp"></span>
   </header>
 
   <main class="lmain">
@@ -95,7 +95,7 @@
         <span class="face" id="face-front"></span>
         <span class="face answer" id="face-back" hidden></span>
       </button>
-      <button class="speak" id="speak" aria-label="Đọc">🔊</button>
+      <button class="speak" id="speak" data-i18n-aria="learn-speak-aria" aria-label="Đọc">🔊</button>
       <p class="hint" id="hint" data-i18n="learn-tap-hint">Chạm vào thẻ để lật</p>
       <div class="grades" id="grades" hidden>
         <button data-grade="0"><span data-i18n="grade-0">Quên</span><small id="g0"></small></button>

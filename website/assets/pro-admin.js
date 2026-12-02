@@ -110,14 +110,28 @@
     $(prefix+'-prev').disabled = data.page <= 1;
     $(prefix+'-next').disabled = data.page * data.limit >= data.total;
   }
+  let cachedUsersData = null;
+  function renderUsers() {
+    if (!cachedUsersData) return;
+    table('pro-users',['ID','Email',T('Trạng thái'),T('Hạn Pro'),T('Lượt thử'),T('Thao tác')],cachedUsersData.users.map(u => [u.id,u.email,u.status,date(u.pro_until),u.trial_left,button(T('Chọn'),() => select(u.id))]));
+    pager('pro',cachedUsersData);
+  }
   async function users() {
     setLoading('pro-users');
     const params = new URLSearchParams(new FormData($('pro-user-search')));
     params.set('page', userPage);
     params.set('limit', $('pro-limit')?.value || '25');
-    const data = await api('users?' + params);
-    table('pro-users',['ID','Email',T('Trạng thái'),T('Hạn Pro'),T('Lượt thử'),T('Thao tác')],data.users.map(u => [u.id,u.email,u.status,date(u.pro_until),u.trial_left,button(T('Chọn'),() => select(u.id))]));
-    pager('pro',data);
+    cachedUsersData = await api('users?' + params);
+    renderUsers();
+  }
+  let cachedPaymentsData = null;
+  function renderPayments() {
+    if (!cachedPaymentsData) return;
+    const data = cachedPaymentsData;
+    table('pro-payments',['ID','Email',T('Gói'),T('Số tiền'),T('Trạng thái'),T('Ngày trả'),T('Ghi chú')],data.payments.map(p => [p.id,p.email,p.plan,p.currency === 'VND' ? money(p.amount) : `${p.amount} ${p.currency}`,p.status,date(p.paid_at),button(T('Ghi chú hoàn tiền'),() => select(p.user_id,p.id))]));
+    const revenueRows = (data.revenue || []).map(r => [r.month,r.payments,money(r.revenue_vnd)]);
+    pagedTable('pro-revenue', 'pro-revenue-pager', [T('Tháng UTC'),T('Thanh toán'),T('Doanh thu VND')], revenueRows);
+    pager('pay',data);
   }
   async function payments() {
     setLoading('pro-payments');
@@ -127,10 +141,8 @@
     params.set('page', paymentPage);
     params.set('limit', $('pay-limit')?.value || '25');
     const data = await api('payments?' + params);
-    table('pro-payments',['ID','Email',T('Gói'),T('Số tiền'),T('Trạng thái'),T('Ngày trả'),T('Ghi chú')],data.payments.map(p => [p.id,p.email,p.plan,p.currency === 'VND' ? money(p.amount) : `${p.amount} ${p.currency}`,p.status,date(p.paid_at),button(T('Ghi chú hoàn tiền'),() => select(p.user_id,p.id))]));
-    const revenueRows = (data.revenue || []).map(r => [r.month,r.payments,money(r.revenue_vnd)]);
-    pagedTable('pro-revenue', 'pro-revenue-pager', [T('Tháng UTC'),T('Thanh toán'),T('Doanh thu VND')], revenueRows);
-    pager('pay',data);
+    cachedPaymentsData = data;
+    renderPayments();
     const patch = { revenue: data.revenue || [] };
     if (!statusFilter) {
       patch.payments = (data.payments || []).slice(0, 8);
@@ -139,29 +151,40 @@
     window.SwipelateAdmin?.reportProState?.(patch);
   }
   let cachedAudit = [];
+  let cachedAuditLoaded = false;
+  let cachedAuditLimit = 25;
   function renderAuditRows() {
+    if (!cachedAuditLoaded) return;
     const q = ($('pro-audit-search')?.value || '').trim().toLowerCase();
     const filtered = q
       ? cachedAudit.filter(a => `${a.user_id} ${a.action} ${a.reason || ''}`.toLowerCase().includes(q))
       : cachedAudit;
     table('pro-audit',[T('Thời gian'),T('Tài khoản'),T('Thao tác'),T('Lý do'),T('Hạn trước'),T('Hạn sau')],filtered.map(a => [date(a.at),a.user_id,a.action,a.reason,date(a.before_until),date(a.after_until)]), q ? T("Không có bản ghi khớp.") : T('Chưa có dữ liệu'));
+    if ($('audit-page')) $('audit-page').textContent = T("Trang {0} · {1} dòng", auditPage, cachedAudit.length);
   }
   async function audit() {
     setLoading('pro-audit');
     const limit = Number($('audit-limit')?.value) || 25;
     const data = await api(`audit?page=${auditPage}&limit=${limit}`);
     cachedAudit = data.audit || [];
+    cachedAuditLimit = limit;
+    cachedAuditLoaded = true;
     renderAuditRows();
-    if ($('audit-page')) $('audit-page').textContent = T("Trang {0} · {1} dòng", auditPage, cachedAudit.length);
     if ($('audit-prev')) $('audit-prev').disabled = auditPage <= 1;
-    if ($('audit-next')) $('audit-next').disabled = cachedAudit.length < limit;
+    if ($('audit-next')) $('audit-next').disabled = cachedAudit.length < cachedAuditLimit;
     if (auditPage === 1) window.SwipelateAdmin?.reportProState?.({ audit: cachedAudit.slice(0, 8) });
   }
-  async function health() {
-    const data = await api('ai-health');
+  let cachedHealthData = null;
+  function renderHealth() {
+    if (!cachedHealthData) return;
+    const data = cachedHealthData;
     const labels = {ok:T("Hoạt động"),auth_failed:T("Xác thực thất bại — chủ ứng dụng cần thay secret Anthropic"),rate_limited:T("Đang bị giới hạn lượt"),other:T("Lỗi nhà cung cấp")};
     $('pro-health').textContent = T("Secret Anthropic: {0}. Kết quả gần nhất: {1}.", data.secret_set ? T("đã đặt") : T("chưa đặt"), data.last_result ? (labels[data.last_result.category] || T("Không rõ")) + ' · ' + date(data.last_result.at) : T("chưa có"));
-    window.SwipelateAdmin?.reportProState?.({ aiHealth: data });
+  }
+  async function health() {
+    cachedHealthData = await api('ai-health');
+    renderHealth();
+    window.SwipelateAdmin?.reportProState?.({ aiHealth: cachedHealthData });
   }
   $('pro-user-search').addEventListener('submit',e => {e.preventDefault();userPage=1;report(users,'pro-users');});
   $('pro-payment-search').addEventListener('submit',e => {e.preventDefault();paymentPage=1;report(payments,'pro-payments');});
@@ -207,7 +230,9 @@
     finally { submit.disabled = false; }
   });
   let cachedExtras = [];
+  let cachedExtrasLoaded = false;
   function renderExtrasAudit() {
+    if (!cachedExtrasLoaded) return;
     const q = ($('pro-extras-search')?.value || '').trim().toLowerCase();
     const filtered = q
       ? cachedExtras.filter(a => `${a.action} ${a.target} ${a.reason || ''}`.toLowerCase().includes(q))
@@ -218,14 +243,20 @@
     const st = clientState.get('pro-extras-audit'); if (st) st.page = 1;
     renderExtrasAudit();
   });
+  let cachedPlansData = null;
+  function renderPlans() {
+    if (!cachedPlansData) return;
+    pagedTable('pro-plans', 'pro-plans-pager', [T('Gói'),T('Giá'),T('Tháng')],Object.entries(cachedPlansData.plans).map(([name,p])=>[name,money(p.amount),p.months]));
+    $('pro-plan-form').querySelector('button').disabled=!cachedPlansData.editable;
+  }
   async function plans() {
     setLoading('pro-plans');
     setLoading('pro-extras-audit');
-    const data=await api('plans');
-    pagedTable('pro-plans', 'pro-plans-pager', [T('Gói'),T('Giá'),T('Tháng')],Object.entries(data.plans).map(([name,p])=>[name,money(p.amount),p.months]));
-    $('pro-plan-form').querySelector('button').disabled=!data.editable;
+    cachedPlansData = await api('plans');
+    renderPlans();
     const history=await api('extras-audit');
     cachedExtras = history.audit || [];
+    cachedExtrasLoaded = true;
     renderExtrasAudit();
   }
   let pendingPlan=null;
@@ -246,5 +277,14 @@
   };
   new MutationObserver(refresh).observe($('dash'),{attributes:true,attributeFilter:['hidden']});
   $('refresh')?.addEventListener('click',refresh);
+  window.addEventListener('swipelate-lang-changed', () => {
+    if ($('dash').hidden) return;
+    renderUsers();
+    renderPayments();
+    renderAuditRows();
+    renderHealth();
+    renderPlans();
+    renderExtrasAudit();
+  });
   refresh();
 })();

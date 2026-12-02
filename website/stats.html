@@ -162,8 +162,8 @@
 
           <nav class="report-nav" aria-label="Menu"><a href="index.html#bug-report" data-i18n="nav-report">Báo lỗi</a></nav>
           <div class="top-controls">
-            <div class="lang-switch" role="group" aria-label="Ngôn ngữ / Language">
-              <button class="lang-btn active" data-lang="vi" type="button" title="Tiếng Việt">VI</button>
+            <div class="lang-switch" role="group" data-i18n-aria="aria-lang-switch" aria-label="Ngôn ngữ / Language">
+              <button class="lang-btn active" data-lang="vi" type="button" data-i18n-title="lang-vi-title" title="Tiếng Việt">VI</button>
               <button class="lang-btn" data-lang="en" type="button" title="English">EN</button>
             </div>
             <button class="theme-btn" id="theme-toggle" type="button" aria-label="Chuyển giao diện sáng/tối" title="Chuyển giao diện sáng/tối">
@@ -193,6 +193,7 @@
       </section>
 
       <main class="dash viz-root" id="dash" hidden tabindex="-1">
+        <div class="dash-error" id="dash-error" role="alert" hidden></div>
 
         <!-- 1. OVERVIEW -->
         <section class="admin-view" id="view-overview" data-view="overview" aria-labelledby="h-overview">
@@ -321,7 +322,7 @@
               <h2 data-i18n="adm-pro-action-title">Thao tác tài khoản Pro</h2>
               <span class="source" data-i18n="adm-pro-action-hint">Chọn một dòng ở bảng trên hoặc nhập ID để cấp, gia hạn hoặc thu hồi.</span>
             </div>
-            <label>ID tài khoản <input name="user_id" type="number" min="1" required readonly></label>
+            <label>ID tài khoản <input name="user_id" type="number" min="1" required></label>
             <label>Thao tác
               <select name="action">
                 <option value="grant">Cấp Pro</option>

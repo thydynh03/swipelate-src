@@ -80,24 +80,25 @@
 <body data-page="docs">
   <a class="skip" href="#main" data-i18n="nav-skip">Bỏ qua điều hướng</a>
   <header class="top">
-    <a class="brand" href="./" aria-label="Swipelate, trang chủ">
+    <a class="brand" href="./" data-i18n-aria="aria-brand" aria-label="Swipelate, trang chủ">
       <img src="assets/icon.svg" alt="Swipelate Logo" width="28" height="28" decoding="async">
       <span>Swipelate</span>
     </a>
-    <nav class="nav" id="site-nav" aria-label="Điều hướng chính">
+    <nav class="nav" id="site-nav" data-i18n-aria="aria-nav-main" aria-label="Điều hướng chính">
       <a href="./#cach-dung" data-i18n="nav-how">Cách dùng</a>
       <a href="./#offline" data-i18n="nav-offline">Dịch offline</a>
       <a href="docs.html" aria-current="page" data-i18n="nav-docs">Tài liệu</a>
       <a href="license.html" data-i18n="nav-license">Giấy phép</a>
       <a href="index.html#bug-report" data-i18n="nav-report">Báo lỗi</a>
+      <a class="nav-mobile-download" href="./#tai-ve" data-i18n="nav-download">Tải về</a>
     </nav>
     <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="site-nav">
       <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
       <span class="sr-only" data-i18n="nav-menu">Menu</span>
     </button>
     <div class="top-controls">
-      <div class="lang-switch" role="group" aria-label="Ngôn ngữ / Language">
-        <button class="lang-btn active" data-lang="vi" type="button" title="Tiếng Việt">VI</button>
+      <div class="lang-switch" role="group" data-i18n-aria="aria-lang-switch" aria-label="Ngôn ngữ / Language">
+        <button class="lang-btn active" data-lang="vi" type="button" data-i18n-title="lang-vi-title" title="Tiếng Việt">VI</button>
         <button class="lang-btn" data-lang="en" type="button" title="English">EN</button>
       </div>
       <button class="theme-btn" id="theme-toggle" type="button" aria-label="Chuyển giao diện sáng/tối" title="Chuyển giao diện sáng/tối">
@@ -108,7 +109,7 @@
   </header>
 
   <div class="doc">
-    <nav class="toc" aria-label="Mục lục">
+    <nav class="toc" data-i18n-aria="aria-toc" aria-label="Mục lục">
       <a href="#cai-dat" data-i18n="doc-toc-install">Cài đặt</a>
       <a href="#bat-dau" data-i18n="doc-toc-start">Bắt đầu nhanh</a>
       <a href="#phim-tat" data-i18n="doc-toc-keys">Thao tác và phím tắt</a>
@@ -163,35 +164,39 @@
       </ol>
 
       <h2 id="phim-tat" data-i18n="doc-h2-keys">Thao tác và phím tắt</h2>
-      <table>
-        <thead><tr><th data-i18n="doc-th-act">Thao tác</th><th data-i18n="doc-th-res">Kết quả</th></tr></thead>
-        <tbody>
-          <tr><td data-i18n="doc-k-act-1">Kéo chuột, nhấp đúp, nhấp ba lần, rồi bấm biểu tượng</td><td data-i18n="doc-k-res-1">Dịch vùng vừa bôi đen</td></tr>
-          <tr><td data-i18n="doc-k-act-2"><kbd>Alt</kbd><kbd>Q</kbd></td><td data-i18n="doc-k-res-2">Dịch vùng đang bôi đen, không cần bấm biểu tượng</td></tr>
-          <tr><td data-i18n="doc-k-act-3"><kbd>Alt</kbd><kbd>W</kbd> rồi kéo một hình chữ nhật</td><td data-i18n="doc-k-res-3">Nhận dạng và dịch chữ trong vùng màn hình</td></tr>
-          <tr><td data-i18n="doc-k-act-4"><kbd>Alt</kbd><kbd>E</kbd></td><td data-i18n="doc-k-res-4">Dịch cả cửa sổ đang mở: bản dịch phủ lên từng đoạn chữ. Bấm chuột hoặc <kbd>Esc</kbd> để đóng</td></tr>
-          <tr><td data-i18n="doc-k-act-5"><kbd>Alt</kbd><kbd>R</kbd></td><td data-i18n="doc-k-res-5">Bật hoặc tắt dịch thời gian thực (toàn màn hình hoặc một vùng)</td></tr>
-          <tr><td data-i18n="doc-k-act-11"><kbd>Alt</kbd><kbd>T</kbd></td><td data-i18n="doc-k-res-11">Trau chuốt vùng đang bôi đen: sửa ngữ pháp hoặc viết lại theo giọng, không dịch (macOS: <kbd>Option</kbd><kbd>T</kbd>)</td></tr>
-          <tr><td data-i18n="doc-k-act-6">Bấm một từ trong câu gốc của popup</td><td data-i18n="doc-k-res-6">Tra riêng từ đó</td></tr>
-          <tr><td data-i18n="doc-k-act-7">Giữ <kbd>Ctrl</kbd> và để chuột trên văn bản</td><td data-i18n="doc-k-res-7">Dịch cả câu dưới con trỏ, từ đầu câu đến hết câu; tuỳ chọn chỉ dịch một từ (bật trong Cài đặt; trên macOS dùng phím <kbd>Control</kbd>)</td></tr>
-          <tr><td data-i18n="doc-k-act-8">Bấm biểu tượng ở khay hệ thống</td><td data-i18n="doc-k-res-8">Bật hoặc tắt nhanh; biểu tượng chuyển xám khi tắt. Phím tắt vẫn dùng được lúc tắt</td></tr>
-          <tr><td data-i18n="doc-k-act-9">Nhấp đúp biểu tượng ở khay</td><td data-i18n="doc-k-res-9">Mở Cài đặt</td></tr>
-          <tr><td data-i18n="doc-k-act-10">Chuột phải vào biểu tượng ở khay</td><td data-i18n="doc-k-res-10">Trình đơn: dịch, quét vùng, Cài đặt, thoát</td></tr>
-        </tbody>
-      </table>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th data-i18n="doc-th-act">Thao tác</th><th data-i18n="doc-th-res">Kết quả</th></tr></thead>
+          <tbody>
+            <tr><td data-i18n="doc-k-act-1">Kéo chuột, nhấp đúp, nhấp ba lần, rồi bấm biểu tượng</td><td data-i18n="doc-k-res-1">Dịch vùng vừa bôi đen</td></tr>
+            <tr><td data-i18n="doc-k-act-2"><kbd>Alt</kbd><kbd>Q</kbd></td><td data-i18n="doc-k-res-2">Dịch vùng đang bôi đen, không cần bấm biểu tượng</td></tr>
+            <tr><td data-i18n="doc-k-act-3"><kbd>Alt</kbd><kbd>W</kbd> rồi kéo một hình chữ nhật</td><td data-i18n="doc-k-res-3">Nhận dạng và dịch chữ trong vùng màn hình</td></tr>
+            <tr><td data-i18n="doc-k-act-4"><kbd>Alt</kbd><kbd>E</kbd></td><td data-i18n="doc-k-res-4">Dịch cả cửa sổ đang mở: bản dịch phủ lên từng đoạn chữ. Bấm chuột hoặc <kbd>Esc</kbd> để đóng</td></tr>
+            <tr><td data-i18n="doc-k-act-5"><kbd>Alt</kbd><kbd>R</kbd></td><td data-i18n="doc-k-res-5">Bật hoặc tắt dịch thời gian thực (toàn màn hình hoặc một vùng)</td></tr>
+            <tr><td data-i18n="doc-k-act-11"><kbd>Alt</kbd><kbd>T</kbd></td><td data-i18n="doc-k-res-11">Trau chuốt vùng đang bôi đen: sửa ngữ pháp hoặc viết lại theo giọng, không dịch (macOS: <kbd>Option</kbd><kbd>T</kbd>)</td></tr>
+            <tr><td data-i18n="doc-k-act-6">Bấm một từ trong câu gốc của popup</td><td data-i18n="doc-k-res-6">Tra riêng từ đó</td></tr>
+            <tr><td data-i18n="doc-k-act-7">Giữ <kbd>Ctrl</kbd> và để chuột trên văn bản</td><td data-i18n="doc-k-res-7">Dịch cả câu dưới con trỏ, từ đầu câu đến hết câu; tuỳ chọn chỉ dịch một từ (bật trong Cài đặt; trên macOS dùng phím <kbd>Control</kbd>)</td></tr>
+            <tr><td data-i18n="doc-k-act-8">Bấm biểu tượng ở khay hệ thống</td><td data-i18n="doc-k-res-8">Bật hoặc tắt nhanh; biểu tượng chuyển xám khi tắt. Phím tắt vẫn dùng được lúc tắt</td></tr>
+            <tr><td data-i18n="doc-k-act-9">Nhấp đúp biểu tượng ở khay</td><td data-i18n="doc-k-res-9">Mở Cài đặt</td></tr>
+            <tr><td data-i18n="doc-k-act-10">Chuột phải vào biểu tượng ở khay</td><td data-i18n="doc-k-res-10">Trình đơn: dịch, quét vùng, Cài đặt, thoát</td></tr>
+          </tbody>
+        </table>
+      </div>
       <p data-i18n="doc-p-keys-note">Popup có các nút đọc to, sao chép bản dịch, ghim và đóng. Ứng dụng tự chọn chiều dịch: văn bản tiếng Việt được dịch sang ngôn ngữ thứ hai (mặc định tiếng Anh), các ngôn ngữ khác được dịch sang tiếng Việt.</p>
 
       <h2 id="engine" data-i18n="doc-h2-engine">Nguồn dịch</h2>
-      <table>
-        <thead><tr><th data-i18n="doc-th-eng-src">Nguồn</th><th data-i18n="doc-th-eng-req">Cần gì</th><th data-i18n="doc-th-eng-use">Khi nào dùng</th></tr></thead>
-        <tbody>
-          <tr><td data-i18n="doc-eng-s-1">Google Translate</td><td data-i18n="doc-eng-r-1">Mạng</td><td data-i18n="doc-eng-u-1">Mặc định</td></tr>
-          <tr><td data-i18n="doc-eng-s-2">Offline (Opus-MT)</td><td data-i18n="doc-eng-r-2">Tải model một lần</td><td data-i18n="doc-eng-u-2">Tự dùng khi nguồn chính lỗi hoặc mất mạng; cũng có thể đặt làm nguồn chính</td></tr>
-          <tr><td data-i18n="doc-eng-s-3">Claude</td><td data-i18n="doc-eng-r-3">API key của Anthropic</td><td data-i18n="doc-eng-u-3">Dự phòng sau offline, hoặc đặt làm nguồn chính</td></tr>
-          <tr><td data-i18n="doc-eng-s-4">DeepL</td><td data-i18n="doc-eng-r-4">API key của DeepL</td><td data-i18n="doc-eng-u-4">Dự phòng sau offline, hoặc đặt làm nguồn chính</td></tr>
-          <tr><td data-i18n="doc-eng-s-5">AI qua OpenAI API</td><td data-i18n="doc-eng-r-5">Địa chỉ API, tên model, và key nếu là dịch vụ trả phí</td><td data-i18n="doc-eng-u-5">ChatGPT, Gemini, hoặc model chạy trên máy như Ollama và LM Studio (không cần key)</td></tr>
-        </tbody>
-      </table>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th data-i18n="doc-th-eng-src">Nguồn</th><th data-i18n="doc-th-eng-req">Cần gì</th><th data-i18n="doc-th-eng-use">Khi nào dùng</th></tr></thead>
+          <tbody>
+            <tr><td data-i18n="doc-eng-s-1">Google Translate</td><td data-i18n="doc-eng-r-1">Mạng</td><td data-i18n="doc-eng-u-1">Mặc định</td></tr>
+            <tr><td data-i18n="doc-eng-s-2">Offline (Opus-MT)</td><td data-i18n="doc-eng-r-2">Tải model một lần</td><td data-i18n="doc-eng-u-2">Tự dùng khi nguồn chính lỗi hoặc mất mạng; cũng có thể đặt làm nguồn chính</td></tr>
+            <tr><td data-i18n="doc-eng-s-3">Claude</td><td data-i18n="doc-eng-r-3">API key của Anthropic</td><td data-i18n="doc-eng-u-3">Dự phòng sau offline, hoặc đặt làm nguồn chính</td></tr>
+            <tr><td data-i18n="doc-eng-s-4">DeepL</td><td data-i18n="doc-eng-r-4">API key của DeepL</td><td data-i18n="doc-eng-u-4">Dự phòng sau offline, hoặc đặt làm nguồn chính</td></tr>
+            <tr><td data-i18n="doc-eng-s-5">AI qua OpenAI API</td><td data-i18n="doc-eng-r-5">Địa chỉ API, tên model, và key nếu là dịch vụ trả phí</td><td data-i18n="doc-eng-u-5">ChatGPT, Gemini, hoặc model chạy trên máy như Ollama và LM Studio (không cần key)</td></tr>
+          </tbody>
+        </table>
+      </div>
       <p data-i18n="doc-p-eng-desc">Chọn nguồn chính trong <strong>Cài đặt → Engine dịch</strong>. Khi nguồn chính không phản hồi, ứng dụng thử lần lượt offline, Claude, DeepL, AI qua OpenAI API, Google và ghi chú trong popup là đã dùng nguồn dự phòng.</p>
       <p class="note" data-i18n="doc-p-eng-note">Google Translate được gọi qua địa chỉ web công khai, không phải API trả phí. Google có thể giới hạn nếu gửi quá nhiều yêu cầu trong thời gian ngắn; khi đó ứng dụng chuyển sang nguồn dự phòng.</p>
 
@@ -283,13 +288,15 @@
       </ul>
 
       <h2 id="du-lieu" data-i18n="doc-h2-data">Dữ liệu trên máy</h2>
-      <table>
-        <thead><tr><th data-i18n="doc-th-os">Hệ điều hành</th><th data-i18n="doc-th-dir">Thư mục</th></tr></thead>
-        <tbody>
-          <tr><td data-i18n="doc-td-win">Windows</td><td><code>%APPDATA%\com.quicktranslate.app</code></td></tr>
-          <tr><td data-i18n="doc-td-mac">macOS</td><td><code>~/Library/Application Support/com.quicktranslate.app</code></td></tr>
-        </tbody>
-      </table>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th data-i18n="doc-th-os">Hệ điều hành</th><th data-i18n="doc-th-dir">Thư mục</th></tr></thead>
+          <tbody>
+            <tr><td data-i18n="doc-td-win">Windows</td><td><code>%APPDATA%\com.quicktranslate.app</code></td></tr>
+            <tr><td data-i18n="doc-td-mac">macOS</td><td><code>~/Library/Application Support/com.quicktranslate.app</code></td></tr>
+          </tbody>
+        </table>
+      </div>
       <p data-i18n="doc-p-data-desc">Thư mục này chứa cài đặt, lịch sử dịch (tối đa 500 mục, tắt được), bộ từ vựng (<code>vocab.json</code>) và model offline. API key được lưu dạng văn bản thường trong tệp cài đặt, vì vậy đừng chia sẻ thư mục này. Nội dung bạn dịch không bao giờ được gửi về máy chủ của tác giả.</p>
 
       <h3 id="thong-ke" data-i18n="doc-h3-stats">Thống kê ẩn danh</h3>
@@ -319,7 +326,7 @@
   <footer class="foot">
     <div class="wrap foot-row">
       <p data-i18n="footer-copy">© 2026 thydynh03. Miễn phí, xem <a href="license.html">giấy phép</a>.</p>
-      <nav aria-label="Liên kết cuối trang">
+      <nav data-i18n-aria="aria-footer-nav" aria-label="Liên kết cuối trang">
         <a href="./" data-i18n="nav-home">Trang chủ</a>
         <a href="license.html" data-i18n="footer-license">Giấy phép</a>
         <a href="stats.html" data-i18n="footer-stats">Thống kê</a>
