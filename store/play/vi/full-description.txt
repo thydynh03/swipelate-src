@@ -1,0 +1,25 @@
+Dịch ngay phần bạn đang đọc với Swipelate trên Android.
+
+CHỌN CHỮ ĐỂ DỊCH
+Trong ứng dụng có hỗ trợ chọn văn bản, bôi đen một đoạn rồi chọn Swipelate trong menu. Bản dịch xuất hiện trong cửa sổ gọn để bạn tiếp tục công việc. Bạn cũng có thể chia sẻ văn bản hoặc ảnh sang Swipelate từ menu Chia sẻ của Android.
+
+GÕ, DÁN VÀ ĐỌC BẢN DỊCH
+Nhập văn bản để dịch tự động khi ngừng gõ. Đổi chiều ngôn ngữ, sao chép, chia sẻ hoặc nghe đọc kết quả bằng công cụ đọc của thiết bị. Lịch sử gần đây lưu trên máy giúp bạn xem lại những câu đã dịch và có thể xóa trong app.
+
+DỊCH CHỮ TRONG ẢNH
+Chụp bằng camera hoặc chọn một ảnh, chọn vùng chữ rồi xem bản dịch. Nhận diện chữ chạy trên thiết bị; khi dịch trực tuyến, phần chữ được gửi tới dịch vụ dịch. Có lựa chọn nhận diện chữ Latin, Trung, Nhật và Hàn; độ chính xác phụ thuộc ảnh và kiểu chữ.
+
+GÓI ANH–VIỆT KHI MẤT MẠNG
+Tải trước gói ngôn ngữ trong Cài đặt. Khi dịch trực tuyến không khả dụng, Swipelate có thể chuyển sang dịch Anh–Việt trên thiết bị và hiển thị thông báo offline. Cần kết nối để tải gói lần đầu; có thể xóa gói khi không dùng nữa. Các cặp ngôn ngữ khác cần dịch trực tuyến.
+
+ĐỌC WEB TRONG APP
+Mở địa chỉ HTTPS trong tab Đọc web. Dịch khi cuộn và chế độ song ngữ dành cho nội dung được hỗ trợ; có trang mẫu để thử. Không phải website nào cũng hỗ trợ dịch tự động.
+
+GIAO DIỆN VIỆT VÀ ANH
+Chọn ngôn ngữ giao diện trong Cài đặt, dùng giao diện sáng hoặc tối theo thiết bị và điều chỉnh cỡ chữ bằng cài đặt hệ thống.
+
+THÔNG TIN BẢN HIỆN TẠI
+Dịch không cần tài khoản. Dịch trực tuyến dùng dịch vụ Google qua máy chủ Swipelate và có hạn mức; ngân sách beta hiện dùng chung 20.000 ký tự/ngày cho toàn dịch vụ, không phải hạn mức riêng được bảo đảm cho mỗi người. Tab Trau chuốt hiện tạm chưa khả dụng trên mobile. Swipelate không có quảng cáo.
+
+Ảnh OCR được xử lý trên máy. ML Kit có thể gửi dữ liệu chẩn đoán SDK; dịch online gửi văn bản để xử lý. Đọc chi tiết tại https://swipelate.com/privacy.html
+Hỗ trợ và báo lỗi: https://swipelate.com/contact.html

@@ -1,0 +1,25 @@
+Translate what you are reading with Swipelate for Android.
+
+SELECT TEXT TO TRANSLATE
+In apps that support text selection, highlight a passage and choose Swipelate from the menu. See the translation in a compact window and continue what you were doing. You can also send text or an image to Swipelate through Android's Share menu.
+
+TYPE, PASTE AND READ
+Translation starts automatically when you pause typing. Swap languages, copy or share a result, or listen using your device's text-to-speech engine. Recent translations stay on your device so you can revisit them and clear them in the app.
+
+TRANSLATE TEXT IN PHOTOS
+Take a photo or choose an image, select a text region and view its translation. Text recognition runs on your device; online translation sends the recognized text to the translation service. Choose Latin, Chinese, Japanese or Korean text recognition. Results depend on image quality and lettering.
+
+AN ENGLISH–VIETNAMESE OFFLINE PACK
+Download the language pack in Settings before you need it. When online translation is unavailable, Swipelate can fall back to English–Vietnamese translation on your device and shows an offline notice. The first download needs a connection, and you can delete the pack later. Other language pairs require online translation.
+
+READ WEB PAGES IN THE APP
+Open an HTTPS address in the web reader. Scroll translation and bilingual viewing are available for supported content, with a built-in sample to try. Automatic translation is not supported on every website.
+
+VIETNAMESE AND ENGLISH INTERFACE
+Choose your interface language in Settings, follow your device's light or dark theme, and use the system text-size setting for easier reading.
+
+CURRENT AVAILABILITY
+Translation does not require an account. Online translation uses Google through the Swipelate server and is subject to limits. The current beta shares a 20,000-character daily budget across the service; this is not a guaranteed allowance for each person. The Polish tab is currently unavailable on mobile. Swipelate has no ads.
+
+Photo OCR is processed on your device. ML Kit may send SDK diagnostics, and online translation sends text for processing. Details: https://swipelate.com/privacy.html
+Support and bug reports: https://swipelate.com/contact.html
