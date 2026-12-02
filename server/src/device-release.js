@@ -17,7 +17,9 @@ export async function channel(request, env) {
    slot = {at: now, count: 0}; recent.set(key, slot);
  }
  if (++slot.count > 10) return reply({}, 429);
- if (env.PING_LIMITER && !(await env.PING_LIMITER.limit({key: "update:" + key})).success) return reply({}, 429);
+ try {
+   if (env.PING_LIMITER && !(await env.PING_LIMITER.limit({key: "update:" + key})).success) return reply({}, 429);
+ } catch { return reply({}, 503); }
  const id = new URL(request.url).searchParams.get("id");
  if (!validId(id)) return reply({});
  try {
