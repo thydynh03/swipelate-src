@@ -81,6 +81,9 @@ class _ReaderViewState extends State<ReaderView> {
   bool _loaded = false;
   String? _error;
   int _revision = 0;
+  int _pageProgress = 0;
+  bool _configuring = false, _translating = false;
+  final _translatedIds = <String>{};
   OcrScript _script = OcrScript.japanese;
 
   bool get _supported =>
@@ -108,10 +111,15 @@ class _ReaderViewState extends State<ReaderView> {
             _imageAttempts.retry();
             setState(() {
               _loaded = false;
+              _pageProgress = 0;
+              _translatedIds.clear();
               _chapter = null;
               _enabled = false;
               _error = null;
             });
+          },
+          onProgress: (progress) {
+            if (mounted) setState(() => _pageProgress = progress.clamp(0, 100));
           },
           onPageFinished: (url) {
             unawaited(_finish(url));
@@ -141,20 +149,28 @@ class _ReaderViewState extends State<ReaderView> {
     setState(() {
       _chapter = uri;
       _loaded = true;
+      _pageProgress = 100;
       _pendingFixture = false;
       if (_https(uri)) _address.text = url;
     });
   }
 
   void _open({bool demo = false}) {
-    final uri = Uri.tryParse(_address.text.trim());
+    final address = _address.text.trim();
+    final uri = Uri.tryParse(
+      address.contains('://') ? address : 'https://$address',
+    );
     if (!demo && (uri == null || !_https(uri))) {
-      setState(() => _error = 'Nhập địa chỉ bắt đầu bằng https://');
+      setState(
+        () => _error = 'Nhập địa chỉ HTTPS hợp lệ, ví dụ example.com/chapter',
+      );
       return;
     }
     FocusScope.of(context).unfocus();
     setState(() {
       _opened = true;
+      _loaded = false;
+      _pageProgress = 0;
       _enabled = false;
       _pendingFixture = demo;
       _error = null;
@@ -164,11 +180,26 @@ class _ReaderViewState extends State<ReaderView> {
     );
   }
 
+  Future<void> _toggleTranslation() async {
+    if (_configuring) return;
+    setState(() => _configuring = true);
+    try {
+      await _enable();
+    } on Exception {
+      if (mounted) {
+        setState(() => _error = 'Chưa đổi được chế độ dịch. Hãy thử lại.');
+      }
+    } finally {
+      if (mounted) setState(() => _configuring = false);
+    }
+  }
+
   Future<void> _enable() async {
     if (!_supported || !_loaded) return;
     if (_enabled) {
       setState(() {
         _enabled = false;
+        _revision++;
         _bilingual = false;
       });
       await _web.runJavaScript('window.swipelateReader?.show(false)');
@@ -189,6 +220,17 @@ class _ReaderViewState extends State<ReaderView> {
       _error = null;
     });
     await _tick();
+  }
+
+  Future<void> _showBilingual(bool show) async {
+    try {
+      await _web.runJavaScript('window.swipelateReader?.show($show)');
+      if (mounted) setState(() => _bilingual = show);
+    } on Exception {
+      if (mounted) {
+        setState(() => _error = 'Chưa đổi được cách xem. Hãy thử lại.');
+      }
+    }
   }
 
   Future<void> _tick() async {
@@ -237,6 +279,7 @@ class _ReaderViewState extends State<ReaderView> {
       await _render(results, revision, chapter);
       results.clear();
       if (texts.isNotEmpty) {
+        if (mounted) setState(() => _translating = true);
         final translations = await widget.api.translate(
           texts.map((entry) => entry.$2['value'] as String).toList(),
           target: 'vi',
@@ -254,6 +297,7 @@ class _ReaderViewState extends State<ReaderView> {
           revision == _revision &&
           _enabled &&
           widget.active) {
+        setState(() => _translating = true);
         final (key, item) = image;
         final translated = await _imageAttempts.run(
           key,
@@ -289,6 +333,7 @@ class _ReaderViewState extends State<ReaderView> {
       }
     } finally {
       _busy = false;
+      if (mounted && _translating) setState(() => _translating = false);
     }
   }
 
@@ -304,6 +349,13 @@ class _ReaderViewState extends State<ReaderView> {
       await _web.runJavaScript(
         'window.swipelateReader?.render(${jsonEncode(results)})',
       );
+      if (mounted && revision == _revision) {
+        setState(
+          () => _translatedIds.addAll(
+            results.map((r) => r['id']).whereType<String>(),
+          ),
+        );
+      }
     }
   }
 
@@ -420,7 +472,13 @@ class _ReaderViewState extends State<ReaderView> {
                 child: TextField(
                   controller: _address,
                   decoration: const InputDecoration(
-                    labelText: 'Liên kết chương truyện (https://)',
+                    hintText: 'example.com/chapter',
+                    labelText: 'Địa chỉ trang web',
+                    isDense: true,
+                    contentPadding: EdgeInsets.symmetric(
+                      horizontal: AppSpacing.md,
+                      vertical: AppSpacing.md,
+                    ),
                     prefixIcon: Icon(Icons.link),
                   ),
                   keyboardType: TextInputType.url,
@@ -437,6 +495,43 @@ class _ReaderViewState extends State<ReaderView> {
             ],
           ),
         ),
+        if (_opened && !_loaded && _error == null)
+          LinearProgressIndicator(
+            value: _pageProgress / 100,
+            semanticsLabel: 'Đang tải trang',
+            semanticsValue: '$_pageProgress%',
+          ),
+        if (_opened)
+          SwitchListTile.adaptive(
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.xl,
+            ),
+            title: const Text('Dịch khi cuộn'),
+            subtitle: Text(
+              !_loaded
+                  ? 'Đang tải trang…'
+                  : !_supported
+                  ? 'Trang này chưa hỗ trợ dịch khi cuộn'
+                  : _enabled
+                  ? 'Đang bật · tự dịch nội dung khi cuộn'
+                  : 'Đang tắt · chỉ đọc bản gốc',
+            ),
+            value: _enabled,
+            onChanged: _supported && _loaded && !_configuring
+                ? (_) => unawaited(_toggleTranslation())
+                : null,
+          ),
+        if (_enabled && _translating)
+          const LinearProgressIndicator(semanticsLabel: 'Đang dịch nội dung'),
+        if (_enabled)
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              _translating
+                  ? 'Đang dịch nội dung…'
+                  : 'Đã dịch ${_translatedIds.length} đoạn / vùng ảnh',
+            ),
+          ),
         if (_opened)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
@@ -444,26 +539,15 @@ class _ReaderViewState extends State<ReaderView> {
               spacing: AppSpacing.xs,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                FilterChip(
-                  label: const Text(
-                    'Dịch khi cuộn',
-                    semanticsLabel: 'Dịch khi cuộn với Google',
-                  ),
-                  selected: _enabled,
-                  onSelected: _supported ? (_) => unawaited(_enable()) : null,
+                ChoiceChip(
+                  label: const Text('Song ngữ'),
+                  selected: _enabled && _bilingual,
+                  onSelected: _enabled ? (_) => _showBilingual(true) : null,
                 ),
-                TextButton(
-                  onPressed: _enabled
-                      ? () {
-                          setState(() => _bilingual = !_bilingual);
-                          unawaited(
-                            _web.runJavaScript(
-                              'window.swipelateReader?.show($_bilingual)',
-                            ),
-                          );
-                        }
-                      : null,
-                  child: Text(_bilingual ? 'Song ngữ' : 'Gốc'),
+                ChoiceChip(
+                  label: const Text('Bản gốc'),
+                  selected: !_enabled || !_bilingual,
+                  onSelected: _enabled ? (_) => _showBilingual(false) : null,
                 ),
                 PopupMenuButton<OcrScript>(
                   tooltip: 'Chữ trong ảnh',
