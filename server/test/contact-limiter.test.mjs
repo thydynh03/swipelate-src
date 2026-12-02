@@ -21,7 +21,7 @@ test("malformed requests consume the local limiter before body parsing", async t
   for (let i = 0; i < 3; i++) {
     const response = await contact(new Request("https://test.local/contact", { method: "POST", headers, body: "{" }), {});
     assert.equal(response.status, 400);
-    assert.equal((await response.json()).error, "Invalid request");
+    assert.equal((await response.json()).error, "Invalid request.");
   }
   const request = new Request("https://test.local/contact", { method: "POST", headers, body: "{" });
   const read = t.mock.method(request, "text", () => { throw new Error("body must not be read"); });
