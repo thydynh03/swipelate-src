@@ -231,7 +231,7 @@ function HtmlPreview({ html, text }: { html: string; text: string }) {
   );
 }
 
-function TextPreview({ text }: { text: string }) {
+export function TextPreview({ text }: { text: string }) {
   return <div className="preview-text">{text}</div>;
 }
 
