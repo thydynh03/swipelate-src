@@ -107,9 +107,22 @@ pub fn effective(app: &AppHandle) -> Settings {
     app.state::<AppState>().settings.read().for_app(name.as_deref())
 }
 
+pub(crate) fn window_allowed(label: &str, allowed: &[&str]) -> bool {
+    allowed.contains(&label)
+}
+
+pub(crate) fn require_window(window: &tauri::WebviewWindow, allowed: &[&str]) -> Result<(), String> {
+    if window_allowed(window.label(), allowed) {
+        Ok(())
+    } else {
+        Err(crate::i18n::text("Cửa sổ này không có quyền gọi lệnh này", "This window is not allowed to invoke this command").into())
+    }
+}
+
 /// Translates a subtitle file; answers with the path of the translated file.
 #[tauri::command]
-async fn subtitle_translate(app: AppHandle, path: String) -> Result<String, String> {
+async fn subtitle_translate(app: AppHandle, window: tauri::WebviewWindow, path: String) -> Result<String, String> {
+    require_window(&window, &["main"])?;
     subtitles::translate_file(&app, std::path::Path::new(&path))
         .await
         .map(|output| output.display().to_string())
@@ -432,10 +445,15 @@ fn bug_report_url(version: &str, os: &str) -> String {
     url.into()
 }
 
-#[tauri::command]
-fn open_bug_report(app: AppHandle) -> Result<(), String> {
+fn launch_bug_report(app: &AppHandle) -> Result<(), String> {
     let url = bug_report_url(&app.package_info().version.to_string(), std::env::consts::OS);
     app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn open_bug_report(app: AppHandle, window: tauri::WebviewWindow) -> Result<(), String> {
+    require_window(&window, &["main"])?;
+    launch_bug_report(&app)
 }
 
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
@@ -474,7 +492,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
             "ocr" => capture::start(app),
             "live" => capture::toggle_live(app),
             "settings" => show_settings(app),
-            "report" => { let _ = open_bug_report(app.clone()); }
+            "report" => { let _ = launch_bug_report(app); }
             "update" => {
                 // The About tab shows the version check and the install button.
                 show_settings(app);
@@ -716,5 +734,33 @@ mod tray_tests {
         assert!(auto_after_click(true, false));
         assert!(!auto_after_click(false, true));
         assert!(auto_after_click(false, false));
+    }
+    #[test]
+    fn window_ipc_guards_and_capabilities_are_least_privilege() {
+        assert!(window_allowed("main", &["main"]));
+        assert!(!window_allowed("clipboard", &["main"]));
+        assert!(!window_allowed("popup", &["main"]));
+        assert!(!window_allowed("capture", &["main"]));
+        assert!(window_allowed("update", &["main", "update"]));
+        assert!(!window_allowed("clipboard", &["main", "update"]));
+        assert!(window_allowed("popup", &["main", "popup"]));
+        assert!(!window_allowed("clipboard", &["main", "popup"]));
+
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("capabilities");
+        for (file, expected_window, allow_opener, allow_autostart) in [
+            ("default.json", "main", true, true),
+            ("popup.json", "popup", true, false),
+            ("clipboard.json", "clipboard", false, false),
+            ("update.json", "update", false, false),
+            ("capture.json", "capture", false, false),
+        ] {
+            let raw = std::fs::read_to_string(dir.join(file)).expect(file);
+            let cap: serde_json::Value = serde_json::from_str(&raw).expect(file);
+            let windows: Vec<&str> = cap["windows"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
+            assert_eq!(windows, vec![expected_window], "{file} must target only {expected_window}");
+            let perms: Vec<&str> = cap["permissions"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
+            assert_eq!(perms.iter().any(|p| p.starts_with("opener:")), allow_opener, "{file} opener mismatch");
+            assert_eq!(perms.iter().any(|p| p.starts_with("autostart:")), allow_autostart, "{file} autostart mismatch");
+        }
     }
 }

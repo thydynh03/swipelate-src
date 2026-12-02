@@ -1,0 +1,10 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "popup",
+  "description": "Capability for the translation popup window",
+  "windows": ["popup"],
+  "permissions": [
+    "core:default",
+    "opener:default"
+  ]
+}

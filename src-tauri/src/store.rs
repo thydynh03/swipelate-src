@@ -75,7 +75,8 @@ fn set_startup(on: bool) -> Result<bool, String> {
 
 /// Whether the app starts with the system, from whichever place this copy uses.
 #[tauri::command]
-pub async fn autostart_get(app: tauri::AppHandle) -> Result<bool, String> {
+pub async fn autostart_get(app: tauri::AppHandle, window: tauri::WebviewWindow) -> Result<bool, String> {
+    crate::require_window(&window, &["main"])?;
     #[cfg(windows)]
     if packaged() {
         return startup_enabled();
@@ -86,7 +87,8 @@ pub async fn autostart_get(app: tauri::AppHandle) -> Result<bool, String> {
 
 /// Turns starting with the system on or off and reports how it ended up.
 #[tauri::command]
-pub async fn autostart_set(app: tauri::AppHandle, on: bool) -> Result<bool, String> {
+pub async fn autostart_set(app: tauri::AppHandle, window: tauri::WebviewWindow, on: bool) -> Result<bool, String> {
+    crate::require_window(&window, &["main"])?;
     #[cfg(windows)]
     if packaged() {
         return set_startup(on);

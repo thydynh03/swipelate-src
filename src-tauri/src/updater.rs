@@ -364,8 +364,9 @@ pub fn start(app: AppHandle) {
 
 /// The last check, for the window that offers it.
 #[tauri::command]
-pub fn update_latest(state: tauri::State<UpdateState>) -> Option<UpdateInfo> {
-    state.0.lock().clone()
+pub fn update_latest(window: tauri::WebviewWindow, state: tauri::State<UpdateState>) -> Result<Option<UpdateInfo>, String> {
+    crate::require_window(&window, &["main", "update"])?;
+    Ok(state.0.lock().clone())
 }
 
 /// The digest listed for `name` in a SHA256SUMS file ("<hex>  <name>" lines).
@@ -602,7 +603,8 @@ fn launch(_app: &AppHandle, _installer: &Path) -> anyhow::Result<()> {
 }
 
 #[tauri::command]
-pub async fn update_check(app: AppHandle) -> Result<UpdateInfo, String> {
+pub async fn update_check(app: AppHandle, window: tauri::WebviewWindow) -> Result<UpdateInfo, String> {
+    crate::require_window(&window, &["main"])?;
     if crate::store::packaged() {
         return Err(crate::i18n::text("Bản cài từ Microsoft Store được Store tự cập nhật.", "Microsoft Store installations are updated by the Store.").into());
     }
@@ -610,7 +612,8 @@ pub async fn update_check(app: AppHandle) -> Result<UpdateInfo, String> {
 }
 
 #[tauri::command]
-pub async fn update_install(app: AppHandle) -> Result<(), String> {
+pub async fn update_install(app: AppHandle, window: tauri::WebviewWindow) -> Result<(), String> {
+    crate::require_window(&window, &["main", "update"])?;
     if crate::store::packaged() {
         return Err(crate::i18n::text("Bản cài từ Microsoft Store được Store tự cập nhật.", "Microsoft Store installations are updated by the Store.").into());
     }

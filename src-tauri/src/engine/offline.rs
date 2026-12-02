@@ -392,15 +392,21 @@ impl Drop for DownloadGuard {
     }
 }
 
-#[tauri::command]
-pub fn offline_downloads() -> Vec<Progress> {
+fn active_downloads() -> Vec<Progress> {
     DOWNLOADS.lock().values().cloned().collect()
 }
 
 #[tauri::command]
-pub fn offline_models(app: AppHandle) -> Vec<ModelInfo> {
+pub fn offline_downloads(window: tauri::WebviewWindow) -> Result<Vec<Progress>, String> {
+    crate::require_window(&window, &["main"])?;
+    Ok(active_downloads())
+}
+
+#[tauri::command]
+pub fn offline_models(app: AppHandle, window: tauri::WebviewWindow) -> Result<Vec<ModelInfo>, String> {
+    crate::require_window(&window, &["main"])?;
     let root = models_dir(&app);
-    PAIRS
+    Ok(PAIRS
         .iter()
         .map(|(from, to)| ModelInfo {
             id: format!("{from}-{to}"),
@@ -416,7 +422,7 @@ pub fn offline_models(app: AppHandle) -> Vec<ModelInfo> {
             size_mb: super::ocr_vi::APPROX_SIZE_MB,
             installed: super::ocr_vi::installed(&root),
         }))
-        .collect()
+        .collect())
 }
 
 fn pair_of(id: &str) -> Result<(&'static str, &'static str), String> {
@@ -478,7 +484,8 @@ pub async fn download_files(
 }
 
 #[tauri::command]
-pub fn offline_download(app: AppHandle, id: String) -> Result<(), String> {
+pub fn offline_download(app: AppHandle, window: tauri::WebviewWindow, id: String) -> Result<(), String> {
+    crate::require_window(&window, &["main"])?;
     let (from, to) = pair_of(&id)?;
     if !try_begin_download(&id) {
         return Ok(());
@@ -517,7 +524,8 @@ pub fn offline_download(app: AppHandle, id: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn offline_remove(app: AppHandle, id: String) -> Result<(), String> {
+pub fn offline_remove(app: AppHandle, window: tauri::WebviewWindow, id: String) -> Result<(), String> {
+    crate::require_window(&window, &["main"])?;
     let (from, to) = pair_of(&id)?;
     let dir = model_dir(&models_dir(&app), from, to);
     MANAGER.lock().models.remove(&dir);
@@ -587,7 +595,7 @@ mod tests {
         assert!(try_begin_download(id));
         let guard = DownloadGuard(id.into());
         drop(guard);
-        assert!(!offline_downloads().iter().any(|p| p.id == id));
+        assert!(!active_downloads().iter().any(|p| p.id == id));
         assert!(try_begin_download(id));
         record_download_progress(&Progress {
             id: id.into(), done: 0, total: 1000,

@@ -152,20 +152,28 @@ pub fn prune_on_start(app: &AppHandle) {
     });
 }
 
-#[tauri::command]
-pub fn history_list(app: AppHandle) -> Vec<Entry> {
+pub(crate) fn list(app: &AppHandle) -> Vec<Entry> {
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    read(&app)
+    read(app)
 }
 
 #[tauri::command]
-pub fn history_clear(app: AppHandle) {
+pub fn history_list(app: AppHandle, window: tauri::WebviewWindow) -> Result<Vec<Entry>, String> {
+    crate::require_window(&window, &["main"])?;
+    Ok(list(&app))
+}
+
+#[tauri::command]
+pub fn history_clear(app: AppHandle, window: tauri::WebviewWindow) -> Result<(), String> {
+    crate::require_window(&window, &["main"])?;
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let _ = fs::remove_file(path(&app));
+    Ok(())
 }
 
 #[tauri::command]
-pub fn history_clear_older_than(app: AppHandle, days: u32) -> Result<usize, String> {
+pub fn history_clear_older_than(app: AppHandle, window: tauri::WebviewWindow, days: u32) -> Result<usize, String> {
+    crate::require_window(&window, &["main"])?;
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut entries = read(&app);
     let original_len = entries.len();
@@ -180,7 +188,8 @@ pub fn history_clear_older_than(app: AppHandle, days: u32) -> Result<usize, Stri
 }
 
 #[tauri::command]
-pub fn history_clear_matches(app: AppHandle, query: String) -> Result<usize, String> {
+pub fn history_clear_matches(app: AppHandle, window: tauri::WebviewWindow, query: String) -> Result<usize, String> {
+    crate::require_window(&window, &["main"])?;
     let needle = query.trim().to_lowercase();
     if needle.is_empty() {
         return Ok(0);

@@ -88,7 +88,10 @@ fn valid_id(id: &str) -> bool {
 }
 
 #[tauri::command]
-pub fn device_id(app: AppHandle) -> String { install_id(&app) }
+pub fn device_id(app: AppHandle, window: tauri::WebviewWindow) -> Result<String, String> {
+    crate::require_window(&window, &["main"])?;
+    Ok(install_id(&app))
+}
 
 fn body(id: &str, share_name: bool, name: impl FnOnce() -> String) -> serde_json::Value {
     let mut value = serde_json::json!({

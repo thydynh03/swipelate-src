@@ -73,7 +73,8 @@ pub fn push(cards: &mut Vec<Card>, card: Card) {
 }
 
 #[tauri::command]
-pub fn vocab_add(app: AppHandle, mut card: Card) -> Result<(), String> {
+pub fn vocab_add(app: AppHandle, window: tauri::WebviewWindow, mut card: Card) -> Result<(), String> {
+    crate::require_window(&window, &["main", "popup"])?;
     card.front = card.front.trim().to_string();
     if card.front.is_empty() {
         return Err(crate::i18n::text("Không có nội dung để lưu", "There is no content to save").into());
@@ -92,7 +93,8 @@ pub fn vocab_add(app: AppHandle, mut card: Card) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn vocab_list(app: AppHandle) -> Result<Vec<Card>, String> {
+pub fn vocab_list(app: AppHandle, window: tauri::WebviewWindow) -> Result<Vec<Card>, String> {
+    crate::require_window(&window, &["main"])?;
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let cards = read(&app)?;
     if cache().lock().is_none() {
@@ -102,7 +104,8 @@ pub fn vocab_list(app: AppHandle) -> Result<Vec<Card>, String> {
 }
 
 #[tauri::command]
-pub fn vocab_remove(app: AppHandle, front: String, to: String) -> Result<(), String> {
+pub fn vocab_remove(app: AppHandle, window: tauri::WebviewWindow, front: String, to: String) -> Result<(), String> {
+    crate::require_window(&window, &["main", "popup"])?;
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut cards = read(&app)?;
     cards.retain(|c| !same(c, &front, &to));
@@ -116,7 +119,8 @@ pub fn vocab_remove(app: AppHandle, front: String, to: String) -> Result<(), Str
 }
 
 #[tauri::command]
-pub fn vocab_has(app: AppHandle, front: String, to: String) -> Result<bool, String> {
+pub fn vocab_has(app: AppHandle, window: tauri::WebviewWindow, front: String, to: String) -> Result<bool, String> {
+    crate::require_window(&window, &["main", "popup"])?;
     let key = (front.trim().to_lowercase(), to);
     {
         let cache_guard = cache().lock();
@@ -132,7 +136,8 @@ pub fn vocab_has(app: AppHandle, front: String, to: String) -> Result<bool, Stri
 }
 
 #[tauri::command]
-pub fn vocab_clear_matches(app: AppHandle, query: String) -> Result<usize, String> {
+pub fn vocab_clear_matches(app: AppHandle, window: tauri::WebviewWindow, query: String) -> Result<usize, String> {
+    crate::require_window(&window, &["main"])?;
     let needle = query.trim().to_lowercase();
     if needle.is_empty() {
         return Ok(0);
@@ -151,7 +156,8 @@ pub fn vocab_clear_matches(app: AppHandle, query: String) -> Result<usize, Strin
 
 /// Exports cards to CSV format suitable for Anki, Quizlet, or Excel.
 #[tauri::command]
-pub fn vocab_export_csv(app: AppHandle) -> Result<String, String> {
+pub fn vocab_export_csv(app: AppHandle, window: tauri::WebviewWindow) -> Result<String, String> {
+    crate::require_window(&window, &["main"])?;
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let cards = read(&app)?;
     let mut csv = String::from("Front,Back,Detail,From,To,Date\n");
@@ -188,7 +194,8 @@ fn chrono_like_date(unix_secs: u64) -> String {
 }
 
 #[tauri::command]
-pub fn vocab_import_cards(app: AppHandle, new_cards: Vec<Card>) -> Result<usize, String> {
+pub fn vocab_import_cards(app: AppHandle, window: tauri::WebviewWindow, new_cards: Vec<Card>) -> Result<usize, String> {
+    crate::require_window(&window, &["main"])?;
     if new_cards.is_empty() {
         return Ok(0);
     }

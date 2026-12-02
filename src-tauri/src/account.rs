@@ -37,7 +37,8 @@ fn remember(app: &AppHandle, email: &str, token: &str) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub async fn account_start(app: AppHandle, email: String) -> Result<(), String> {
+pub async fn account_start(app: AppHandle, window: tauri::WebviewWindow, email: String) -> Result<(), String> {
+    crate::require_window(&window, &["main"])?;
     let ui = ui(&app);
     let email = email.trim().to_lowercase();
     if !email.contains('@') || email.len() > 254 {
@@ -47,7 +48,8 @@ pub async fn account_start(app: AppHandle, email: String) -> Result<(), String> 
 }
 
 #[tauri::command]
-pub async fn account_verify(app: AppHandle, email: String, code: String) -> Result<pro::Account, String> {
+pub async fn account_verify(app: AppHandle, window: tauri::WebviewWindow, email: String, code: String) -> Result<pro::Account, String> {
+    crate::require_window(&window, &["main"])?;
     let ui = ui(&app);
     let email = email.trim().to_lowercase();
     let (token, signed_out) = pro::verify(&email, &code, &ui).await.map_err(|e| e.to_string())?;
@@ -58,7 +60,8 @@ pub async fn account_verify(app: AppHandle, email: String, code: String) -> Resu
 }
 
 #[tauri::command]
-pub async fn account_me(app: AppHandle) -> Result<pro::Account, String> {
+pub async fn account_me(app: AppHandle, window: tauri::WebviewWindow) -> Result<pro::Account, String> {
+    crate::require_window(&window, &["main"])?;
     let token = token(&app)?;
     // Refreshing the account (after paying, for one) also refreshes what it may use.
     crate::features::forget();
@@ -66,7 +69,8 @@ pub async fn account_me(app: AppHandle) -> Result<pro::Account, String> {
 }
 
 #[tauri::command]
-pub async fn account_logout(app: AppHandle) -> Result<(), String> {
+pub async fn account_logout(app: AppHandle, window: tauri::WebviewWindow) -> Result<(), String> {
+    crate::require_window(&window, &["main"])?;
     if let Ok(token) = token(&app) {
         // Signed out here even when the server cannot be reached.
         if let Err(error) = pro::logout(&token, &ui(&app)).await {
@@ -78,7 +82,8 @@ pub async fn account_logout(app: AppHandle) -> Result<(), String> {
 
 /// Applies a promo code such as "swipelate2026" (3 days of Pro).
 #[tauri::command]
-pub async fn account_redeem(app: AppHandle, code: String) -> Result<pro::Account, String> {
+pub async fn account_redeem(app: AppHandle, window: tauri::WebviewWindow, code: String) -> Result<pro::Account, String> {
+    crate::require_window(&window, &["main"])?;
     let token = token(&app)?;
     let ui = ui(&app);
     if code.trim().is_empty() {
@@ -89,7 +94,8 @@ pub async fn account_redeem(app: AppHandle, code: String) -> Result<pro::Account
 
 /// Opens the payment page for `plan` ("month", "year" or "topup") in the browser.
 #[tauri::command]
-pub async fn account_checkout(app: AppHandle, plan: String) -> Result<(), String> {
+pub async fn account_checkout(app: AppHandle, window: tauri::WebviewWindow, plan: String) -> Result<(), String> {
+    crate::require_window(&window, &["main"])?;
     let token = token(&app)?;
     let ui = ui(&app);
     let url = pro::checkout(&token, &plan, &ui).await.map_err(|e| e.to_string())?;

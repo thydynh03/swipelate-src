@@ -1,13 +1,11 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Capability for the settings window and the popup",
-  "windows": ["main", "popup", "capture", "clipboard", "update"],
+  "description": "Capability for the main settings window",
+  "windows": ["main"],
   "permissions": [
     "core:default",
     "core:window:allow-set-theme",
-    "core:window:allow-close",
-    "core:window:allow-start-resize-dragging",
     "opener:default",
     "autostart:allow-enable",
     "autostart:allow-disable",
