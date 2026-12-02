@@ -215,3 +215,43 @@ test("minuteCounter evicts oldest entry at 5000 cap instead of clearing active l
   // Oldest key was evicted so its counter reset.
   assert.equal(limit("filler-0", now), false);
 });
+
+test("OTP_DAILY_CAP returns the same 429 for existing and new emails without leaking existence", async () => {
+  const { sqlite, DB } = database();
+  const today = new Date().toISOString().slice(0, 10);
+  sqlite.prepare("INSERT INTO users(id,email,created_at) VALUES(1,'exists@example.test',1)").run();
+  sqlite.prepare("INSERT INTO otp_daily(day,count) VALUES(?, 1)").run(today);
+
+  const env = { DB, OTP_DAILY_CAP: "1", MAIL_PROVIDER: "log" };
+  const rExisting = await start(request({ email: "exists@example.test" }, "192.0.2.246"), env);
+  const rNew = await start(request({ email: "brandnew@example.test" }, "192.0.2.247"), env);
+  assert.equal(rExisting.status, 429);
+  assert.equal(rNew.status, 429);
+  assert.deepEqual(await rExisting.json(), await rNew.json());
+});
+
+test("new Gmail account still receives trial while alias does not, and new account increments trial_networks once", async () => {
+  const { sqlite, DB } = database();
+  const now = Date.now();
+  const seedOtp = async (addr, code) => {
+    sqlite.prepare("INSERT OR REPLACE INTO otps VALUES (?, ?, ?, 0, ?)")
+      .run(addr, await sha256(`${addr}:${code}`), now + 600000, now);
+  };
+  await seedOtp("alice.smith@gmail.com", "111111");
+  const r1 = await verify(request({ email: "alice.smith@gmail.com", code: "111111" }, "192.0.2.248"), { DB });
+  assert.equal(r1.status, 200);
+  assert.equal(sqlite.prepare("SELECT trial_left FROM users WHERE email='alice.smith@gmail.com'").get().trial_left, 30);
+  assert.equal(sqlite.prepare("SELECT SUM(count) AS n FROM trial_networks").get().n, 1);
+
+  // Alias of the same Gmail gets 0 trial.
+  await seedOtp("alicesmith+promo@googlemail.com", "222222");
+  const r2 = await verify(request({ email: "alicesmith+promo@googlemail.com", code: "222222" }, "192.0.2.249"), { DB });
+  assert.equal(r2.status, 200);
+  assert.equal(sqlite.prepare("SELECT trial_left FROM users WHERE email='alicesmith+promo@googlemail.com'").get().trial_left, 0);
+
+  // Second sign-in for existing account never touches trial_networks.
+  await seedOtp("alice.smith@gmail.com", "333333");
+  const r3 = await verify(request({ email: "alice.smith@gmail.com", code: "333333" }, "192.0.2.250"), { DB });
+  assert.equal(r3.status, 200);
+  assert.equal(sqlite.prepare("SELECT SUM(count) AS n FROM trial_networks").get().n, 1);
+});

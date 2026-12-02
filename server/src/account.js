@@ -88,8 +88,7 @@ export async function start(request, env) {
   if (previous && now - previous.sent_at < RESEND_AFTER) {
     return json({ error: say(request, "code_just_sent") }, 429);
   }
-  const existing = await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(email).first();
-  if (!existing && !(await reserveOtpGlobal(env, now))) {
+  if (!(await reserveOtpGlobal(env, now))) {
     return json({ error: say(request, "otp_daily_cap") }, 429);
   }
   const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, "0");
@@ -103,7 +102,7 @@ export async function start(request, env) {
     await sendMail(env, codeMessage(email, code));
   } catch (error) {
     console.log(`mail failed: ${error.message}`);
-    if (!existing) await releaseOtpGlobal(env, now);
+    await releaseOtpGlobal(env, now);
     await env.DB.prepare("DELETE FROM otps WHERE email = ?").bind(email).run();
     return json({ error: say(request, "mail_failed") }, 502);
   }
@@ -141,20 +140,10 @@ export async function verify(request, env) {
     .bind(email, otp.code_hash, otp.sent_at, otp.expires_at).run();
   if (!claimed.meta.changes) return json({ error: say(request, "code_expired") }, 400);
 
-  const existing = await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(email).first();
-  let trialLeft = 0;
-  if (!existing) {
-    try {
-      trialLeft = await claimNewTrial(env, email, clientNetwork(request), now);
-    } catch {
-      console.log("trial claim failed");
-      trialLeft = 0;
-    }
-  }
   const token = randomToken();
   const device = String(body?.device ?? "").slice(0, 80);
-  const [, , dropped] = await env.DB.batch([
-    env.DB.prepare("INSERT OR IGNORE INTO users (email, trial_left, created_at) VALUES (?, ?, ?)").bind(email, trialLeft, now),
+  const [created, , dropped] = await env.DB.batch([
+    env.DB.prepare("INSERT OR IGNORE INTO users (email, trial_left, created_at) VALUES (?, 0, ?)").bind(email, now),
     env.DB.prepare(
       "INSERT INTO sessions (token_hash, user_id, device, created_at, last_seen) SELECT ?, id, ?, ?, ? FROM users WHERE email = ?",
     ).bind(await sha256(token), device, now, now, email),
@@ -164,6 +153,18 @@ export async function verify(request, env) {
         "(SELECT token_hash FROM sessions WHERE user_id = (SELECT id FROM users WHERE email = ?1) ORDER BY last_seen DESC, created_at DESC LIMIT ?2)",
     ).bind(email, MAX_DEVICES),
   ]);
+  if (created.meta?.changes === 1) {
+    let trialLeft = 0;
+    try {
+      trialLeft = await claimNewTrial(env, email, clientNetwork(request), now);
+    } catch {
+      console.log("trial claim failed");
+      trialLeft = 0;
+    }
+    if (trialLeft > 0) {
+      await env.DB.prepare("UPDATE users SET trial_left = ? WHERE email = ?").bind(trialLeft, email).run();
+    }
+  }
   return json({ token, signed_out: dropped.meta.changes ?? 0 });
 }
 

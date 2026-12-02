@@ -180,7 +180,7 @@ test('trial abuse: canonical Gmail, per-network cap, global OTP cap, existing us
   assert.equal(sqlite.prepare("SELECT trial_left FROM users WHERE email='nomig@example.com'").get().trial_left,30);
 });
 
-test('existing users bypass global OTP cap and unexpected trial claim errors degrade to 0 trial calls',async t=>{
+test('global OTP cap refuses existing and new users uniformly and unexpected trial claim errors degrade to 0 trial calls',async t=>{
   const {sqlite,DB}=database();
   const now=Date.UTC(2026,11,1,12,0,0);
   t.mock.method(Date,'now',()=>now);
@@ -193,11 +193,11 @@ test('existing users bypass global OTP cap and unexpected trial claim errors deg
   const logs=[];
   t.mock.method(console,'log',(msg)=>logs.push(String(msg)));
 
-  // Existing user succeeds even before and after the global cap is exhausted.
+  // Both new and existing emails get the same 429 once the global cap is exhausted (no email enumeration).
   assert.equal((await post(start,{email:'new1@example.com'},'198.51.100.1')).status,200);
   assert.equal((await post(start,{email:'new2@example.com'},'198.51.100.2')).status,429);
-  assert.equal((await post(start,{email:'existing@example.com'},'198.51.100.3')).status,200);
-  assert.ok(sqlite.prepare("SELECT sent_at FROM otps WHERE email='existing@example.com'").get());
+  assert.equal((await post(start,{email:'existing@example.com'},'198.51.100.3')).status,429);
+  assert.equal(sqlite.prepare("SELECT sent_at FROM otps WHERE email='existing@example.com'").get(),undefined);
 
   // Unexpected D1 error in claimNewTrial does not fail sign-in; account gets 0 trial calls and fixed log only.
   const newEmail='broken-claim@example.com';

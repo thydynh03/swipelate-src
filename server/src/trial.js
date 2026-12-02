@@ -50,14 +50,14 @@ export async function reserveOtpGlobal(env, now = Date.now()) {
   }
 }
 
-async function hasExistingGmailUser(env, canonical) {
+async function hasExistingGmailUser(env, canonical, excludeEmail = "") {
   const row = await env.DB.prepare(
-    "SELECT 1 FROM users WHERE (lower(email) LIKE '%@gmail.com' OR lower(email) LIKE '%@googlemail.com') " +
+    "SELECT 1 FROM users WHERE lower(email) != ? AND (lower(email) LIKE '%@gmail.com' OR lower(email) LIKE '%@googlemail.com') " +
       "AND replace(CASE WHEN instr(substr(lower(email), 1, instr(email, '@') - 1), '+') > 0 " +
       "THEN substr(lower(email), 1, instr(substr(lower(email), 1, instr(email, '@') - 1), '+') - 1) " +
       "ELSE substr(lower(email), 1, instr(email, '@') - 1) END, '.', '') || '@gmail.com' = ? LIMIT 1",
   )
-    .bind(canonical)
+    .bind(excludeEmail.trim().toLowerCase(), canonical)
     .first();
   return !!row;
 }
@@ -78,7 +78,7 @@ export async function claimNewTrial(env, email, network, now = Date.now()) {
     if (canon) {
       const seen = await env.DB.prepare("SELECT 1 FROM trial_claims WHERE canonical = ?").bind(canon).first();
       if (seen) return 0;
-      if (await hasExistingGmailUser(env, canon)) {
+      if (await hasExistingGmailUser(env, canon, email)) {
         await env.DB.prepare("INSERT OR IGNORE INTO trial_claims (canonical, created_at) VALUES (?, ?)").bind(canon, now).run();
         return 0;
       }
