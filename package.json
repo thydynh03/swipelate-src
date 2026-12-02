@@ -2,7 +2,7 @@
   "name": "swipelate",
   "private": true,
   "license": "UNLICENSED",
-  "version": "0.1.43",
+  "version": "0.1.44",
   "type": "module",
   "scripts": {
     "test:scripts": "node --experimental-strip-types --test scripts/*.test.mjs scripts/*.test.mts",
