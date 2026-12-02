@@ -299,3 +299,106 @@ CREATE TABLE IF NOT EXISTS topup_credits (
   payment_id INTEGER PRIMARY KEY REFERENCES payments(id),
   month TEXT
 );
+
+-- Device nicknames, per-device release channels and global stable rollout.
+CREATE TABLE IF NOT EXISTS device_names (
+  device_id TEXT PRIMARY KEY,
+  nickname TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS device_names_audit (
+  id INTEGER PRIMARY KEY,
+  request_id TEXT NOT NULL UNIQUE,
+  actor TEXT NOT NULL,
+  target TEXT NOT NULL,
+  before_value TEXT NOT NULL,
+  after_value TEXT NOT NULL,
+  at INTEGER NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS device_names_no_update BEFORE UPDATE ON device_names_audit
+BEGIN SELECT RAISE(ABORT,'device names audit is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS device_names_no_delete BEFORE DELETE ON device_names_audit
+BEGIN SELECT RAISE(ABORT,'device names audit is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS device_names_apply AFTER INSERT ON device_names_audit
+BEGIN
+  INSERT INTO device_names VALUES(NEW.target,NEW.after_value,NEW.at)
+  ON CONFLICT(device_id) DO UPDATE SET nickname=excluded.nickname,updated_at=excluded.updated_at;
+END;
+
+CREATE TABLE IF NOT EXISTS device_release (
+  device_id TEXT PRIMARY KEY,
+  tag TEXT NOT NULL,
+  note TEXT,
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS device_release_audit (
+  id INTEGER PRIMARY KEY,
+  request_id TEXT NOT NULL UNIQUE,
+  actor TEXT NOT NULL,
+  action TEXT NOT NULL CHECK(action IN ('set','clear')),
+  target TEXT NOT NULL,
+  reason TEXT NOT NULL CHECK(length(trim(reason)) BETWEEN 1 AND 500),
+  before_value TEXT NOT NULL,
+  after_value TEXT NOT NULL,
+  at INTEGER NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS device_release_audit_no_update BEFORE UPDATE ON device_release_audit
+BEGIN SELECT RAISE(ABORT,'device release audit is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS device_release_audit_no_delete BEFORE DELETE ON device_release_audit
+BEGIN SELECT RAISE(ABORT,'device release audit is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS device_release_apply AFTER INSERT ON device_release_audit WHEN NEW.action='set'
+BEGIN
+  INSERT INTO device_release(device_id,tag,note,updated_at) VALUES(NEW.target,NEW.after_value,NEW.reason,NEW.at)
+  ON CONFLICT(device_id) DO UPDATE SET tag=excluded.tag,note=excluded.note,updated_at=excluded.updated_at;
+END;
+CREATE TRIGGER IF NOT EXISTS device_release_clear AFTER INSERT ON device_release_audit WHEN NEW.action='clear'
+BEGIN DELETE FROM device_release WHERE device_id=NEW.target; END;
+
+CREATE TABLE IF NOT EXISTS release_rollout (
+  id INTEGER PRIMARY KEY CHECK(id=1),
+  tag TEXT NOT NULL,
+  request_id TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS release_rollout_audit (
+  id INTEGER PRIMARY KEY,
+  request_id TEXT NOT NULL UNIQUE,
+  actor TEXT NOT NULL,
+  action TEXT NOT NULL CHECK(action IN ('promote','rollback')),
+  reason TEXT NOT NULL CHECK(length(trim(reason)) BETWEEN 1 AND 500),
+  before_value TEXT NOT NULL,
+  after_value TEXT NOT NULL,
+  github INTEGER NOT NULL CHECK(github IN (0,1)),
+  at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS release_rollout_result (
+  request_id TEXT PRIMARY KEY REFERENCES release_rollout_audit(request_id),
+  status TEXT NOT NULL CHECK(status IN ('synced','manual','failed')),
+  at INTEGER NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS release_rollout_audit_no_update BEFORE UPDATE ON release_rollout_audit
+BEGIN SELECT RAISE(ABORT,'release rollout audit is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS release_rollout_audit_no_delete BEFORE DELETE ON release_rollout_audit
+BEGIN SELECT RAISE(ABORT,'release rollout audit is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS release_rollout_result_no_update BEFORE UPDATE ON release_rollout_result
+BEGIN SELECT RAISE(ABORT,'release rollout result is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS release_rollout_result_no_delete BEFORE DELETE ON release_rollout_result
+BEGIN SELECT RAISE(ABORT,'release rollout result is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS release_rollout_serialize BEFORE INSERT ON release_rollout_audit
+WHEN NOT EXISTS(SELECT 1 FROM release_rollout_audit WHERE request_id=NEW.request_id)
+  AND EXISTS(SELECT 1 FROM release_rollout_audit a LEFT JOIN release_rollout_result r USING(request_id) WHERE r.request_id IS NULL)
+BEGIN SELECT RAISE(ABORT,'rollout pending'); END;
+CREATE TRIGGER IF NOT EXISTS release_rollout_apply AFTER INSERT ON release_rollout_audit
+BEGIN
+  INSERT INTO release_rollout(id,tag,request_id) VALUES(1,NEW.after_value,NEW.request_id)
+  ON CONFLICT(id) DO UPDATE SET tag=excluded.tag,request_id=excluded.request_id;
+END;
+
+-- Query and retention indexes.
+CREATE INDEX IF NOT EXISTS usage_daily_day ON usage_daily (day);
+CREATE INDEX IF NOT EXISTS users_created_at ON users (created_at);
+CREATE INDEX IF NOT EXISTS payments_status_paid_at ON payments (status, paid_at);
+CREATE INDEX IF NOT EXISTS visitors_kind_id_at ON visitors (kind, id, at);
+CREATE INDEX IF NOT EXISTS redemptions_code_at ON redemptions (code, at);
+CREATE INDEX IF NOT EXISTS sessions_last_seen ON sessions (last_seen);
+CREATE INDEX IF NOT EXISTS admin_sessions_expires_at ON admin_sessions (expires_at);
+CREATE INDEX IF NOT EXISTS otps_expires_at ON otps (expires_at);

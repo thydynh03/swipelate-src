@@ -12,6 +12,8 @@ async function setup(migrate = true) {
  if (migrate) {
   const sql = readFileSync(new URL("../release-rollout.sql", import.meta.url), "utf8");
   sqlite.exec(sql); sqlite.exec(sql);
+ } else {
+  sqlite.exec("DROP TABLE IF EXISTS release_rollout_result; DROP TABLE IF EXISTS release_rollout_audit; DROP TABLE IF EXISTS release_rollout;");
  }
  sqlite.prepare("INSERT INTO admin_sessions VALUES(?,?,?)").run(await sha256(token), Date.now(), Date.now()+60000);
  const ip = "203.0.113." + (++address);

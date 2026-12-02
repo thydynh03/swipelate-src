@@ -3,7 +3,7 @@
 // - tài khoản và gói Pro cho Trau chuốt: /auth/*, /me, /polish, /billing/*;
 // - form liên hệ trên web: POST /contact, đọc trong trang quản trị.
 import { CORS, adminCorsOrigin, dailySender, json, minuteCounter, network, noStoreJson } from "./util.js";
-import { SESSION_TTL_MS, logout, me, redeem, start, verify } from "./account.js";
+import { logout, me, redeem, start, verify } from "./account.js";
 import { mobilePolish, polish } from "./polish.js";
 import { mobileLanguages, mobileTranslate } from "./mobile.js";
 import { checkout, webhook } from "./billing.js";
@@ -18,7 +18,7 @@ import { publicPlans, listPlans, savePlan, extrasAudit, signOutDevices } from ".
 import { health } from "./ai-health.js";
 import { contact } from "./contact.js";
 import * as features from "./features.js";
-import { cleanupMobileUsage, cleanupPolishLogs } from "./retention.js";
+import { cleanupExpiredTables, cleanupMobileUsage, cleanupPolishLogs } from "./retention.js";
 import { sendExpiryReminders } from "./expiry-reminder.js";
 
 const KINDS = new Set(["app", "web"]);
@@ -160,11 +160,7 @@ export default {
     } catch {
       console.log("Expiry reminder failed");
     }
-    try {
-      await env.DB.prepare("DELETE FROM sessions WHERE last_seen < ?").bind(Date.now() - SESSION_TTL_MS).run();
-    } catch {
-      console.log("Session retention cleanup failed");
-    }
+    await cleanupExpiredTables(env);
   },
   async fetch(request, env) {
     const url = new URL(request.url);

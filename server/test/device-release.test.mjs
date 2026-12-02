@@ -11,6 +11,8 @@ async function setup(migrate = true) {
  if (migrate) {
    const sql = readFileSync(new URL("../device-release.sql", import.meta.url), "utf8");
    sqlite.exec(sql); sqlite.exec(sql);
+ } else {
+   sqlite.exec("DROP TABLE IF EXISTS device_release; DROP TABLE IF EXISTS device_release_audit;");
  }
  sqlite.prepare("INSERT INTO admin_sessions VALUES(?,?,?)").run(await sha256(token), Date.now(), Date.now()+60000);
  const ip = "198.51.100." + (++address);

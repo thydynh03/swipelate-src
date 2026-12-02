@@ -229,3 +229,32 @@ test("Claude and Resend requests carry AbortSignal timeouts and contact strips n
  assert.ok(sentMailBody && !/[\r\n]/.test(sentMailBody.subject));
  assert.match(sentMailBody.subject, /Alice Bcc: evil@example\.com/);
 });
+
+test("fresh schema includes all tables and indexes, scheduled cleans expired tables, and quota skips topup writes", async () => {
+ const {sqlite,DB}=database(), now=Date.now();
+ for (const table of ["device_names","device_names_audit","device_release","device_release_audit","release_rollout","release_rollout_audit","release_rollout_result"]) {
+  assert.ok(sqlite.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(table), `missing table ${table}`);
+ }
+ for (const idx of ["usage_daily_day","users_created_at","payments_status_paid_at","visitors_kind_id_at","redemptions_code_at","sessions_last_seen","admin_sessions_expires_at","otps_expires_at"]) {
+  assert.ok(sqlite.prepare("SELECT name FROM sqlite_master WHERE type='index' AND name=?").get(idx), `missing index ${idx}`);
+ }
+
+ // quota() must not write to topup_credits when user has no paid top-ups.
+ sqlite.prepare("INSERT INTO users(id,email,pro_until,created_at) VALUES(88,'notopup@example.test',?,?)").run(now+86400000,now);
+ const writes = [];
+ const spyDB = {...DB, prepare(sql) { if (/^\s*(INSERT|UPDATE|DELETE)/i.test(sql)) writes.push(sql); return DB.prepare(sql); }};
+ const q = await quota({DB: spyDB}, {id:88, pro_until: now+86400000, trial_left: 0}, now, false);
+ assert.equal(q.extra, 0);
+ assert.deepEqual(writes, []);
+
+ // scheduled() cleans usage_daily (>7d), expired admin_sessions, expired otps, old contact_messages (>180d).
+ sqlite.prepare("INSERT INTO usage_daily VALUES(88,'2020-01-01',5)").run();
+ sqlite.prepare("INSERT INTO admin_sessions VALUES('old-admin',0,?)").run(now-1000);
+ sqlite.prepare("INSERT INTO otps VALUES('old@example.test','h',?,0,0)").run(now-1000);
+ sqlite.prepare("INSERT INTO contact_messages(at,topic,name,email,message,version,lang,sender,status) VALUES(?,'bug','','','old msg','','vi','s','done')").run(now-200*86400000);
+ await worker.scheduled({}, {DB});
+ assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM usage_daily").get().n, 0);
+ assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM admin_sessions WHERE token_hash='old-admin'").get().n, 0);
+ assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM otps WHERE email='old@example.test'").get().n, 0);
+ assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM contact_messages").get().n, 0);
+});

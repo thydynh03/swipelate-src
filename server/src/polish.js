@@ -8,7 +8,7 @@
 
 import { describe, sessionUser } from "./account.js";
 import { category, providerError, recordHealth, unavailable } from "./ai-health.js";
-import { cost, day, quota, record, reserve, settle, weight } from "./quota.js";
+import { cost, quota, record, reserve, settle, weight } from "./quota.js";
 import { proOnly } from "./features.js";
 import { say, text as message, uiOf } from "./messages.js";
 import { json, limited, minuteCounter, readJson } from "./util.js";
@@ -253,8 +253,6 @@ async function runPolish(request, env) {
   )
     .bind(user.id, now, result.input_tokens, result.output_tokens)
     .run();
-  await env.DB.prepare("DELETE FROM usage_daily WHERE rowid IN (SELECT rowid FROM usage_daily WHERE day < ? LIMIT 100)")
-    .bind(day(now - 7 * 86400000)).run();
   const fresh = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(user.id).first();
   const { remaining, daily_left } = await describe(env, fresh, now, open);
   return json({ ...result.polished, remaining, daily_left, weight: w });
