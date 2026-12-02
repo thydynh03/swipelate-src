@@ -54,6 +54,7 @@ void main() {
     for (final body in ['{"error":"Not found"}', 'Not found']) {
       final api = SwipelateApi(
         client: MockClient((request) async {
+          if (request.method == 'OPTIONS') return http.Response('', 200);
           expect(request.headers['Accept-Language'], 'vi');
           return http.Response(body, 404);
         }),
@@ -84,6 +85,7 @@ void main() {
       final promoBodies = <Json>[];
       final api = SwipelateApi(
         client: MockClient((request) async {
+          if (request.method == 'OPTIONS') return http.Response('', 200);
           Json body;
           switch (request.url.path) {
             case '/me':

@@ -9,5 +9,13 @@ export 'app.dart' show SwipelateApp;
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final preferences = await SharedPreferences.getInstance();
-  runApp(SwipelateApp(preferences: preferences, api: SwipelateApi()));
+  runApp(
+    SwipelateApp(
+      preferences: preferences,
+      api: SwipelateApi(),
+      quick:
+          WidgetsBinding.instance.platformDispatcher.defaultRouteName ==
+          '/quick',
+    ),
+  );
 }

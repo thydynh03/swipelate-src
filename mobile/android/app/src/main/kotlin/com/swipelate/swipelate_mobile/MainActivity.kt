@@ -4,19 +4,25 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.speech.tts.TextToSpeech
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.Executors
+import java.util.Locale
 
-class MainActivity : FlutterActivity() {
+open class MainActivity : FlutterActivity() {
     private val worker = Executors.newSingleThreadExecutor()
     private var channel: MethodChannel? = null
     private var ready = false
     private var shareGeneration = 0L
     private var pending: Map<String, String>? = null
+    private var canReplace = false
+    private var tts: TextToSpeech? = null
+    private var speechReady = false
+    private var speechResult: MethodChannel.Result? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -37,6 +43,36 @@ class MainActivity : FlutterActivity() {
                         result.success(null)
                         finish()
                     }
+                    "replaceText" -> {
+                        val text = call.argument<String>("text")
+                        if (!canReplace || text == null) {
+                            result.error("readonly", "Ứng dụng nguồn không cho phép thay thế.", null)
+                        } else {
+                            setResult(RESULT_OK, Intent().putExtra(Intent.EXTRA_PROCESS_TEXT, text))
+                            result.success(null)
+                            finish()
+                        }
+                    }
+                    "openInApp" -> {
+                        val text = call.argument<String>("text") ?: ""
+                        startActivity(Intent(this@MainActivity, MainActivity::class.java).apply {
+                            action = "com.swipelate.OPEN_TEXT"
+                            putExtra(Intent.EXTRA_TEXT, text)
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                        })
+                        result.success(null)
+                        finish()
+                    }
+                    "shareText" -> {
+                        val text = call.argument<String>("text") ?: ""
+                        startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, text)
+                        }, "Chia sẻ bản dịch"))
+                        result.success(null)
+                    }
+                    "speakText" -> speak(call.argument<String>("text") ?: "",
+                        call.argument<String>("language") ?: "vi", result)
                     else -> result.notImplemented()
                 }
             }
@@ -45,13 +81,17 @@ class MainActivity : FlutterActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         receive(intent)
     }
 
     private fun receive(intent: Intent) {
         val generation = ++shareGeneration
+        canReplace = intent.action == Intent.ACTION_PROCESS_TEXT &&
+            !intent.getBooleanExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, true)
         when (intent.action) {
             Intent.ACTION_PROCESS_TEXT -> deliverText(intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT))
+            "com.swipelate.OPEN_TEXT" -> deliverText(intent.getCharSequenceExtra(Intent.EXTRA_TEXT))
             Intent.ACTION_SEND -> {
                 if (intent.type?.startsWith("image/") == true) {
                     val uri = if (Build.VERSION.SDK_INT >= 33) {
@@ -112,14 +152,49 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun deliver(payload: Map<String, String>) {
-        if (ready) channel?.invokeMethod("sharedContent", payload)
+        val content = payload + ("canReplace" to canReplace.toString())
+        if (ready) channel?.invokeMethod("sharedContent", content)
         else {
             pending?.get("image")?.let { File(it).delete() }
-            pending = payload
+            pending = content
+        }
+    }
+
+    private fun speak(text: String, language: String, result: MethodChannel.Result) {
+        if (speechResult != null) {
+            result.error("busy", "Đang chuẩn bị giọng đọc. Hãy thử lại.", null)
+            return
+        }
+        fun play() {
+            val status = tts?.setLanguage(Locale.forLanguageTag(language))
+            if (status == null || status < TextToSpeech.LANG_AVAILABLE) {
+                result.error("language", "Thiết bị chưa có giọng đọc cho ngôn ngữ này.", null)
+            } else if (tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "translation") == TextToSpeech.ERROR) {
+                result.error("speech", "Không phát được giọng đọc.", null)
+            } else result.success(null)
+        }
+        if (speechReady) { play(); return }
+        speechResult = result
+        tts = TextToSpeech(this) { status ->
+            runOnUiThread {
+                if (speechResult == null) return@runOnUiThread
+                speechResult = null
+                speechReady = status == TextToSpeech.SUCCESS
+                if (speechReady) play()
+                else {
+                    tts?.shutdown()
+                    tts = null
+                    result.error("speech", "Thiết bị chưa có dịch vụ đọc văn bản.", null)
+                }
+            }
         }
     }
 
     override fun onDestroy() {
+        speechResult?.error("closed", "Đã đóng trình đọc.", null)
+        speechResult = null
+        tts?.stop()
+        tts?.shutdown()
         pending?.get("image")?.let { File(it).delete() }
         channel?.setMethodCallHandler(null)
         worker.shutdown()

@@ -90,6 +90,30 @@ class SwipelateApi {
     };
   }
 
+  /// Worker checks MOBILE_POLISH before OPTIONS; this probe sends no text,
+  /// credentials or OTP and does not invoke the polish provider.
+  Future<bool> mobilePolishAvailable() async {
+    try {
+      final response = await _client
+          .send(
+            http.Request('OPTIONS', Uri.parse('$apiEndpoint/v1/mobile/polish')),
+          )
+          .timeout(const Duration(seconds: 8));
+      await response.stream.drain<void>();
+      if (response.statusCode == 404) return false;
+      if (response.statusCode >= 200 && response.statusCode < 300) return true;
+      throw const ApiError(
+        'Chưa kiểm tra được dịch vụ trau chuốt. Hãy thử lại.',
+      );
+    } on ApiError {
+      rethrow;
+    } on Exception {
+      throw const ApiError(
+        'Chưa kiểm tra được dịch vụ trau chuốt. Hãy thử lại.',
+      );
+    }
+  }
+
   Future<List<Translation>> translate(
     List<String> items, {
     String source = 'auto',
@@ -100,6 +124,9 @@ class SwipelateApi {
         '/v1/mobile/translate',
         body: {'items': items, 'source': source, 'target': target},
       );
+      if (data['translations'] is! List) {
+        throw const ApiError('Dịch vụ trả kết quả không hợp lệ.', 502);
+      }
       final results = (data['translations'] as List)
           .cast<Json>()
           .map(Translation.fromJson)
@@ -131,7 +158,7 @@ class SwipelateApi {
     String source,
     String target,
   ) async {
-    if (!await modelsReady()) throw const ApiError('Cần tải gói Anh ↔ Việt.');
+    if (!await modelsReady()) throw const ApiError('Cần tải gói Anh – Việt.');
     final identifier = LanguageIdentifier(confidenceThreshold: 0.4);
     final translators = <String, OnDeviceTranslator>{};
     try {
@@ -142,7 +169,7 @@ class SwipelateApi {
             : source;
         final to = target == 'auto' ? (from == 'vi' ? 'en' : 'vi') : target;
         if (!{'en', 'vi'}.contains(from) || !{'en', 'vi'}.contains(to)) {
-          throw const ApiError('Gói offline hiện hỗ trợ Anh ↔ Việt.');
+          throw const ApiError('Gói offline hiện hỗ trợ Anh – Việt hai chiều.');
         }
         final text = from == to
             ? value
