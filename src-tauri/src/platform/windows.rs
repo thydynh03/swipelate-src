@@ -648,6 +648,10 @@ pub fn hover_modifier_down() -> bool {
 
 const CAPTIONS_WINDOW: &str = "LiveCaptionsDesktopWindow";
 
+thread_local! {
+    static CAPTIONS_UIA: std::cell::RefCell<Option<UIAutomation>> = const { std::cell::RefCell::new(None) };
+}
+
 /// What Windows' own live captions (Win+Ctrl+L) show right now: the speech
 /// it recognised in the sound the computer plays. None while the feature is
 /// off or has nothing to show.
@@ -659,10 +663,22 @@ pub fn live_captions() -> Option<super::Caption> {
     use windows::Win32::UI::WindowsAndMessaging::FindWindowW;
 
     let handle = unsafe { FindWindowW(&HSTRING::from(CAPTIONS_WINDOW), None) }.ok().filter(|window| !window.0.is_null())?;
-    let automation = UIAutomation::new().ok()?;
-    let window = automation.element_from_handle(uiautomation::types::Handle::from(handle.0 as isize)).ok()?;
-    let condition = automation.create_property_condition(UIProperty::AutomationId, Variant::from("CaptionsTextBlock"), None).ok()?;
-    let text = window.find_first(TreeScope::Descendants, &condition).ok()?.get_name().ok()?;
+    let text = CAPTIONS_UIA.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        if slot.is_none() {
+            *slot = UIAutomation::new().ok();
+        }
+        let window = match slot.as_ref()?.element_from_handle(uiautomation::types::Handle::from(handle.0 as isize)) {
+            Ok(el) => el,
+            Err(_) => {
+                // Reinitialise thread-local UIA on COM error so subsequent ticks recover.
+                *slot = UIAutomation::new().ok();
+                slot.as_ref()?.element_from_handle(uiautomation::types::Handle::from(handle.0 as isize)).ok()?
+            }
+        };
+        let condition = slot.as_ref()?.create_property_condition(UIProperty::AutomationId, Variant::from("CaptionsTextBlock"), None).ok()?;
+        window.find_first(TreeScope::Descendants, &condition).ok()?.get_name().ok()
+    })?;
     // From the window itself: it may sit off the screen, where the accessibility tree reports no bounds.
     let mut bounds = windows::Win32::Foundation::RECT::default();
     unsafe { windows::Win32::UI::WindowsAndMessaging::GetWindowRect(handle, &mut bounds) }.ok()?;
@@ -679,7 +695,7 @@ fn captions_window() -> Option<HWND> {
 /// Far enough to the left to be on no screen.
 const CAPTIONS_AWAY: i32 = -30000;
 /// Where the captions window was before `hide_live_captions` moved it away.
-static CAPTIONS_HOME: std::sync::Mutex<Option<(i32, i32)>> = std::sync::Mutex::new(None);
+static CAPTIONS_HOME: parking_lot::Mutex<Option<(i32, i32)>> = parking_lot::Mutex::new(None);
 
 /// Moves the captions window off the screen, where it keeps listening, or
 /// back to where it was. Returns whether the window is now where asked.
@@ -687,7 +703,7 @@ pub fn hide_live_captions(hide: bool) -> bool {
     use windows::Win32::Foundation::RECT;
     use windows::Win32::UI::WindowsAndMessaging::{GetWindowRect, SWP_NOZORDER};
     let Some(window) = captions_window() else { return false };
-    let mut home = CAPTIONS_HOME.lock().unwrap();
+    let mut home = CAPTIONS_HOME.lock();
     let mut rect = RECT::default();
     let target = unsafe {
         if GetWindowRect(window, &mut rect).is_err() {

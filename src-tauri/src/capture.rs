@@ -613,12 +613,36 @@ fn align(tail: &[String], words: &[String]) -> Option<usize> {
     (best * 3 <= tail.len()).then(|| distance.iter().rposition(|d| *d == best)).flatten()
 }
 
+/// How long a failed live translation is suppressed before retrying (e.g. after 429).
+const LIVE_FAILURE_TTL: Duration = Duration::from_secs(12);
+
+enum LiveCacheEntry {
+    Ok(String),
+    Failed(Instant),
+}
+
+impl LiveCacheEntry {
+    fn is_fresh(&self, now: Instant) -> bool {
+        match self {
+            Self::Ok(_) => true,
+            Self::Failed(at) => now.saturating_duration_since(*at) < LIVE_FAILURE_TTL,
+        }
+    }
+
+    fn text(&self) -> Option<&str> {
+        match self {
+            Self::Ok(text) if !text.is_empty() => Some(text.as_str()),
+            _ => None,
+        }
+    }
+}
+
 /// What has been made of the captions so far: the speech is shown a piece at a
 /// time, each replacing the one before once it is said, as film subtitles change.
 /// The rest of a sentence joins the piece on screen while it fits, translated
 /// together so the translation keeps the sentence's sense.
 struct Listening {
-    cache: HashMap<String, String>,
+    cache: HashMap<String, LiveCacheEntry>,
     /// The last words shown, as `plain` makes them: where the new speech begins in the captions.
     tail: Vec<String>,
     /// The words still to be shown as last heard, and since when they have not changed.
@@ -692,14 +716,23 @@ impl Listening {
         let said = if grows { words[start.saturating_sub(shown)..start + count].join(" ") } else { said };
         // The full stop the captions add or take back changes nothing.
         let key = said.strip_suffix('.').unwrap_or(&said).to_string();
-        if !self.cache.contains_key(&key) {
-            if self.cache.len() > LIVE_CACHE {
-                self.cache.clear();
+        let translated = match self.cache.get(&key) {
+            Some(LiveCacheEntry::Ok(text)) => text.clone(),
+            Some(entry) if entry.is_fresh(now) => return self.text.clone(),
+            _ => {
+                if self.cache.len() > LIVE_CACHE {
+                    self.cache.clear();
+                }
+                let result = translate(&said);
+                if result.trim().is_empty() {
+                    self.cache.insert(key, LiveCacheEntry::Failed(now));
+                    return self.text.clone();
+                }
+                self.cache.insert(key, LiveCacheEntry::Ok(result.clone()));
+                result
             }
-            let translated = translate(&said);
-            self.cache.insert(key.clone(), translated);
-        }
-        self.text = self.cache[&key].clone();
+        };
+        self.text = translated;
         self.source = said;
         self.shown = now;
         let done = start + count;
@@ -773,11 +806,32 @@ const LISTEN_SETTLE: Duration = Duration::from_millis(600);
 /// Captions that have not changed for this long are taken off the screen.
 const LISTEN_SILENCE: Duration = Duration::from_secs(6);
 
+/// Runs an async translation without blocking teardown when `alive()` turns false.
+fn run_cancellable<T: Send + 'static>(
+    alive: impl Fn() -> bool,
+    future: impl std::future::Future<Output = T> + Send + 'static,
+) -> Option<T> {
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    let handle = tauri::async_runtime::spawn(async move {
+        let value = future.await;
+        let _ = tx.send(value);
+    });
+    while alive() {
+        match rx.recv_timeout(Duration::from_millis(30)) {
+            Ok(value) => return Some(value),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return None,
+        }
+    }
+    handle.abort();
+    None
+}
+
 fn listen(app: AppHandle, session: u64, screen: Rect) {
-    // Pin the foreground app profile for this listening session.
-    let settings = crate::effective(&app);
-    // Only the translation is wanted: the captions listen from outside the screen.
-    let hide = settings.listen_hide_captions && !DOWNLOADING.load(Ordering::SeqCst);
+    // Pin the foreground app profile for this listening session, while still
+    // picking up live changes to general settings.
+    let pinned_app = crate::remember_app();
+    let settings_now = || app.state::<crate::AppState>().settings.read().for_app(pinned_app.as_deref());
     let models = crate::engine::offline::models_dir(&app);
     let alive = || SESSION.load(Ordering::SeqCst) == session;
     let mut listening = Listening::new(Instant::now());
@@ -788,6 +842,9 @@ fn listen(app: AppHandle, session: u64, screen: Rect) {
     while alive() {
         std::thread::sleep(LISTEN_TICK);
         if !alive() { break; }
+        let settings = settings_now();
+        // Only the translation is wanted: the captions listen from outside the screen.
+        let hide = settings.listen_hide_captions && !DOWNLOADING.load(Ordering::SeqCst);
         if let Some(error) = platform::live_captions_error(session) {
             let _lifecycle = CAPTION_LIFECYCLE.lock();
             if alive() {
@@ -822,12 +879,21 @@ fn listen(app: AppHandle, session: u64, screen: Rect) {
         }
         let text = listening.hear(&caption.text, Instant::now(), |text| {
             let started = Instant::now();
-            let translated = tauri::async_runtime::block_on(crate::engine::translate_text(&settings, &models, text))
-                .map(|found| found.text)
-                .unwrap_or_default();
+            let req_settings = settings.clone();
+            let req_models = models.clone();
+            let req_text = text.to_string();
+            let translated = run_cancellable(&alive, async move {
+                crate::engine::translate_text(&req_settings, &req_models, &req_text).await
+            })
+            .and_then(|res| res.ok())
+            .map(|found| found.text)
+            .unwrap_or_default();
             log(format!("listen: {} chars in {} ms", text.chars().count(), started.elapsed().as_millis()));
             translated
         });
+        if !alive() {
+            break;
+        }
 
         // Room for a piece in large letters, a line and a half.
         let height = 96;
@@ -1045,7 +1111,7 @@ fn watch(
     screen: Rect,
     target: Rect,
     models: &Path,
-    cache: &Arc<Mutex<HashMap<String, String>>>,
+    cache: &Arc<Mutex<HashMap<String, LiveCacheEntry>>>,
     mut settings_now: impl FnMut() -> Settings,
     mut show: impl FnMut(Vec<Translated>),
 ) -> anyhow::Result<()> {
@@ -1130,10 +1196,12 @@ fn watch(
 
         let mut fresh: Vec<String> = Vec::new();
         {
+            let now_ts = Instant::now();
             let (cache, pending) = (cache.lock(), pending.lock());
             for block in &blocks {
                 let text = &block.text;
-                if wanted.contains(text) && !cache.contains_key(text) && !pending.contains(text) && !fresh.contains(text) {
+                let cached = cache.get(text).is_some_and(|entry| entry.is_fresh(now_ts));
+                if wanted.contains(text) && !cached && !pending.contains(text) && !fresh.contains(text) {
                     fresh.push(text.clone());
                 }
             }
@@ -1151,13 +1219,21 @@ fn watch(
                 translate_each(&settings, &models, fresh.clone(), session, |index, text| results[index] = Some(text)).await;
                 log(format!("live: {} new blocks by {} in {} ms", fresh.len(), settings.engine, started.elapsed().as_millis()));
                 {
+                    let finished = Instant::now();
                     let mut cache = cache.lock();
                     if cache.len() > LIVE_CACHE {
                         cache.clear();
                     }
-                    // A failed text is remembered as empty, so it is not sent again on every reading.
+                    // Failed texts back off briefly (LIVE_FAILURE_TTL) instead of being suppressed forever.
                     for (text, result) in fresh.iter().zip(results) {
-                        cache.insert(text.clone(), result.unwrap_or_default());
+                        match result.filter(|t| !t.trim().is_empty()) {
+                            Some(translated) => {
+                                cache.insert(text.clone(), LiveCacheEntry::Ok(translated));
+                            }
+                            None => {
+                                cache.insert(text.clone(), LiveCacheEntry::Failed(finished));
+                            }
+                        }
                     }
                 }
                 let mut pending = pending.lock();
@@ -1171,7 +1247,8 @@ fn watch(
         let frame: Vec<Translated> = {
             let cache = cache.lock();
             let place = |index: usize, block: &Block| {
-                let mut shown = translated(block, cache.get(&block.text)?, dx, dy)?;
+                let text = cache.get(&block.text).and_then(LiveCacheEntry::text)?;
+                let mut shown = translated(block, text, dx, dy)?;
                 if let Some((span, backdrop)) = spans.get(index).filter(|_| eager) {
                     (shown.x, shown.y, shown.width, shown.height) = (span.left + dx, span.top + dy, span.right - span.left, span.bottom - span.top);
                     shown.centred = true;
@@ -1576,5 +1653,71 @@ mod tests {
     fn distant_or_shifted_lines_stay_separate() {
         let blocks = paragraphs(vec![line(10, 10, "File"), line(10, 120, "Body text"), line(400, 144, "Side note")]);
         assert_eq!(blocks.len(), 3);
+    }
+
+    #[test]
+    fn live_cache_entry_expires_only_failures() {
+        let t0 = Instant::now();
+        let ok = LiveCacheEntry::Ok("Xin chào".into());
+        let failed = LiveCacheEntry::Failed(t0);
+        assert!(ok.is_fresh(t0 + Duration::from_secs(3600)));
+        assert_eq!(ok.text(), Some("Xin chào"));
+        assert!(failed.is_fresh(t0 + LIVE_FAILURE_TTL - Duration::from_millis(1)));
+        assert!(!failed.is_fresh(t0 + LIVE_FAILURE_TTL));
+        assert_eq!(failed.text(), None);
+    }
+
+    #[test]
+    fn listening_retries_transient_failure_after_ttl() {
+        let start = Instant::now();
+        let mut listening = Listening::new(start);
+        let mut calls = 0usize;
+        let caption = "Where were you last night";
+
+        // First call settles caption and fails (simulating 429).
+        assert_eq!(listening.hear(caption, start, |_| String::new()), "");
+        let at_fail = start + LISTEN_SETTLE + LISTEN_TICK;
+        let out1 = listening.hear(caption, at_fail, |_| {
+            calls += 1;
+            String::new()
+        });
+        assert_eq!(out1, "");
+        assert_eq!(calls, 1);
+
+        // Within LIVE_FAILURE_TTL, does not spam translate.
+        let out2 = listening.hear(caption, at_fail + Duration::from_secs(5), |_| {
+            calls += 1;
+            "<unexpected>".into()
+        });
+        assert_eq!(out2, "");
+        assert_eq!(calls, 1);
+
+        // Once LIVE_FAILURE_TTL elapses, retries and succeeds.
+        let out3 = listening.hear(caption, at_fail + LIVE_FAILURE_TTL + Duration::from_millis(100), |t| {
+            calls += 1;
+            format!("<{t}>")
+        });
+        assert_eq!(out3, "<Where were you last night>");
+        assert_eq!(calls, 2);
+    }
+
+    #[test]
+    fn run_cancellable_stops_immediately_when_alive_turns_false() {
+        let active = Arc::new(AtomicBool::new(true));
+        let killer = active.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(40));
+            killer.store(false, Ordering::SeqCst);
+        });
+        let started = Instant::now();
+        let res = run_cancellable(
+            || active.load(Ordering::SeqCst),
+            async {
+                tokio::time::sleep(Duration::from_secs(30)).await;
+                42
+            },
+        );
+        assert_eq!(res, None);
+        assert!(started.elapsed() < Duration::from_secs(2), "took {:?}", started.elapsed());
     }
 }
