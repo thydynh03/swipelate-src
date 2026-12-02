@@ -7,10 +7,51 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:swipelate_mobile/main.dart';
-import 'package:swipelate_mobile/reader.dart';
+import 'package:swipelate_mobile/services/reader_cache.dart';
 import 'package:swipelate_mobile/services.dart';
+import 'package:swipelate_mobile/theme/tokens.dart';
 
 void main() {
+  testWidgets('system theme changes preserve the draft and selected tab', (
+    tester,
+  ) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({});
+    final preferences = await SharedPreferences.getInstance();
+    final dispatcher = tester.binding.platformDispatcher;
+    dispatcher.platformBrightnessTestValue = Brightness.light;
+    addTearDown(dispatcher.clearPlatformBrightnessTestValue);
+    final api = SwipelateApi(
+      client: MockClient((_) async => http.Response('{"languages":[]}', 200)),
+    );
+    await tester.pumpWidget(SwipelateApp(preferences: preferences, api: api));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Keep this draft.');
+    await tester.tap(find.text('Trau chuốt'));
+    await tester.pumpAndSettle();
+
+    for (final brightness in [Brightness.dark, Brightness.light]) {
+      dispatcher.platformBrightnessTestValue = brightness;
+      await tester.pumpAndSettle();
+      final context = tester.element(find.byType(NavigationBar));
+      expect(Theme.of(context).brightness, brightness);
+      expect(
+        Theme.of(context).scaffoldBackgroundColor,
+        brightness == Brightness.dark ? AppColors.darkCanvas : AppColors.canvas,
+      );
+      expect(
+        tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
+        2,
+      );
+      expect(find.text('Gửi mã đăng nhập'), findsOneWidget);
+    }
+
+    await tester.tap(find.text('Dịch'));
+    await tester.pumpAndSettle();
+    expect(find.text('Keep this draft.'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('dịch nhanh rồi mở soạn phản hồi', (tester) async {
     tester.view.physicalSize = const Size(440, 930);
     tester.view.devicePixelRatio = 1;

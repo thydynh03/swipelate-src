@@ -5,22 +5,50 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:swipelate_mobile/main.dart';
+import 'package:swipelate_mobile/theme/tokens.dart';
 import 'package:swipelate_mobile/services.dart';
-import 'package:swipelate_mobile/translate.dart';
-import 'package:swipelate_mobile/writing.dart';
+import 'package:swipelate_mobile/widgets/language_button.dart';
+import 'package:swipelate_mobile/screens/writing_screen.dart';
 
 void main() {
-  test('dark surfaces and text retain readable contrast', () {
-    final dark = swipelateTheme(brightness: Brightness.dark);
-    expect(dark.brightness, Brightness.dark);
-    expect(dark.scaffoldBackgroundColor.computeLuminance(), lessThan(.05));
-    final contrast =
-        (dark.colorScheme.onSurface.computeLuminance() + .05) /
-        (dark.colorScheme.surface.computeLuminance() + .05);
-    expect(contrast, greaterThan(4.5));
-    expect(swipelateTheme().scaffoldBackgroundColor, paper);
-  });
+  for (final brightness in Brightness.values) {
+    test(
+      '$brightness surfaces, labels and accents retain readable contrast',
+      () {
+        final theme = swipelateTheme(brightness: brightness);
+        final scheme = theme.colorScheme;
+        double contrast(Color a, Color b) {
+          final values = [a.computeLuminance(), b.computeLuminance()]..sort();
+          return (values.last + .05) / (values.first + .05);
+        }
+
+        expect(theme.brightness, brightness);
+        for (final surface in [scheme.surface, scheme.surfaceContainer]) {
+          expect(
+            contrast(scheme.onSurface, surface),
+            greaterThanOrEqualTo(4.5),
+          );
+          expect(
+            contrast(scheme.onSurfaceVariant, surface),
+            greaterThanOrEqualTo(4.5),
+          );
+          expect(contrast(scheme.primary, surface), greaterThanOrEqualTo(4.5));
+          expect(contrast(scheme.error, surface), greaterThanOrEqualTo(4.5));
+        }
+        expect(
+          contrast(scheme.primary, scheme.onPrimary),
+          greaterThanOrEqualTo(4.5),
+        );
+        expect(
+          theme.scaffoldBackgroundColor,
+          brightness == Brightness.dark
+              ? AppColors.darkCanvas
+              : AppColors.canvas,
+        );
+        expect(scheme.surfaceTint, Colors.transparent);
+      },
+    );
+  }
 
   test('disabled mobile routes explain JSON and non-JSON 404s', () async {
     for (final body in ['{"error":"Not found"}', 'Not found']) {

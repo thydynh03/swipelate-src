@@ -1,16 +1,18 @@
-import 'dart:typed_data' show BytesBuilder;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data' show BytesBuilder;
 import 'dart:ui' as ui;
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
-import 'services.dart';
+import '../services.dart';
+import '../services/reader_cache.dart';
+import '../theme/tokens.dart';
+import '../widgets/translation_attribution.dart';
 
 const _storyPath = 'assets/story/index.html';
 const _panelPath = 'assets/story/panel.png';
@@ -48,48 +50,6 @@ String _cacheKey(Uri chapter, Json item, OcrScript script) => sha256
       ),
     )
     .toString();
-
-class ImageAttempts {
-  final failed = <String>{};
-  Future<T?> run<T>(String key, Future<T> Function() action) async {
-    if (failed.contains(key)) return null;
-    try {
-      return await action();
-    } on Exception {
-      failed.add(key);
-      return null;
-    }
-  }
-  void retry() => failed.clear();
-}
-
-class ReaderCache {
-  ReaderCache(this._preferences) {
-    final stored = _preferences.getString('reader_cache');
-    if (stored != null) {
-      try {
-        _entries.addAll((jsonDecode(stored) as Json).cast<String, Json>());
-      } on FormatException {
-        _entries.clear();
-      } on TypeError {
-        _entries.clear();
-      }
-    }
-  }
-
-  final SharedPreferences _preferences;
-  final _entries = <String, Json>{};
-
-  Json? get(String key) => _entries[key];
-
-  Future<void> putAll(Map<String, Json> values) async {
-    _entries.addAll(values);
-    while (_entries.length > 350) {
-      _entries.remove(_entries.keys.first);
-    }
-    await _preferences.setString('reader_cache', jsonEncode(_entries));
-  }
-}
 
 class ReaderView extends StatefulWidget {
   const ReaderView({
@@ -217,7 +177,9 @@ class _ReaderViewState extends State<ReaderView> {
     final revision = _revision;
     final js = await rootBundle.loadString('assets/reader.js');
     if (!mounted || revision != _revision) return;
-    await _web.runJavaScript(js);
+    await _web.runJavaScript(
+      'window.swipelateReaderTheme = ${jsonEncode(readerOverlayThemeCss())};\n$js',
+    );
     if (!mounted || revision != _revision) return;
     await _web.runJavaScript('window.swipelateReader?.show(true)');
     if (!mounted || revision != _revision) return;
@@ -293,13 +255,18 @@ class _ReaderViewState extends State<ReaderView> {
           _enabled &&
           widget.active) {
         final (key, item) = image;
-        final translated = await _imageAttempts.run(key, () => _translateImage(
-          chapter,
-          item['value'] as String,
-          script,
-        ));
+        final translated = await _imageAttempts.run(
+          key,
+          () => _translateImage(chapter, item['value'] as String, script),
+        );
         if (translated == null) {
-          await _render([{...item, 'regions': <Json>[]}], revision, chapter);
+          await _render(
+            [
+              {...item, 'regions': <Json>[]},
+            ],
+            revision,
+            chapter,
+          );
           if (mounted) setState(() {});
           return;
         }
@@ -441,7 +408,12 @@ class _ReaderViewState extends State<ReaderView> {
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(20, 6, 20, 12),
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.xl,
+            AppSpacing.compact,
+            AppSpacing.xl,
+            AppSpacing.md,
+          ),
           child: Row(
             children: [
               Expanded(
@@ -456,7 +428,7 @@ class _ReaderViewState extends State<ReaderView> {
                   onSubmitted: (_) => _open(),
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: AppSpacing.sm),
               IconButton.filled(
                 onPressed: _open,
                 tooltip: 'Mở liên kết',
@@ -467,9 +439,9 @@ class _ReaderViewState extends State<ReaderView> {
         ),
         if (_opened)
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
             child: Wrap(
-              spacing: 4,
+              spacing: AppSpacing.xs,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 FilterChip(
@@ -513,7 +485,7 @@ class _ReaderViewState extends State<ReaderView> {
                       .map((s) => PopupMenuItem(value: s, child: Text(s.label)))
                       .toList(),
                   child: Padding(
-                    padding: const EdgeInsets.all(10),
+                    padding: const EdgeInsets.all(AppSpacing.controlGap),
                     child: Text('Ảnh: ${_script.label}'),
                   ),
                 ),
@@ -531,7 +503,7 @@ class _ReaderViewState extends State<ReaderView> {
           ),
         if (_error != null)
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xl),
             child: Row(
               children: [
                 Expanded(
@@ -554,7 +526,7 @@ class _ReaderViewState extends State<ReaderView> {
           ),
         if (_opened && _loaded && !_supported)
           const Padding(
-            padding: EdgeInsets.all(12),
+            padding: EdgeInsets.all(AppSpacing.md),
             child: Text(
               'Trang chưa được kiểm thử. Hãy chia sẻ chữ hoặc dùng ảnh chụp để dịch.',
             ),
@@ -562,17 +534,22 @@ class _ReaderViewState extends State<ReaderView> {
         if (!_opened)
           Expanded(
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(24, 28, 24, 24),
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.xxl,
+                AppSpacing.xxxl,
+                AppSpacing.xxl,
+                AppSpacing.xxl,
+              ),
               children: [
                 Text(
                   'Đọc tiếp bằng\ntiếng Việt.',
                   style: Theme.of(context).textTheme.displaySmall,
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: AppSpacing.md),
                 const Text(
                   'Mở một chương truyện rồi bật Dịch khi cuộn. Bản dịch đi cùng đoạn văn và lời thoại.',
                 ),
-                const SizedBox(height: 28),
+                const SizedBox(height: AppSpacing.xxxl),
                 OutlinedButton.icon(
                   onPressed: () => _open(demo: true),
                   icon: const Icon(Icons.auto_stories_outlined),

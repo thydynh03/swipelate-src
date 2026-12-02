@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_mlkit_language_id/google_mlkit_language_id.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
@@ -110,7 +109,10 @@ class SwipelateApi {
       }
       return results;
     } on ApiError catch (error) {
-      if (error.status != null && error.status! < 500 && error.status != 429 && error.status != 404) {
+      if (error.status != null &&
+          error.status! < 500 &&
+          error.status != 429 &&
+          error.status != 404) {
         rethrow;
       }
       try {
@@ -253,15 +255,3 @@ const fallbackLanguages = {
   'th': 'Tiếng Thái',
   'es': 'Tiếng Tây Ban Nha',
 };
-
-class TranslationAttribution extends StatelessWidget {
-  const TranslationAttribution({super.key});
-
-  @override
-  Widget build(BuildContext context) => Image.asset(
-    'assets/google-translate.png',
-    width: 132,
-    alignment: Alignment.centerLeft,
-    semanticLabel: 'Powered by Google Translate',
-  );
-}
