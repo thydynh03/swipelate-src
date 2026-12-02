@@ -20,6 +20,12 @@ export async function release(request, env) {
     if (cached) return cached;
   } catch { /* Cache outages must not block updates. */ }
 
+  const remember = async (response) => {
+    response.headers.set("cache-control", "public, max-age=300");
+    try { await cache?.put(key, response.clone()); } catch { /* Best-effort cache. */ }
+    return response;
+  };
+
   let response;
   try {
     const token = env.GITHUB_RELEASE_TOKEN?.trim();
@@ -31,11 +37,15 @@ export async function release(request, env) {
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
     });
-    if (upstream.status === 404) return error(404);
-    if (!upstream.ok) return error(502);
+    if (!upstream.ok) {
+      // Status only: never log the token, upstream body or request headers.
+      console.log("GitHub release HTTP error:", upstream.status);
+      if (upstream.status === 404) return remember(error(404));
+      return error(502);
+    }
     const data = await upstream.json();
     // A token may see drafts; they must never be exposed by this public endpoint.
-    if (data?.draft === true) return error(404);
+    if (data?.draft === true) return remember(error(404));
     if (!validTag(data?.tag_name) || !Array.isArray(data.assets) ||
         (tag !== "latest" && data.tag_name !== tag) || (tag === "latest" && data.prerelease)) return error(502);
     response = json({
@@ -43,8 +53,9 @@ export async function release(request, env) {
       prerelease: !!data.prerelease, html_url: data.html_url ?? "", published_at: data.published_at ?? "",
       assets: data.assets.map(({ name, browser_download_url, size }) => ({ name, browser_download_url, size })),
     });
-    response.headers.set("cache-control", "public, max-age=300");
-  } catch { return error(502); }
-  try { await cache?.put(key, response.clone()); } catch { /* Best-effort cache. */ }
-  return response;
+  } catch {
+    console.log("GitHub release request or JSON failed");
+    return error(502);
+  }
+  return remember(response);
 }
