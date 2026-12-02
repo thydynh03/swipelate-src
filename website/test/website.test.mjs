@@ -79,3 +79,21 @@ test("site.css scopes Clipboard HUD dark theme to data-theme='dark' and :not([da
     assert.match(css, new RegExp(`:root:not\\(\\[data-theme="light"\\]\\)\\s+${escaped}\\b`));
   }
 });
+
+test("privacy disclosures positively state polish and visitor retention", () => {
+  const i18n = read("assets/theme-i18n.js");
+  const polish = i18n.match(/"privp-polish-3":\s*"((?:[^"\\]|\\.)+)"/);
+  const ping = i18n.match(/"privp-stats-p1":\s*"((?:[^"\\]|\\.)+)"/);
+  assert.ok(polish); assert.ok(ping);
+  assert.match(polish[1], /does not write text, context or results/);
+  assert.match(polish[1], /metadata is retained for 7 days/);
+  assert.match(polish[1], /scheduled daily cleanup/);
+  assert.match(ping[1], /IP address, approximate location/);
+  assert.match(ping[1], /deleted after 30 days/);
+  const privacy = read("privacy.html");
+  for (const key of ["privp-polish-3", "privp-stats-p1"]) {
+    const item = privacy.match(new RegExp('<[^>]+data-i18n="' + key + '"[^>]*>([\\s\\S]*?)</(?:li|p)>'));
+    assert.ok(item); assert.ok(item[1].length > 100);
+    assert.match(item[1], key === "privp-polish-3" ? /7/ : /30/);
+  }
+});

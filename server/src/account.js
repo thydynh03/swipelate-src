@@ -6,7 +6,7 @@ import { codeMessage, sendMail } from "./mail.js";
 import { say } from "./messages.js";
 import { GRACE_DAYS, LONG_CHARS, TRIAL, isPro, left, quota, resets } from "./quota.js";
 import { proOnly } from "./features.js";
-import { claimNewTrial, reserveOtpGlobal } from "./trial.js";
+import { claimNewTrial, reserveOtpGlobal, releaseOtpGlobal } from "./trial.js";
 
 export { MONTHLY_LIMIT, isPro, month } from "./quota.js";
 /** Signing in on one more device signs out the one used longest ago. */
@@ -96,6 +96,7 @@ export async function start(request, env) {
     await sendMail(env, codeMessage(email, code));
   } catch (error) {
     console.log(`mail failed: ${error.message}`);
+    if (!existing) await releaseOtpGlobal(env, now);
     await env.DB.prepare("DELETE FROM otps WHERE email = ?").bind(email).run();
     return json({ error: say(request, "mail_failed") }, 502);
   }

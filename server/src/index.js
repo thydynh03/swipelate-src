@@ -8,12 +8,13 @@ import { mobilePolish, polish } from "./polish.js";
 import { mobileLanguages, mobileTranslate } from "./mobile.js";
 import { checkout, webhook } from "./billing.js";
 import * as admin from "./admin.js";
+import * as deviceRelease from "./device-release.js";
 import * as proAdmin from "./pro-admin.js";
 import { publicPlans, listPlans, savePlan, extrasAudit, signOutDevices } from "./plans.js";
 import { health } from "./ai-health.js";
 import { contact } from "./contact.js";
 import * as features from "./features.js";
-import { cleanupPolishLogs } from "./retention.js";
+import { cleanupMobileUsage, cleanupPolishLogs } from "./retention.js";
 import { sendExpiryReminders } from "./expiry-reminder.js";
 
 const KINDS = new Set(["app", "web"]);
@@ -76,6 +77,9 @@ const isMobilePath = (path) => path === "/v1/mobile" || path.startsWith("/v1/mob
 const isMobilePolishPath = (path) => path === "/v1/mobile/polish" || path.startsWith("/v1/mobile/polish/");
 
 const ROUTES = {
+  "GET /update/channel": deviceRelease.channel,
+  "GET /admin/device-release": deviceRelease.list,
+  "POST /admin/device-release": deviceRelease.save,
   "POST /admin/pro/sign-out-devices": signOutDevices,
   "GET /billing/plans": publicPlans,
   "GET /admin/pro/plans": listPlans,
@@ -117,6 +121,16 @@ const ROUTES = {
 
 export default {
   async scheduled(_event, env) {
+    try {
+      await cleanupMobileUsage(env);
+    } catch {
+      console.log("Mobile quota cleanup failed");
+    }
+    try {
+      await env.DB.prepare("DELETE FROM visitors WHERE at < ?").bind(Date.now() - 30 * 86400000).run();
+    } catch {
+      console.log("Visitor retention cleanup failed");
+    }
     try {
       await cleanupPolishLogs(env);
     } catch {

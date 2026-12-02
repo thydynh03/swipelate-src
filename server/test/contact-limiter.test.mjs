@@ -21,7 +21,7 @@ test("malformed requests consume the local limiter before body parsing", async t
   for (let i = 0; i < 3; i++) {
     const response = await contact(new Request("https://test.local/contact", { method: "POST", headers, body: "{" }), {});
     assert.equal(response.status, 400);
-    assert.equal((await response.json()).error, "Invalid request");
+    assert.equal((await response.json()).error, "Invalid request.");
   }
   const request = new Request("https://test.local/contact", { method: "POST", headers, body: "{" });
   const read = t.mock.method(request, "text", () => { throw new Error("body must not be read"); });
@@ -29,4 +29,14 @@ test("malformed requests consume the local limiter before body parsing", async t
   assert.equal(response.status, 429);
   assert.match((await response.json()).error, /Try again/);
   assert.equal(read.mock.callCount(), 0);
+});
+
+test("contact validation uses shared bilingual catalog messages", async () => {
+  const { validate, LIMITS } = await import("../src/contact.js");
+  const { text } = await import("../src/messages.js");
+  for (const ui of ["vi", "en"]) {
+    assert.equal(validate({message:"long enough",email:"invalid"}, ui).error, text(ui, "email_invalid"));
+    assert.equal(validate({message:"x"}, ui).error, text(ui, "contact_short", LIMITS.minMessage));
+    assert.equal(validate({message:"x".repeat(4001)}, ui).error, text(ui, "contact_long", LIMITS.message));
+  }
 });

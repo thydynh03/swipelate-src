@@ -55,7 +55,7 @@ test("desktop and mobile persist only metadata, including provider error paths",
   }
 });
 
-test("cleanup is deterministic, bounded, indexed and runs on the daily schedule only", async t => {
+test("cleanup is deterministic, indexed and runs on the daily schedule only", async t => {
   const { sqlite, DB } = database();
   const now = 1800000000000;
   t.mock.method(Date, "now", () => now);
@@ -93,8 +93,24 @@ test("retention failures cannot affect requests or CORS preflight", async t => {
   assert.equal(response.headers.get("access-control-allow-origin"), "*");
   assert.equal((await worker.fetch(new Request("https://local.test/missing"), env)).status, 404);
 });
-test("retention stops after its bounded batch budget", async () => {
-  let batches = 0;
-  await cleanupPolishLogs({DB:{prepare:()=>({bind:()=>({run:async()=>{batches++;return {meta:{changes:100}};}})})}});
-  assert.equal(batches,100);
+test("retention removes more than the former 10000-row ceiling", async () => {
+  const { sqlite, DB } = database();
+  await account(sqlite);
+  sqlite.exec("WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<10001) INSERT INTO polish_logs(user_id,at,tone,lang,input,output) SELECT 1,1,'fix','en','','' FROM n");
+  await cleanupPolishLogs({ DB });
+  assert.equal(sqlite.prepare("SELECT COUNT(*) n FROM polish_logs").get().n, 0);
+});
+
+ test("scheduled visitor cleanup runs without new pings", async () => {
+  const { sqlite, DB } = database();
+  sqlite.exec("INSERT INTO visitors(day,kind,id,at) VALUES ('old','app','old',1),('today','app','new',9999999999999)");
+  await worker.scheduled({}, { DB });
+  assert.deepEqual(sqlite.prepare("SELECT id FROM visitors").all().map(x => x.id), ["new"]);
+});
+
+test("mobile cleanup prunes old and empty buckets in the separate database", async () => {
+  const primary = database(), mobile = database();
+  mobile.sqlite.exec("INSERT INTO mobile_translation_usage VALUES ('2000-01-01','old',5),('9999-01-01','empty',0),('9999-01-01','active',5)");
+  await worker.scheduled({}, { DB: primary.DB, MOBILE_DB: mobile.DB });
+  assert.deepEqual(mobile.sqlite.prepare("SELECT bucket FROM mobile_translation_usage").all().map(x => x.bucket), ["active"]);
 });

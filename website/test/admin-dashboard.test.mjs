@@ -63,6 +63,7 @@ function createAdminDom({ hash = '', storedView = '' } = {}) {
         contact_new: 2,
       });
     }
+    if (u.includes('/admin/device-release')) return ok({editable: true, devices: []});
     if (u.includes('/admin/features')) return ok({ features: [{ name: 'polish', pro_only: 1, updated_at: 0 }] });
     if (u.includes('/admin/promos')) return ok({ promos: [], now: Date.now() });
     if (u.includes('/admin/contact')) {
@@ -115,10 +116,10 @@ function createAdminDom({ hash = '', storedView = '' } = {}) {
   return { dom, w, apiRequests };
 }
 
-test('sidebar includes grouped navigation, aria-current, and Kênh cập nhật placeholder', () => {
+test('sidebar includes grouped navigation, aria-current, and Kênh cập nhật view', () => {
   assert.match(html, /href="#\/channels"[^>]*data-route="channels"/);
   assert.match(html, /Kênh cập nhật/);
-  assert.match(html, /id="channels-slot"[^>]*data-placeholder="device-release-channels"/);
+  assert.match(html, /id="device-release-form"/);
 });
 
 test('hash routing shows one view at a time, supports deep links, back button, and remembers last view', async () => {

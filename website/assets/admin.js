@@ -1067,7 +1067,9 @@
           el("td", {}, v.ip || "?"),
           el("td", {}, [v.city, v.country].filter(Boolean).join(", ") || "?"),
           el("td", {}, v.isp || ""),
-          el("td", { title: v.ua || "" }, v.id.slice(0, 8)),
+          el("td", { title: v.id }, v.kind === "app" ? el("button", {type: "button", class: "btn-mini", onclick: () => {
+            navigateTo("channels"); $("release-device").value = v.id; $("release-device").focus();
+          }}, v.id.slice(0, 8)) : v.id.slice(0, 8)),
           el(
             "td",
             {},
@@ -1089,6 +1091,7 @@
       const strangers = new Set(visitors.filter((v) => !isMine(v)).map((v) => v.id)).size;
       $("visitors-note").textContent = `${fmt(visitors.length)} lượt · ${fmt(strangers)} máy lạ · ${fmt(mine.size)} máy của bạn · IP hiện tại: ${me || "?"}`;
 
+      $("release-devices")?.replaceChildren(...[...new Set(visitors.filter(v => v.kind === "app").map(v => v.id))].map(id => el("option", {value: id})));
       cachedVisitors = visitors;
       cachedVisitorsMine = mine;
       cachedVisitorsIsMine = isMine;
@@ -1114,18 +1117,53 @@
     renderVisitorsTable();
   });
 
+  let cachedReleases = [];
+  function renderReleases() {
+    const q = ($("release-search").value || "").trim().toLowerCase();
+    renderPagedTable({containerId: "release-table", pagerId: "release-pager",
+      head: [["Mã thiết bị"], ["Phiên bản"], ["Lý do"], ["Cập nhật"]], items: cachedReleases,
+      filterFn: d => `${d.device_id} ${d.tag} ${d.note}`.toLowerCase().includes(q),
+      renderRow: d => el("tr", {}, el("td", {}, el("button", {type: "button", class: "btn-mini", onclick: () => {
+          $("release-device").value = d.device_id; $("release-tag").value = d.tag;
+        }}, d.device_id)), el("td", {}, d.tag), el("td", {}, d.note), el("td", {}, when(d.updated_at)))
+    });
+  }
+  $("release-search").addEventListener("input", () => { resetPagedPage("release-table"); renderReleases(); });
+  async function loadDeviceReleases() {
+    try {
+      const data = await api("/admin/device-release");
+      $("release-save").disabled = !data.editable;
+      $("release-state").textContent = data.editable ? "" : "Chủ dự án cần chạy migration server/device-release.sql.";
+      cachedReleases = data.devices; renderReleases();
+    } catch(error) { $("release-state").textContent = error.message; }
+  }
+  $("device-release-form")?.addEventListener("submit", async event => {
+    event.preventDefault();
+    if ($("release-save").disabled) return;
+    $("release-save").disabled = true;
+    try {
+      await api("/admin/device-release", {method: "POST", body: JSON.stringify({
+        device_id: $("release-device").value.trim(), tag: $("release-tag").value.trim(),
+        reason: $("release-reason").value.trim(), request_id: crypto.randomUUID()
+      })});
+      await loadDeviceReleases();
+      $("release-state").textContent = "Đã lưu chỉ định phiên bản.";
+    } catch(error) { $("release-state").textContent = error.message; }
+    finally { $("release-save").disabled = false; }
+  });
+
   async function openDashboard() {
     $("gate").hidden = true;
     setChromeAuthed(true);
     $("dash").hidden = false;
     applyRoute(routeFromHash(), { replace: !location.hash });
     window.statsLoad?.();
-    const results = await Promise.allSettled([loadOverview(), loadFeatures(), loadPromos(), loadInbox(true), loadLogs(true), loadVisitors(), loadUsers()]);
+    const results = await Promise.allSettled([loadOverview(), loadFeatures(), loadPromos(), loadInbox(true), loadLogs(true), loadVisitors(), loadUsers(), loadDeviceReleases()]);
     const failed = results.find((r) => r.status === "rejected");
     if (failed && token) $("promo-state").textContent = failed.reason.message;
   }
 
-  $("refresh")?.addEventListener("click", () => token && Promise.allSettled([loadOverview(), loadFeatures(), loadPromos(), loadInbox(true), loadLogs(true), loadVisitors(), loadUsers()]));
+  $("refresh")?.addEventListener("click", () => token && Promise.allSettled([loadOverview(), loadFeatures(), loadPromos(), loadInbox(true), loadLogs(true), loadVisitors(), loadUsers(), loadDeviceReleases()]));
 
   if (!API) {
     showGate("Chưa cấu hình địa chỉ máy chủ (assets/stats-config.js).");

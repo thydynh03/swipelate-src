@@ -112,3 +112,11 @@ export async function claimNewTrial(env, email, network, now = Date.now()) {
     throw error;
   }
 }
+
+export async function releaseOtpGlobal(env, now) {
+  try {
+    await env.DB.prepare("UPDATE otp_daily SET count = MAX(0, count - 1) WHERE day = ?").bind(day(now)).run();
+  } catch (error) {
+    if (!missingTable(error)) throw error;
+  }
+}

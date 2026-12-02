@@ -698,13 +698,22 @@
           <div class="view-head">
             <div>
               <h1 id="h-channels" data-i18n="adm-nav-channels">Kênh cập nhật</h1>
-              <p class="sub" data-i18n="adm-channels-sub">Vị trí dành sẵn cho tính năng quản lý kênh phát hành thiết bị.</p>
+              <p class="sub">Chỉ định phiên bản cho từng thiết bị hoặc trở về kênh stable.</p>
             </div>
           </div>
-          <div class="card empty-box" id="channels-slot" data-placeholder="device-release-channels">
-            <p class="empty-title" data-i18n="adm-channels-empty-title">Kênh cập nhật thiết bị</p>
-            <p class="state" data-i18n="adm-channels-empty-desc">Mục này đang được phát triển ở nhánh riêng.</p>
-          </div>
+          <div id="channels-slot">    <section class="card" aria-labelledby="h-device-release">
+      <div class="panel-head"><h2 id="h-device-release">Phiên bản theo thiết bị</h2></div>
+      <p>Chọn mã máy trong danh sách truy cập hoặc dán mã. Chọn stable để trở về cập nhật mặc định.</p>
+      <form id="device-release-form" class="filters">
+        <label>Mã thiết bị <input id="release-device" list="release-devices" required pattern="[A-Za-z0-9-]{8,64}" maxlength="64"></label>
+        <datalist id="release-devices"></datalist>
+        <label>Phiên bản <input id="release-tag" value="stable" placeholder="v0.1.44-beta.1" required maxlength="100"></label>
+        <label>Lý do <input id="release-reason" required maxlength="500"></label>
+        <button type="submit" id="release-save">Lưu chỉ định</button>
+      </form>
+      <p id="release-state" role="status" aria-live="polite"></p>
+      <div class="table-toolbar"><input id="release-search" type="search" placeholder="Tìm thiết bị, phiên bản, lý do" aria-label="Tìm chỉ định"></div><div class="table-wrap" id="release-table"></div><div class="table-pager" id="release-pager"></div>
+    </section></div>
         </section>
 
         <!-- 12. ADMIN AUDIT -->

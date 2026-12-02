@@ -58,3 +58,21 @@ test("a failed write does not prevent a newer key from saving", async () => {
   await saved;
   assert.equal(disk.key, "complete");
 });
+
+test("queued edits send patches so concurrent tray changes survive", async () => {
+  let disk = { key: "old", auto: true };
+  const gate = deferred<void>();
+  let count = 0;
+  const sync = createSettingsSync(async () => ({ ...disk }), async (_snapshot, patch) => {
+    if (++count === 1) await gate.promise;
+    disk = { ...disk, ...patch };
+  }, () => {});
+  await sync.refresh();
+  const a = sync.update({ key: "first" });
+  const b = sync.update({ key: "last" });
+  disk.auto = false;
+  await sync.refresh();
+  gate.resolve();
+  await Promise.all([a, b]);
+  assert.deepEqual(disk, { key: "last", auto: false });
+});

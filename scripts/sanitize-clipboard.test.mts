@@ -63,3 +63,15 @@ test("sanitizing twice is stable", () => {
   const once = sanitizeClipboardHtml('<p style="font-family:Arial; font-size:16px"><em>safe</em><img onerror="alert(1)"></p>');
   assert.equal(sanitizeClipboardHtml(once), once);
 });
+
+test("resolves safe class styles, specificity, important and inline overrides", () => {
+  const result = clean('<style>.word { color:red; font-weight:bold; background-image:url(https://invalid/x) } p.word {color:blue} .word {font-style:italic !important}</style><p class="word" style="color:green;font-style:normal">Text</p>');
+  const p = result.querySelector("p")!;
+  assert.equal(p.style.color, "green");
+  assert.equal(p.style.fontWeight, "bold");
+  assert.equal(p.style.fontStyle, "italic");
+  assert.equal(p.style.backgroundImage, "");
+  assert.equal(p.hasAttribute("class"), false);
+  assert.equal(result.querySelector("style"), null);
+  assert.equal(clean('<style>.x {color:red} p.x {color:blue}</style><p class="x">x</p>').querySelector("p")!.style.color, "blue");
+});
