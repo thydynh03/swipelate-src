@@ -1,0 +1,50 @@
+import { json, readJson, sha256, clientNetwork } from "./util.js";
+import { adminOnly } from "./admin.js";
+import { missingTable } from "./plans.js";
+export const validId = id => typeof id === "string" && /^[A-Za-z0-9-]{8,64}$/.test(id);
+export const validTag = tag => typeof tag === "string" && tag.length <= 100 && /^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-beta\.(0|[1-9][0-9]*))?$/.test(tag);
+const recent = new Map();
+const reply = (body, status = 200) => {
+ const response = json(body, status);
+ response.headers.set("cache-control", "no-store");
+ return response;
+};
+export async function channel(request, env) {
+ const key = clientNetwork(request), now = Date.now();
+ let slot = recent.get(key);
+ if (!slot || now - slot.at >= 60000) {
+   if (recent.size >= 5000) recent.delete(recent.keys().next().value);
+   slot = {at: now, count: 0}; recent.set(key, slot);
+ }
+ if (++slot.count > 10) return reply({}, 429);
+ if (env.PING_LIMITER && !(await env.PING_LIMITER.limit({key: "update:" + key})).success) return reply({}, 429);
+ const id = new URL(request.url).searchParams.get("id");
+ if (!validId(id)) return reply({});
+ try {
+   const row = await env.DB.prepare("SELECT tag FROM device_release WHERE device_id = ?").bind(id).first();
+   return reply(validTag(row?.tag) ? {tag: row.tag} : {});
+ } catch { return reply({}); }
+}
+export const list = adminOnly(async (_request, env) => {
+ try {
+   return reply({devices: (await env.DB.prepare("SELECT device_id, tag, note, updated_at FROM device_release ORDER BY updated_at DESC LIMIT 1000").all()).results, editable: true});
+ } catch(e) { if (!missingTable(e)) throw e; return reply({devices: [], editable: false}); }
+});
+export const save = adminOnly(async (request, env) => {
+ const b = await readJson(request, 2048);
+ if (!validId(b?.device_id) || !(b?.tag === "stable" || validTag(b?.tag)) ||
+     typeof b?.reason !== "string" || !b.reason.trim() || b.reason.trim().length > 500 ||
+     !/^[A-Za-z0-9_-]{16,100}$/.test(b?.request_id || "")) return reply({error: "Invalid device, tag, reason or request ID"}, 400);
+ const reason = b.reason.trim(), action = b.tag === "stable" ? "clear" : "set";
+ const actor = await sha256(request.headers.get("authorization").slice(7).trim());
+ try {
+   await env.DB.prepare(
+     "INSERT INTO device_release_audit(request_id,actor,action,target,reason,before_value,after_value,at) " +
+     "VALUES(?,?,?,?,?,COALESCE((SELECT tag FROM device_release WHERE device_id=?),'stable'),?,?) ON CONFLICT(request_id) DO NOTHING"
+   ).bind(b.request_id, actor, action, b.device_id, reason, b.device_id, b.tag, Date.now()).run();
+   const row = await env.DB.prepare("SELECT * FROM device_release_audit WHERE request_id=?").bind(b.request_id).first();
+   if (!row || row.actor !== actor || row.target !== b.device_id || row.after_value !== b.tag || row.reason !== reason)
+     return reply({error: "Request ID conflict"}, 409);
+   return reply({ok: true});
+ } catch(e) { if (!missingTable(e)) throw e; return reply({error: "Apply server/device-release.sql first"}, 503); }
+});
