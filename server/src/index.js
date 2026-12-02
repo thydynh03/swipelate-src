@@ -118,6 +118,11 @@ const ROUTES = {
 export default {
   async scheduled(_event, env) {
     try {
+      await env.DB.prepare("DELETE FROM visitors WHERE at < ?").bind(Date.now() - 30 * 86400000).run();
+    } catch {
+      console.log("Visitor retention cleanup failed");
+    }
+    try {
       await cleanupPolishLogs(env);
     } catch {
       console.log("Polish retention cleanup failed");

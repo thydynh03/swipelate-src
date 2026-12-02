@@ -98,3 +98,10 @@ test("retention stops after its bounded batch budget", async () => {
   await cleanupPolishLogs({DB:{prepare:()=>({bind:()=>({run:async()=>{batches++;return {meta:{changes:100}};}})})}});
   assert.equal(batches,100);
 });
+
+ test("scheduled visitor cleanup runs without new pings", async () => {
+  const { sqlite, DB } = database();
+  sqlite.exec("INSERT INTO visitors(day,kind,id,at) VALUES ('old','app','old',1),('today','app','new',9999999999999)");
+  await worker.scheduled({}, { DB });
+  assert.deepEqual(sqlite.prepare("SELECT id FROM visitors").all().map(x => x.id), ["new"]);
+});
