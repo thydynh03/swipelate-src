@@ -7,6 +7,10 @@ const read=file=>readFileSync(new URL(file,root),'utf8');
 test('every page uses the release cache version for shared CSS and i18n',()=>{
  const version=JSON.parse(readFileSync(new URL('../../package.json',import.meta.url),'utf8')).version;
  for(const page of readdirSync(root,{recursive:true}).filter(f=>f.endsWith('.html'))){
+  if (!page.startsWith('google')) {
+   assert.match(read(page), /assets\/site\.css\?v=/, page);
+   assert.match(read(page), /assets\/theme-i18n\.js\?v=/, page);
+  }
   for(const match of read(page).matchAll(/assets\/(?:site\.css|theme-i18n\.js)\?v=([^"']+)/g))assert.equal(match[1],version,page);
  }
 });
