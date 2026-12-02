@@ -112,6 +112,7 @@ function About({
                   <small> · {new Date(update.published).toLocaleDateString(t.settings_message_2)}</small>
                 )}
               </p>
+              {update.assigned && <p className="help">Phiên bản do quản trị viên chỉ định · {update.current} → {update.latest}</p>}
               {cleanNotes(update.notes) && <pre className="notes">{cleanNotes(update.notes, 20)}</pre>}
               <div className="actions">
                 <button className="primary" onClick={install} disabled={busy}>
