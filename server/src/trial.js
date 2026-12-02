@@ -84,7 +84,7 @@ export async function claimNewTrial(env, email, network, now = Date.now()) {
       }
     }
 
-    const netHash = await dailySender(env, today, network);
+    const netHash = await dailySender(env.DB, today, network);
     const reserved = await env.DB.prepare(
       "INSERT INTO trial_networks (day, network, count) VALUES (?, ?, 1) ON CONFLICT (day, network) DO UPDATE SET count = count + 1 WHERE count < ?",
     )

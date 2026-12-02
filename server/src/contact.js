@@ -86,7 +86,7 @@ export async function contact(request, env) {
   const now = Date.now();
   const day = new Date(now).toISOString().slice(0, 10);
   const dayStart = Date.parse(`${day}T00:00:00Z`);
-  const sender = await dailySender(env, day, network);
+  const sender = await dailySender(env.DB, day, network);
   const counts = await env.DB.prepare(
     "SELECT COUNT(*) AS total, SUM(CASE WHEN sender = ? THEN 1 ELSE 0 END) AS mine FROM contact_messages WHERE at >= ?",
   )
