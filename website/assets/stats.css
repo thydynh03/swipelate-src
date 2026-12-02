@@ -63,6 +63,10 @@
   background: var(--paper);
 }
 
+.admin-body .admin-view { padding-block: 0; }
+.sidebar-close { display: none; }
+#device-release-form { margin-block: 16px; }
+
 /* Explicit hidden overrides */
 .gate[hidden],
 .dash[hidden],
@@ -1359,4 +1363,12 @@
 
 .gate-error:empty {
   display: none;
+}
+
+/* Keep narrow topbars within the viewport; controls must not shrink. */
+@media (max-width: 640px) {
+  .topbar-left { flex: 1; overflow: hidden; }
+  .topbar-right { flex: 0 0 auto; gap: 6px; }
+  .sidebar-toggle { flex-shrink: 0; }
+  .admin-topbar { gap: 6px; padding-inline: 8px; }
 }

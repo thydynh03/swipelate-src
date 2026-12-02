@@ -4,6 +4,7 @@
 // Text from the server (including what users sent to the AI) only ever goes
 // into the page through textContent.
 (() => {
+  const T = text => window.adminText?.(text) || text;
   const API = (window.QT_STATS_URL || "").replace(/\/$/, "");
   const KEY = "swipelate-admin";
   const VIEW_KEY = "swipelate-admin-view";
@@ -41,7 +42,7 @@
     );
   }
 
-  function setTableLoading(containerId, msg = "Đang tải dữ liệu…") {
+  function setTableLoading(containerId, msg = T("Đang tải dữ liệu…")) {
     const box = $(containerId);
     if (box) box.replaceChildren(el("p", { class: "state" }, msg));
   }
@@ -80,14 +81,14 @@
     const rows = slice.map(state.renderRow);
 
     container.replaceChildren(
-      rows.length ? tableOf(state.head, rows) : el("p", { class: "state" }, state.emptyText || "Chưa có dữ liệu."),
+      rows.length ? tableOf(state.head, rows) : el("p", { class: "state" }, state.emptyText || T("Chưa có dữ liệu.")),
     );
 
     if (pager) {
       const select = el(
         "select",
         {
-          "aria-label": "Số dòng mỗi trang",
+          "aria-label": T("Số dòng mỗi trang"),
           onchange: (e) => {
             state.limit = Number(e.target.value) || 25;
             state.page = 1;
@@ -115,7 +116,7 @@
             }
           },
         },
-        "Trước",
+        T("Trước"),
       );
       prevBtn.disabled = state.page <= 1;
       const nextBtn = el(
@@ -130,12 +131,12 @@
             }
           },
         },
-        "Sau",
+        T("Sau"),
       );
       nextBtn.disabled = state.page >= pages;
 
       pager.replaceChildren(
-        el("label", { class: "pager-size" }, el("span", {}, "Hiển thị"), select),
+        el("label", { class: "pager-size" }, el("span", {}, T("Hiển thị")), select),
         el("div", { class: "pager-nav" }, info, prevBtn, nextBtn),
       );
     }
@@ -164,14 +165,14 @@
   // ------------------------------------------------------------ Navigation & Hash Routing
   const ROUTES = {
     overview: { groupKey: "adm-grp-overview", groupVi: "Tổng quan", titleKey: "adm-nav-overview", titleVi: "Tổng quan" },
-    users: { groupKey: "adm-grp-users", groupVi: "Người dùng & Pro", titleKey: "adm-nav-users", titleVi: "Tài khoản" },
-    payments: { groupKey: "adm-grp-users", groupVi: "Người dùng & Pro", titleKey: "adm-nav-payments", titleVi: "Thanh toán" },
+    users: { groupKey: "adm-grp-users", groupVi: "Người dùng & Pro", titleKey: "adm-nav-users", titleVi: T("Tài khoản") },
+    payments: { groupKey: "adm-grp-users", groupVi: "Người dùng & Pro", titleKey: "adm-nav-payments", titleVi: T("Thanh toán") },
     plans: { groupKey: "adm-grp-users", groupVi: "Người dùng & Pro", titleKey: "adm-nav-plans", titleVi: "Gói & giá" },
     promos: { groupKey: "adm-grp-users", groupVi: "Người dùng & Pro", titleKey: "adm-nav-promos", titleVi: "Khuyến mãi" },
     visitors: { groupKey: "adm-grp-ops", groupVi: "Vận hành", titleKey: "adm-nav-visitors", titleVi: "Thiết bị / Khách truy cập" },
     logs: { groupKey: "adm-grp-ops", groupVi: "Vận hành", titleKey: "adm-nav-logs", titleVi: "Nhật ký" },
-    inbox: { groupKey: "adm-grp-ops", groupVi: "Vận hành", titleKey: "adm-nav-inbox", titleVi: "Hộp thư liên hệ" },
-    "ai-health": { groupKey: "adm-grp-ops", groupVi: "Vận hành", titleKey: "adm-nav-ai", titleVi: "Trạng thái AI" },
+    inbox: { groupKey: "adm-grp-ops", groupVi: "Vận hành", titleKey: "adm-nav-inbox", titleVi: T("Hộp thư liên hệ") },
+    "ai-health": { groupKey: "adm-grp-ops", groupVi: "Vận hành", titleKey: "adm-nav-ai", titleVi: T("Trạng thái AI") },
     features: { groupKey: "adm-grp-sys", groupVi: "Hệ thống", titleKey: "adm-nav-features", titleVi: "Tính năng" },
     channels: { groupKey: "adm-grp-sys", groupVi: "Hệ thống", titleKey: "adm-nav-channels", titleVi: "Kênh cập nhật" },
     audit: { groupKey: "adm-grp-sys", groupVi: "Hệ thống", titleKey: "adm-nav-audit", titleVi: "Lịch sử quản trị" },
@@ -261,6 +262,7 @@
 
   window.addEventListener("swipelate-lang-changed", () => {
     updateBreadcrumb(currentRoute);
+    if (token) $("refresh")?.click();
   });
 
   $("sidebar-toggle")?.addEventListener("click", () => {
@@ -333,7 +335,7 @@
       if ($("kpi-pro-val")) $("kpi-pro-val").textContent = fmt(o.pro);
       if ($("kpi-pro-meta")) $("kpi-pro-meta").textContent = `${fmt(o.redeemers)} người dùng mã`;
       if ($("kpi-inbox-val")) $("kpi-inbox-val").textContent = fmt(o.contact_new);
-      if ($("kpi-inbox-meta")) $("kpi-inbox-meta").textContent = o.contact_new > 0 ? "cần xem xét" : "không có tin mới";
+      if ($("kpi-inbox-meta")) $("kpi-inbox-meta").textContent = o.contact_new > 0 ? "cần xem xét" : T("không có tin mới");
 
       const badge = $("nav-inbox-badge");
       if (badge) {
@@ -361,7 +363,7 @@
           sev: "warn",
           href: "#/inbox",
           title: `${fmt(o.contact_new)} tin nhắn liên hệ chưa xử lý`,
-          meta: "Hộp thư liên hệ",
+          meta: T("Hộp thư liên hệ"),
         });
       }
       if (ovState.aiHealth) {
@@ -370,7 +372,7 @@
             sev: "err",
             href: "#/ai-health",
             title: "Chưa cấu hình secret Anthropic cho Trau chuốt Pro",
-            meta: "Trạng thái AI",
+            meta: T("Trạng thái AI"),
           });
         } else if (ovState.aiHealth.last_result && ovState.aiHealth.last_result.category !== "ok") {
           const cat = ovState.aiHealth.last_result.category;
@@ -387,7 +389,7 @@
           sev: "warn",
           href: "#/payments",
           title: `${fmt(ovState.pendingPayments)} giao dịch đang chờ thanh toán`,
-          meta: "Thanh toán",
+          meta: T("Thanh toán"),
         });
       }
       if (ovState.strangers && ovState.strangers > 0) {
@@ -407,8 +409,8 @@
             el(
               "div",
               { class: "feed-main" },
-              el("span", { class: "feed-title" }, "Hệ thống ổn định"),
-              el("span", { class: "feed-meta" }, "Không có mục cần xử lý ngay."),
+              el("span", { class: "feed-title" }, T("Hệ thống ổn định")),
+              el("span", { class: "feed-meta" }, T("Không có mục cần xử lý ngay.")),
             ),
           ),
         );
@@ -477,7 +479,7 @@
                 ),
               ),
             )
-          : el("p", { class: "state" }, "Chưa có hoạt động gần đây."),
+          : el("p", { class: "state" }, T("Chưa có hoạt động gần đây.")),
       );
     }
   }
@@ -540,9 +542,9 @@
     renderPagedTable({
       containerId: "pro-daily",
       pagerId: "pro-daily-pager",
-      head: [["Ngày"], ["Lượt", 1], ["Người dùng", 1]],
+      head: [[T("Ngày")], [T("Lượt"), 1], [T("Người dùng"), 1]],
       items: dailyItems,
-      emptyText: "Chưa có lượt nào.",
+      emptyText: T("Chưa có lượt nào."),
       renderRow: (d) => el("tr", {}, el("td", {}, d.day), el("td", { class: "num" }, fmt(d.calls)), el("td", { class: "num" }, fmt(d.users))),
     });
     renderOverviewPanels();
@@ -566,11 +568,11 @@
   }
 
   function promoState(p, now) {
-    if (!p.active) return ["Đã tắt", "off"];
-    if (p.starts_at && p.starts_at > now) return ["Chưa tới ngày", "off"];
-    if (p.expires_at && p.expires_at < now) return ["Hết hạn", "off"];
-    if (p.max_uses && p.used >= p.max_uses) return ["Hết lượt", "off"];
-    return ["Đang dùng được", "on"];
+    if (!p.active) return [T("Đã tắt"), "off"];
+    if (p.starts_at && p.starts_at > now) return [T("Chưa tới ngày"), "off"];
+    if (p.expires_at && p.expires_at < now) return [T("Hết hạn"), "off"];
+    if (p.max_uses && p.used >= p.max_uses) return [T("Hết lượt"), "off"];
+    return [T("Đang dùng được"), "on"];
   }
 
   function renderPromosTable() {
@@ -579,9 +581,9 @@
     renderPagedTable({
       containerId: "promo-table",
       pagerId: "promo-pager",
-      head: [["Mã"], ["Ngày Pro", 1], ["Bắt đầu"], ["Hết hạn"], ["Đã dùng", 1], ["Người dùng", 1], ["Lần cuối"], ["Trạng thái"]],
+      head: [[T("Mã")], [T("Ngày Pro"), 1], [T("Bắt đầu")], [T("Hết hạn")], [T("Đã dùng"), 1], [T("Người dùng"), 1], [T("Lần cuối")], [T("Trạng thái")]],
       items: cachedPromos,
-      emptyText: "Không có mã khuyến mãi phù hợp.",
+      emptyText: T("Không có mã khuyến mãi phù hợp."),
       filterFn: (p) => {
         const [, cls] = promoState(p, cachedPromosNow);
         if (st && cls !== st) return false;
@@ -701,7 +703,7 @@
 
     const rows = list.map((m) => {
       const done = m.status === "done";
-      const toggle = el("button", { class: "btn-mini", type: "button" }, done ? "Mở lại" : "Đã xử lý");
+      const toggle = el("button", { class: "btn-mini", type: "button" }, done ? "Mở lại" : T("Đã xử lý"));
       toggle.addEventListener("click", async () => {
         toggle.disabled = true;
         try {
@@ -712,14 +714,14 @@
           toggle.disabled = false;
         }
       });
-      const who = [m.name, m.email].filter(Boolean).join(" · ") || "Không để lại email";
+      const who = [m.name, m.email].filter(Boolean).join(" · ") || T("Không để lại email");
       const reply = m.email
-        ? el("a", { class: "link-btn", href: `mailto:${encodeURIComponent(m.email)}?subject=${encodeURIComponent("Swipelate: trả lời liên hệ")}` }, "Trả lời")
+        ? el("a", { class: "link-btn", href: `mailto:${encodeURIComponent(m.email)}?subject=${encodeURIComponent("Swipelate: trả lời liên hệ")}` }, T("Trả lời"))
         : "";
       return el(
         "tr",
         {},
-        el("td", {}, el("span", { class: `badge ${done ? "off" : "warn"}` }, done ? "Đã xử lý" : "Mới")),
+        el("td", {}, el("span", { class: `badge ${done ? "off" : "warn"}` }, done ? "Đã xử lý" : T("Mới"))),
         el("td", {}, when(m.at)),
         el("td", {}, TOPIC[m.topic] || m.topic || "–"),
         el("td", {}, who, m.version ? el("div", { class: "meta" }, `app ${m.version} · ${m.lang || ""}`) : ""),
@@ -730,8 +732,8 @@
 
     $("inbox").replaceChildren(
       rows.length
-        ? tableOf([["Trạng thái"], ["Thời gian"], ["Chủ đề"], ["Người gửi"], ["Nội dung"], ["Thao tác"]], rows)
-        : el("p", { class: "state" }, "Không có tin nào."),
+        ? tableOf([[T("Trạng thái")], [T("Thời gian")], [T("Chủ đề")], [T("Người gửi")], [T("Nội dung")], [T("Thao tác")]], rows)
+        : el("p", { class: "state" }, T("Không có tin nào.")),
     );
   }
 
@@ -820,8 +822,8 @@
       );
       $("logs").replaceChildren(
         rows.length
-          ? tableOf([["Thời gian"], ["Email"], ["Token vào", 1], ["Token ra", 1], ["Tổng token", 1]], rows)
-          : el("p", { class: "state" }, query ? "Không tìm thấy." : "Chưa có lượt nào."),
+          ? tableOf([[T("Thời gian")], ["Email"], [T("Token vào"), 1], [T("Token ra"), 1], [T("Tổng token"), 1]], rows)
+          : el("p", { class: "state" }, query ? "Không tìm thấy." : T("Chưa có lượt nào.")),
       );
       const hasMore = logs.length >= limit;
       if (hasMore && logs.length) {
@@ -972,14 +974,14 @@
         {},
         el("td", {}, u.email),
         el("td", {}, when(u.created_at)),
-        el("td", {}, u.pro_until > now ? `Pro đến ${when(u.pro_until)}` : u.pro_until ? "Hết hạn Pro" : "Miễn phí"),
+        el("td", {}, u.pro_until > now ? `Pro đến ${when(u.pro_until)}` : u.pro_until ? "Hết hạn Pro" : T("Miễn phí")),
         el("td", { class: "num" }, fmt(u.trial_left)),
       ),
     );
     $("accounts-table").replaceChildren(
       rows.length
-        ? tableOf([["Email"], ["Đăng ký lúc"], ["Gói"], ["Lượt dùng thử còn", true]], rows)
-        : el("p", { class: "state" }, cachedAccounts.length ? "Không tìm thấy tài khoản phù hợp." : "Chưa có tài khoản nào."),
+        ? tableOf([["Email"], ["Đăng ký lúc"], [T("Gói")], ["Lượt dùng thử còn", true]], rows)
+        : el("p", { class: "state" }, cachedAccounts.length ? "Không tìm thấy tài khoản phù hợp." : T("Chưa có tài khoản nào.")),
     );
 
     const pager = $("accounts-pager");
@@ -987,7 +989,7 @@
       const select = el(
         "select",
         {
-          "aria-label": "Số dòng mỗi trang",
+          "aria-label": T("Số dòng mỗi trang"),
           onchange: (e) => {
             st.limit = Number(e.target.value) || 25;
             st.page = 1;
@@ -1002,12 +1004,12 @@
       );
       const from = total ? start + 1 : 0;
       const to = Math.min(start + st.limit, total);
-      const prevBtn = el("button", { class: "ghost-btn", type: "button", onclick: () => { if (st.page > 1) { st.page -= 1; renderAccountsTable(); } } }, "Trước");
+      const prevBtn = el("button", { class: "ghost-btn", type: "button", onclick: () => { if (st.page > 1) { st.page -= 1; renderAccountsTable(); } } }, T("Trước"));
       prevBtn.disabled = st.page <= 1;
-      const nextBtn = el("button", { class: "ghost-btn", type: "button", onclick: () => { if (st.page < pages) { st.page += 1; renderAccountsTable(); } } }, "Sau");
+      const nextBtn = el("button", { class: "ghost-btn", type: "button", onclick: () => { if (st.page < pages) { st.page += 1; renderAccountsTable(); } } }, T("Sau"));
       nextBtn.disabled = st.page >= pages;
       pager.replaceChildren(
-        el("label", { class: "pager-size" }, el("span", {}, "Hiển thị"), select),
+        el("label", { class: "pager-size" }, el("span", {}, T("Hiển thị")), select),
         el("div", { class: "pager-nav" }, el("span", { class: "pager-info" }, total ? `${fmt(from)}–${fmt(to)} / ${fmt(total)} dòng` : "0 dòng"), prevBtn, nextBtn),
       );
     }
@@ -1046,9 +1048,9 @@
     renderPagedTable({
       containerId: "visitors-table",
       pagerId: "visitors-pager",
-      head: [["Lúc"], ["Tên máy (app < 0.1.43) / mẫu máy"], ["Thiết bị"], ["IP"], ["Vị trí"], ["Nhà mạng"], ["Mã máy"], [""]],
+      head: [[T("Lúc")], [T("Tên máy (app < 0.1.43) / mẫu máy")], [T("Thiết bị")], ["IP"], [T("Vị trí")], [T("Nhà mạng")], [T("Mã máy")], [""]],
       items: cachedVisitors,
-      emptyText: "Chưa có lượt nào.",
+      emptyText: T("Chưa có lượt nào."),
       filterFn: (v) => {
         if (others && cachedVisitorsIsMine(v)) return false;
         if (q) {
@@ -1060,7 +1062,7 @@
       renderRow: (v) =>
         el(
           "tr",
-          cachedVisitorsIsMine(v) ? { title: "Máy của bạn" } : { class: "other-ip", title: "Máy lạ" },
+          cachedVisitorsIsMine(v) ? { title: T("Máy của bạn") } : { class: "other-ip", title: T("Máy lạ") },
           el("td", {}, when(v.at)),
           el("td", {}, deviceName(v) || "?"),
           el("td", {}, device(v)),
@@ -1073,7 +1075,7 @@
           el(
             "td",
             {},
-            el("button", { class: "btn-mini", type: "button", onclick: () => toggleMine(v.id, !cachedVisitorsMine.has(v.id)) }, cachedVisitorsMine.has(v.id) ? "Bỏ đánh dấu" : "Máy tôi"),
+            el("button", { class: "btn-mini", type: "button", onclick: () => toggleMine(v.id, !cachedVisitorsMine.has(v.id)) }, cachedVisitorsMine.has(v.id) ? "Bỏ đánh dấu" : T("Máy tôi")),
           ),
         ),
     });
@@ -1121,7 +1123,7 @@
   function renderReleases() {
     const q = ($("release-search").value || "").trim().toLowerCase();
     renderPagedTable({containerId: "release-table", pagerId: "release-pager",
-      head: [["Mã thiết bị"], ["Phiên bản"], ["Lý do"], ["Cập nhật"]], items: cachedReleases,
+      head: [[T("Mã thiết bị")], [T("Phiên bản")], [T("Lý do")], [T("Cập nhật")]], items: cachedReleases,
       filterFn: d => `${d.device_id} ${d.tag} ${d.note}`.toLowerCase().includes(q),
       renderRow: d => el("tr", {}, el("td", {}, el("button", {type: "button", class: "btn-mini", onclick: () => {
           $("release-device").value = d.device_id; $("release-tag").value = d.tag;
@@ -1147,7 +1149,7 @@
         reason: $("release-reason").value.trim(), request_id: crypto.randomUUID()
       })});
       await loadDeviceReleases();
-      $("release-state").textContent = "Đã lưu chỉ định phiên bản.";
+      $("release-state").textContent = T("Đã lưu chỉ định phiên bản.");
     } catch(error) { $("release-state").textContent = error.message; }
     finally { $("release-save").disabled = false; }
   });

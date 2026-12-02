@@ -1,5 +1,6 @@
 // All remote values are text nodes; no HTML interpolation or key entry.
 (() => {
+  const T = text => window.adminText?.(text) || text;
   const $ = id => document.getElementById(id);
   const apiRoot = (window.QT_STATS_URL || '').replace(/\/$/, '');
   let userPage = 1, paymentPage = 1, auditPage = 1, pending = null;
@@ -29,11 +30,11 @@
   function setLoading(id) {
     const box = $(id);
     if (!box) return;
-    const p = node('p', 'Đang tải dữ liệu…');
+    const p = node('p', T('Đang tải dữ liệu…'));
     p.className = 'state';
     box.replaceChildren(p);
   }
-  function table(id, headers, rows, emptyText = 'Chưa có dữ liệu') {
+  function table(id, headers, rows, emptyText = T('Chưa có dữ liệu')) {
     const t = node('table',''); t.className = 'admin-table';
     const head = node('tr',''); headers.forEach(h => head.append(node('th',h)));
     const thead = node('thead',''); thead.append(head); t.append(thead);
@@ -48,7 +49,7 @@
     $(id).replaceChildren(rows.length ? t : empty);
   }
   const clientState = new Map();
-  function pagedTable(id, pagerId, headers, allRows, emptyText = 'Chưa có dữ liệu') {
+  function pagedTable(id, pagerId, headers, allRows, emptyText = T('Chưa có dữ liệu')) {
     let st = clientState.get(id);
     if (!st) { st = { page: 1, limit: 25 }; clientState.set(id, st); }
     const total = allRows.length;
@@ -61,7 +62,7 @@
     const pager = $(pagerId);
     if (!pager) return;
     const select = document.createElement('select');
-    select.setAttribute('aria-label', 'Số dòng mỗi trang');
+    select.setAttribute('aria-label', T('Số dòng mỗi trang'));
     for (const n of [25, 50, 100]) {
       const opt = node('option', n); opt.value = String(n);
       if (n === st.limit) opt.selected = true;
@@ -73,14 +74,14 @@
       pagedTable(id, pagerId, headers, allRows, emptyText);
     });
     const sizeLabel = document.createElement('label'); sizeLabel.className = 'pager-size';
-    sizeLabel.append(node('span', 'Hiển thị'), select);
+    sizeLabel.append(node('span', T('Hiển thị')), select);
     const from = total ? start + 1 : 0;
     const to = Math.min(start + st.limit, total);
     const info = node('span', total ? `${from}–${to} / ${total} dòng` : '0 dòng');
     info.className = 'pager-info';
-    const prev = node('button', 'Trước'); prev.type = 'button'; prev.className = 'ghost-btn'; prev.disabled = st.page <= 1;
+    const prev = node('button', T('Trước')); prev.type = 'button'; prev.className = 'ghost-btn'; prev.disabled = st.page <= 1;
     prev.addEventListener('click', () => { if (st.page > 1) { st.page -= 1; pagedTable(id, pagerId, headers, allRows, emptyText); } });
-    const next = node('button', 'Sau'); next.type = 'button'; next.className = 'ghost-btn'; next.disabled = st.page >= pages;
+    const next = node('button', T('Sau')); next.type = 'button'; next.className = 'ghost-btn'; next.disabled = st.page >= pages;
     next.addEventListener('click', () => { if (st.page < pages) { st.page += 1; pagedTable(id, pagerId, headers, allRows, emptyText); } });
     const nav = document.createElement('div'); nav.className = 'pager-nav';
     nav.append(info, prev, next);
@@ -115,7 +116,7 @@
     params.set('page', userPage);
     params.set('limit', $('pro-limit')?.value || '25');
     const data = await api('users?' + params);
-    table('pro-users',['ID','Email','Trạng thái','Hạn Pro','Lượt thử','Thao tác'],data.users.map(u => [u.id,u.email,u.status,date(u.pro_until),u.trial_left,button('Chọn',() => select(u.id))]));
+    table('pro-users',['ID','Email',T('Trạng thái'),T('Hạn Pro'),T('Lượt thử'),T('Thao tác')],data.users.map(u => [u.id,u.email,u.status,date(u.pro_until),u.trial_left,button(T('Chọn'),() => select(u.id))]));
     pager('pro',data);
   }
   async function payments() {
@@ -126,9 +127,9 @@
     params.set('page', paymentPage);
     params.set('limit', $('pay-limit')?.value || '25');
     const data = await api('payments?' + params);
-    table('pro-payments',['ID','Email','Gói','Số tiền','Trạng thái','Ngày trả','Ghi chú'],data.payments.map(p => [p.id,p.email,p.plan,p.currency === 'VND' ? money(p.amount) : `${p.amount} ${p.currency}`,p.status,date(p.paid_at),button('Ghi chú hoàn tiền',() => select(p.user_id,p.id))]));
+    table('pro-payments',['ID','Email',T('Gói'),T('Số tiền'),T('Trạng thái'),T('Ngày trả'),T('Ghi chú')],data.payments.map(p => [p.id,p.email,p.plan,p.currency === 'VND' ? money(p.amount) : `${p.amount} ${p.currency}`,p.status,date(p.paid_at),button(T('Ghi chú hoàn tiền'),() => select(p.user_id,p.id))]));
     const revenueRows = (data.revenue || []).map(r => [r.month,r.payments,money(r.revenue_vnd)]);
-    pagedTable('pro-revenue', 'pro-revenue-pager', ['Tháng UTC','Thanh toán','Doanh thu VND'], revenueRows);
+    pagedTable('pro-revenue', 'pro-revenue-pager', [T('Tháng UTC'),T('Thanh toán'),T('Doanh thu VND')], revenueRows);
     pager('pay',data);
     const patch = { revenue: data.revenue || [] };
     if (!statusFilter) {
@@ -143,7 +144,7 @@
     const filtered = q
       ? cachedAudit.filter(a => `${a.user_id} ${a.action} ${a.reason || ''}`.toLowerCase().includes(q))
       : cachedAudit;
-    table('pro-audit',['Thời gian','Tài khoản','Thao tác','Lý do','Hạn trước','Hạn sau'],filtered.map(a => [date(a.at),a.user_id,a.action,a.reason,date(a.before_until),date(a.after_until)]), q ? 'Không có bản ghi khớp.' : 'Chưa có dữ liệu');
+    table('pro-audit',[T('Thời gian'),T('Tài khoản'),T('Thao tác'),T('Lý do'),T('Hạn trước'),T('Hạn sau')],filtered.map(a => [date(a.at),a.user_id,a.action,a.reason,date(a.before_until),date(a.after_until)]), q ? 'Không có bản ghi khớp.' : T('Chưa có dữ liệu'));
   }
   async function audit() {
     setLoading('pro-audit');
@@ -211,7 +212,7 @@
     const filtered = q
       ? cachedExtras.filter(a => `${a.action} ${a.target} ${a.reason || ''}`.toLowerCase().includes(q))
       : cachedExtras;
-    pagedTable('pro-extras-audit', 'pro-extras-pager', ['Thời gian','Thao tác','Đối tượng','Lý do','Trước','Sau'], filtered.map(a=>[date(a.at),a.action,a.target,a.reason,a.before_value,a.after_value]), q ? 'Không có bản ghi khớp.' : 'Chưa có dữ liệu');
+    pagedTable('pro-extras-audit', 'pro-extras-pager', [T('Thời gian'),T('Thao tác'),T('Đối tượng'),T('Lý do'),T('Trước'),T('Sau')], filtered.map(a=>[date(a.at),a.action,a.target,a.reason,a.before_value,a.after_value]), q ? 'Không có bản ghi khớp.' : T('Chưa có dữ liệu'));
   }
   $('pro-extras-search')?.addEventListener('input', () => {
     const st = clientState.get('pro-extras-audit'); if (st) st.page = 1;
@@ -221,7 +222,7 @@
     setLoading('pro-plans');
     setLoading('pro-extras-audit');
     const data=await api('plans');
-    pagedTable('pro-plans', 'pro-plans-pager', ['Gói','Giá','Tháng'],Object.entries(data.plans).map(([name,p])=>[name,money(p.amount),p.months]));
+    pagedTable('pro-plans', 'pro-plans-pager', [T('Gói'),T('Giá'),T('Tháng')],Object.entries(data.plans).map(([name,p])=>[name,money(p.amount),p.months]));
     $('pro-plan-form').querySelector('button').disabled=!data.editable;
     const history=await api('extras-audit');
     cachedExtras = history.audit || [];

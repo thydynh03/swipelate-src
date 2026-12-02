@@ -63,7 +63,7 @@ function createAdminDom({ hash = '', storedView = '' } = {}) {
         contact_new: 2,
       });
     }
-    if (u.includes('/admin/device-release')) return ok({editable: true, devices: []});
+    if (u.includes('/admin/device-release')) return ok({editable: true, devices: Array.from({length: 65}, (_, i) => ({device_id: `device-${i + 1}`, tag: 'stable', note: '<img src=x>', updated_at: 0}))});
     if (u.includes('/admin/features')) return ok({ features: [{ name: 'polish', pro_only: 1, updated_at: 0 }] });
     if (u.includes('/admin/promos')) return ok({ promos: [], now: Date.now() });
     if (u.includes('/admin/contact')) {
@@ -110,6 +110,7 @@ function createAdminDom({ hash = '', storedView = '' } = {}) {
   };
 
   w.eval(read('assets/theme-i18n.js'));
+  w.eval(read('assets/admin-i18n.js'));
   w.eval(statsJs);
   w.eval(adminJs);
   w.eval(proAdminJs);
@@ -221,4 +222,37 @@ test('admin files contain no emoji characters', () => {
   ]) {
     assert.equal(emojiRe.test(content), false, `${name} should not contain emoji`);
   }
+});
+
+test('device assignments paginate and search inside channels while notes remain text', async () => {
+  const {dom, w} = createAdminDom({hash: '#/channels'});
+  try {
+    await tick(); await tick();
+    const rows = () => w.document.querySelectorAll('#release-table tbody tr');
+    assert.equal(rows().length, 25);
+    w.document.querySelector('#release-pager button:last-child').click();
+    assert.match(rows()[0].textContent, /device-26/);
+    const search = w.document.getElementById('release-search');
+    search.value = 'device-65'; search.dispatchEvent(new w.Event('input'));
+    assert.equal(rows().length, 1);
+    assert.equal(w.document.querySelector('#release-table img'), null);
+    assert.ok(w.document.querySelector('#view-channels #device-release-form'));
+  } finally {dom.window.close();}
+});
+
+test('language switching translates authored controls and dynamic table headings without losing inputs', async () => {
+  const { dom, w } = createAdminDom({hash: '#/users'});
+  try {
+    await tick(); await tick();
+    const reason = w.document.querySelector('#pro-change [name="reason"]');
+    reason.value = 'Keep my draft';
+    w.SwipelateI18n.setLanguage('en');
+    await tick(); await tick();
+    assert.equal(w.document.querySelector('#pro-users th:nth-child(3)').textContent, 'Status');
+    assert.equal(w.document.querySelector('#accounts-pager button').textContent, 'Previous');
+    assert.equal(reason.value, 'Keep my draft');
+    w.SwipelateI18n.setLanguage('vi');
+    await tick(); await tick();
+    assert.equal(w.document.querySelector('#pro-users th:nth-child(3)').textContent, 'Trạng thái');
+  } finally { dom.window.close(); }
 });
