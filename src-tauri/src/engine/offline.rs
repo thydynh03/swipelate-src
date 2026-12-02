@@ -277,7 +277,7 @@ fn translate_with(dir: &Path, text: &str) -> anyhow::Result<String> {
     let (model, _guard) = acquire_model(dir)?;
     let mut model = model.lock();
     let mut lines = Vec::new();
-    for line in text.split('\n') {
+    for line in text.split('\n').map(|line| line.strip_suffix('\r').unwrap_or(line)) {
         if line.trim().is_empty() {
             lines.push(line.to_string());
             continue;
