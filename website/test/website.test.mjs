@@ -174,3 +174,47 @@ test("stats.css styles .admin-body .link-btn with accent, handles narrow 375px t
     assert.ok(link, `${page} #site-nav must include mobile download link`);
   }
 });
+
+test("JSON-LD metadata matches current release, public pages have OG/Twitter tags, and sitemap is valid", () => {
+  const pkg = JSON.parse(readFileSync(join(dirname(WEB), "package.json"), "utf8"));
+  const indexHtml = read("index.html");
+  const indexDom = new JSDOM(indexHtml);
+  const schemas = [...indexDom.window.document.querySelectorAll('script[type="application/ld+json"]')].map((s) => JSON.parse(s.textContent));
+
+  const appSchema = schemas.find((s) => s["@type"] === "SoftwareApplication");
+  assert.ok(appSchema);
+  assert.equal(appSchema.softwareVersion, pkg.version);
+  assert.notEqual(appSchema.fileSize, "7.2MB");
+  assert.match(appSchema.fileSize, /^\d+(\.\d+)?MB$/);
+  assert.match(appSchema.featureList, /AI writing polish/i);
+  assert.equal(appSchema.aggregateRating, undefined);
+
+  const siteSchema = schemas.find((s) => s["@type"] === "WebSite");
+  assert.ok(siteSchema);
+  assert.equal(siteSchema.potentialAction, undefined);
+
+  const publicPages = ["index.html", "contact.html", "docs.html", "license.html", "pricing.html", "privacy.html", "terms.html"];
+  for (const page of publicPages) {
+    const dom = new JSDOM(read(page));
+    const doc = dom.window.document;
+    for (const prop of ["og:type", "og:title", "og:description", "og:url", "og:image"]) {
+      const meta = doc.querySelector(`meta[property="${prop}"]`);
+      assert.ok(meta?.getAttribute("content"), `${page} missing ${prop}`);
+    }
+    for (const name of ["twitter:card", "twitter:title", "twitter:description", "twitter:image"]) {
+      const meta = doc.querySelector(`meta[name="${name}"]`);
+      assert.ok(meta?.getAttribute("content"), `${page} missing ${name}`);
+    }
+    assert.equal(doc.querySelector('link[rel="alternate"][hreflang="en"]'), null, `${page} should not point hreflang="en" to Vietnamese URL`);
+  }
+
+  const sitemap = read("sitemap.xml");
+  const locs = [...sitemap.matchAll(/<loc>(https:\/\/swipelate\.com\/[^<]*)<\/loc>/g)].map((m) => m[1]);
+  assert.equal(locs.length, publicPages.length);
+  const lastmods = [...sitemap.matchAll(/<lastmod>(\d{4}-\d{2}-\d{2})<\/lastmod>/g)].map((m) => m[1]);
+  assert.equal(lastmods.length, publicPages.length);
+  for (const date of lastmods) {
+    assert.ok(date >= "2026-12-02", `stale sitemap lastmod: ${date}`);
+  }
+  assert.doesNotMatch(sitemap, /hreflang="en"/);
+});
