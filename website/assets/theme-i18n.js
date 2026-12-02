@@ -166,6 +166,20 @@
       "polish-p3": "The Fix tone is free, no key needed (LanguageTool). Rewriting in a tone needs AI: add your own Claude, Gemini, OpenAI or Ollama key, or use <a href=\"pricing.html\">Swipelate Pro</a>.",
       "polish-mean-label": "Meaning:",
       "polish-actions": "Replace · Copy · Another way",
+      "polish-tone-fix": "Fix",
+      "polish-tone-pro": "Professional",
+      "polish-tone-polite": "Polite",
+      "aria-brand": "Swipelate, home",
+      "aria-nav-main": "Main navigation",
+      "aria-lang-switch": "Language",
+      "lang-vi-title": "Vietnamese",
+      "aria-footer-nav": "Footer links",
+      "aria-toc": "Table of contents",
+      "aria-demo-tabs": "Demo scenarios",
+      "aria-dict-demo": "Popup dictionary entry example",
+      "aria-polish-demo": "Popup Polish example",
+      "learn-streak-title": "Learning streak in days",
+      "learn-speak-aria": "Speak",
       "priv-f5": "<strong>Polish:</strong> the sentence goes to the AI source you choose (Claude, Gemini, OpenAI, Ollama on your computer, or Swipelate Pro), or to LanguageTool for the Fix tone; the new text goes to Google Translate for its meaning.",
       "priv-f1": "<strong>Online translation:</strong> selected text is sent directly to your chosen provider, default Google Translate.",
       "priv-f2": "<strong>Offline translation:</strong> everything is processed locally on your CPU.",
@@ -695,6 +709,20 @@
       "polish-p3": "Giọng Sửa lỗi miễn phí, không cần key (LanguageTool). Viết lại theo giọng cần AI: gắn key Claude, Gemini, OpenAI hoặc Ollama của bạn, hoặc dùng <a href=\"pricing.html\">Swipelate Pro</a>.",
       "polish-mean-label": "Nghĩa:",
       "polish-actions": "Thay thế · Sao chép · Viết kiểu khác",
+      "polish-tone-fix": "Sửa lỗi",
+      "polish-tone-pro": "Chuyên nghiệp",
+      "polish-tone-polite": "Lịch sự",
+      "aria-brand": "Swipelate, trang chủ",
+      "aria-nav-main": "Điều hướng chính",
+      "aria-lang-switch": "Ngôn ngữ / Language",
+      "lang-vi-title": "Tiếng Việt",
+      "aria-footer-nav": "Liên kết cuối trang",
+      "aria-toc": "Mục lục",
+      "aria-demo-tabs": "Các tình huống minh hoạ",
+      "aria-dict-demo": "Ví dụ mục từ trong popup",
+      "aria-polish-demo": "Ví dụ Trau chuốt trong popup",
+      "learn-streak-title": "Số ngày học liên tiếp",
+      "learn-speak-aria": "Đọc",
       "priv-f5": "<strong>Trau chuốt:</strong> câu cần sửa đi tới nguồn AI bạn chọn (Claude, Gemini, OpenAI, Ollama trên máy, hoặc Swipelate Pro) hoặc LanguageTool với giọng Sửa lỗi; bản mới đi tới Google Dịch để lấy nghĩa.",
       "priv-f1": "<strong>Dịch online:</strong> đoạn bạn bôi đen được gửi tới dịch vụ dịch đang chọn, mặc định là Google.",
       "priv-f2": "<strong>Dịch offline:</strong> mọi thứ xử lý trên máy bạn.",
@@ -1151,6 +1179,24 @@
       const val = dict[key];
       if (val !== undefined && el.getAttribute("placeholder") !== val) {
         el.setAttribute("placeholder", val);
+      }
+    });
+
+    // Translate aria-label attributes
+    document.querySelectorAll("[data-i18n-aria]").forEach((el) => {
+      const key = el.dataset.i18nAria;
+      const val = dict[key];
+      if (val !== undefined && el.getAttribute("aria-label") !== val) {
+        el.setAttribute("aria-label", val);
+      }
+    });
+
+    // Translate title attributes
+    document.querySelectorAll("[data-i18n-title]").forEach((el) => {
+      const key = el.dataset.i18nTitle;
+      const val = dict[key];
+      if (val !== undefined && el.getAttribute("title") !== val) {
+        el.setAttribute("title", val);
       }
     });
 

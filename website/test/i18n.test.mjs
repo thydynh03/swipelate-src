@@ -28,3 +28,74 @@ for(const page of pages)test(`${page}: nested i18n markup survives VI/EN/VI`,()=
   }
  }finally{dom.window.close();}
 });
+
+test('data-i18n-aria, data-i18n-title, index polish tones, and learn labels translate cleanly in VI and EN', () => {
+  const themeI18n = read('assets/theme-i18n.js');
+  const expectedKeys = [
+    'polish-tone-fix',
+    'polish-tone-pro',
+    'polish-tone-polite',
+    'aria-brand',
+    'aria-nav-main',
+    'aria-lang-switch',
+    'lang-vi-title',
+    'aria-footer-nav',
+    'aria-toc',
+    'aria-demo-tabs',
+    'aria-dict-demo',
+    'aria-polish-demo',
+    'learn-streak-title',
+    'learn-speak-aria',
+  ];
+
+  for (const page of pages) {
+    if (page === 'stats.html') continue;
+    const dom = new JSDOM(read(page), { url: 'https://example.com/' + page, runScripts: 'outside-only' });
+    try {
+      const w = dom.window;
+      w.matchMedia = () => ({ matches: false, addEventListener() {} });
+      w.eval(themeI18n);
+
+      w.SwipelateI18n.setLanguage('en');
+      const d = w.document;
+      for (const el of d.querySelectorAll('[aria-label],[title],[placeholder],[alt]')) {
+        for (const attr of ['aria-label', 'title', 'placeholder', 'alt']) {
+          const val = el.getAttribute(attr);
+          if (val) assert.doesNotMatch(val, /[À-ỹ]/, `${page} ${el.tagName} ${attr}="${val}" still has Vietnamese in EN`);
+        }
+      }
+
+      if (page === 'index.html') {
+        assert.deepEqual(
+          [...d.querySelectorAll('.polish-tones span')].map((s) => s.textContent),
+          ['Fix', 'Professional', 'Polite'],
+        );
+      }
+      if (page === 'learn.html') {
+        assert.equal(d.getElementById('streak').getAttribute('title'), 'Learning streak in days');
+        assert.equal(d.getElementById('speak').getAttribute('aria-label'), 'Speak');
+      }
+
+      w.SwipelateI18n.setLanguage('vi');
+      if (page === 'index.html') {
+        assert.deepEqual(
+          [...d.querySelectorAll('.polish-tones span')].map((s) => s.textContent),
+          ['Sửa lỗi', 'Chuyên nghiệp', 'Lịch sự'],
+        );
+      }
+      if (page === 'learn.html') {
+        assert.equal(d.getElementById('streak').getAttribute('title'), 'Số ngày học liên tiếp');
+        assert.equal(d.getElementById('speak').getAttribute('aria-label'), 'Đọc');
+      }
+      for (const key of expectedKeys) {
+        assert.notEqual(w.SwipelateI18n.t(key), key, `missing VI key ${key}`);
+        w.SwipelateI18n.setLanguage('en');
+        assert.notEqual(w.SwipelateI18n.t(key), key, `missing EN key ${key}`);
+        assert.doesNotMatch(w.SwipelateI18n.t(key), /[À-ỹ]/, `EN key ${key} should not contain Vietnamese`);
+        w.SwipelateI18n.setLanguage('vi');
+      }
+    } finally {
+      dom.window.close();
+    }
+  }
+});
