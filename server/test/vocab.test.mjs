@@ -252,3 +252,40 @@ test("VOCAB_LIMITER returns 429 when exceeded", async () => {
   const res = await call(env, "POST", "/v1/vocab/sync", token, { since: 0, cards: [] });
   assert.equal(res.status, 429);
 });
+
+test("cross-device sync accumulates daily reviews and preserves streak across midnight (#203)", async () => {
+  const { DB, token } = await setupUser(15);
+  const env = { DB };
+
+  // Device A reviews 3 cards on 2026-12-01 and 2 cards on 2026-12-02, then syncs.
+  const devA = await call(env, "POST", "/v1/vocab/sync", token, {
+    since: 0,
+    cards: [],
+    stats: [
+      { day: "2026-12-01", reviewed: 3, correct: 3, new_learned: 1 },
+      { day: "2026-12-02", reviewed: 2, correct: 2, new_learned: 1 },
+    ],
+  });
+  assert.equal(devA.status, 200);
+
+  // Device B syncs first (receives Device A's 2 reviews today), adds 3 more local reviews -> 5 total today.
+  const devBPull = await call(env, "POST", "/v1/vocab/sync", token, { since: 0, cards: [] });
+  const pullData = await devBPull.json();
+  const pulledToday = pullData.stats.find((s) => s.day === "2026-12-02");
+  assert.equal(pulledToday.reviewed, 2);
+
+  const devBPush = await call(env, "POST", "/v1/vocab/sync", token, {
+    since: pullData.server_time,
+    cards: [],
+    stats: [{ day: "2026-12-02", reviewed: pulledToday.reviewed + 3, correct: pulledToday.correct + 2, new_learned: 2 }],
+  });
+  assert.equal(devBPush.status, 200);
+
+  const statsRes = await call(env, "GET", "/v1/vocab/stats?today=2026-12-02", token);
+  assert.equal(statsRes.status, 200);
+  const summary = await statsRes.json();
+  assert.equal(summary.today.reviewed, 5);
+  assert.equal(summary.today.correct, 4);
+  assert.equal(summary.streak_current, 2);
+  assert.equal(summary.retention_7d, Math.round((7 / 8) * 100));
+});

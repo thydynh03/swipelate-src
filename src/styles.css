@@ -2482,3 +2482,73 @@ html[data-window="clipboard"] body {
 .vocab-done p {
   margin: 0 0 12px;
 }
+
+.vocab-stats-card {
+  margin-bottom: 14px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.vocab-stats-card summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.vocab-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.vocab-stat-tile {
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.vocab-stat-tile strong {
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.vocab-stat-tile span {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.vocab-chart-wrap {
+  margin-top: 10px;
+}
+
+.vocab-chart-svg {
+  width: 100%;
+  height: 56px;
+  display: block;
+}
+
+.vocab-bar-active {
+  fill: var(--accent);
+}
+
+.vocab-bar-empty {
+  fill: var(--border);
+  opacity: 0.7;
+}
+
+.vocab-chart-axis {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10.5px;
+  color: var(--muted);
+  margin-top: 3px;
+}

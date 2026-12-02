@@ -289,6 +289,11 @@ export const DICTIONARY = {
     vocab_quiz_next: "Câu tiếp",
     vocab_quiz_done: (right: number, total: number) => `Hoàn thành trắc nghiệm: đúng ${right}/${total} câu.`,
     vocab_quiz_again: "Làm lượt mới",
+    vocab_stats_30d_title: "Thống kê 30 ngày",
+    vocab_stats_streak_pair: "Chuỗi hiện tại / dài nhất",
+    vocab_stats_retention_pair: "Tỷ lệ nhớ 7 / 30 ngày",
+    vocab_stats_progress_pair: "Đang học / Đã thuộc (≥21d)",
+    vocab_stats_today_reviews: "Lượt ôn hôm nay",
 
     // Subtitles tab
     subtitles_title: "Phụ đề video",
@@ -699,6 +704,11 @@ export const DICTIONARY = {
     vocab_quiz_next: "Next question",
     vocab_quiz_done: (right: number, total: number) => `Quiz complete: ${right}/${total} correct.`,
     vocab_quiz_again: "Play again",
+    vocab_stats_30d_title: "30-day statistics",
+    vocab_stats_streak_pair: "Current / longest streak",
+    vocab_stats_retention_pair: "7d / 30d retention",
+    vocab_stats_progress_pair: "Learning / mastered (≥21d)",
+    vocab_stats_today_reviews: "Reviewed today",
 
     // Subtitles tab
     subtitles_title: "Video subtitles",

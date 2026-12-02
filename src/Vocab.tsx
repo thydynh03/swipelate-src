@@ -7,6 +7,7 @@ import { DEFAULT_NEW_PER_DAY, formatInterval, sm2Next, type SrsGrade } from "./s
 import type { Card, VocabStatsSummary, VocabSyncResult } from "./types";
 import { AppLanguage, useT } from "./i18n";
 import { usePagination } from "./usePagination";
+import VocabStatsChart from "./VocabStatsChart";
 
 type VocabMode = "list" | "study" | "quiz";
 
@@ -483,6 +484,8 @@ export default function Vocab({ lang = "vi" }: { lang?: AppLanguage }) {
           </button>
         </div>
       </div>
+
+      {mode === "list" && stats && <VocabStatsChart stats={stats} lang={lang} />}
 
       {note && <p className="note">{note}</p>}
 

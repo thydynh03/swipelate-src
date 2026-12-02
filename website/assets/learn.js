@@ -273,19 +273,132 @@
     };
   }
 
-  function studiedDaysSet() {
-    const set = new Set(db.days);
-    for (const [day, st] of Object.entries(db.stats || {})) {
-      if ((st?.reviewed || 0) > 0) set.add(day);
+  function dayFromMs(ms) {
+    return new Date(ms).toLocaleDateString("sv");
+  }
+
+  function shiftDay(dayStr, deltaDays) {
+    const ms = Date.parse(`${dayStr}T12:00:00Z`);
+    if (Number.isNaN(ms)) return "";
+    return new Date(ms + deltaDays * DAY).toISOString().slice(0, 10);
+  }
+
+  function computeStats30d(todayStr = today()) {
+    const cards = all();
+    let learning = 0;
+    let mastered = 0;
+    for (const c of cards) {
+      if (!c.srs) continue;
+      if (c.srs.ivl >= 21) mastered++;
+      else learning++;
     }
-    return set;
+
+    const byDay = new Map();
+    for (const [d, st] of Object.entries(db.stats || {})) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) continue;
+      byDay.set(d, {
+        day: d,
+        reviewed: Number(st?.reviewed) || 0,
+        correct: Number(st?.correct) || 0,
+        new_learned: Number(st?.new_learned) || 0,
+      });
+    }
+    for (const d of db.days || []) {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(d) && !byDay.has(d)) {
+        byDay.set(d, { day: d, reviewed: 1, correct: 1, new_learned: 0 });
+      }
+    }
+
+    const activeDays = [...byDay.values()]
+      .filter((s) => s.reviewed > 0)
+      .map((s) => s.day)
+      .sort();
+    const activeSet = new Set(activeDays);
+
+    // Current streak carries over from yesterday until end of today.
+    let streakCurrent = 0;
+    let cursor = activeSet.has(todayStr) ? todayStr : shiftDay(todayStr, -1);
+    while (cursor && activeSet.has(cursor)) {
+      streakCurrent++;
+      cursor = shiftDay(cursor, -1);
+    }
+
+    let streakLongest = 0;
+    let run = 0;
+    let expected = "";
+    for (const d of activeDays) {
+      run = d === expected ? run + 1 : 1;
+      if (run > streakLongest) streakLongest = run;
+      expected = shiftDay(d, 1);
+    }
+
+    const history = [];
+    let rev7 = 0, cor7 = 0, rev30 = 0, cor30 = 0;
+    for (let i = 29; i >= 0; i--) {
+      const d = shiftDay(todayStr, -i);
+      const entry = byDay.get(d) || { day: d, reviewed: 0, correct: 0, new_learned: 0 };
+      history.push(entry);
+      rev30 += entry.reviewed;
+      cor30 += entry.correct;
+      if (i < 7) {
+        rev7 += entry.reviewed;
+        cor7 += entry.correct;
+      }
+    }
+
+    return {
+      learning_count: learning,
+      mastered_count: mastered,
+      streak_current: streakCurrent,
+      streak_longest: streakLongest,
+      retention_7d: rev7 > 0 ? Math.round((cor7 / rev7) * 100) : null,
+      retention_30d: rev30 > 0 ? Math.round((cor30 / rev30) * 100) : null,
+      today: byDay.get(todayStr) || { day: todayStr, reviewed: 0, correct: 0, new_learned: 0 },
+      history,
+    };
   }
 
   function streak() {
-    const days = studiedDaysSet();
-    let n = 0;
-    for (let d = new Date(); days.has(d.toLocaleDateString("sv")); d = new Date(d - DAY)) n++;
-    return n;
+    return computeStats30d().streak_current;
+  }
+
+  function renderStatsPanel() {
+    const chart = $("stats-chart");
+    if (!chart) return;
+    const summary = computeStats30d();
+    const unit = isEn() ? "d" : " ngày";
+    if ($("st-streak")) $("st-streak").textContent = `${summary.streak_current}${unit} / ${summary.streak_longest}${unit}`;
+    if ($("st-retention")) {
+      const r7 = summary.retention_7d !== null ? `${summary.retention_7d}%` : "—";
+      const r30 = summary.retention_30d !== null ? `${summary.retention_30d}%` : "—";
+      $("st-retention").textContent = `${r7} / ${r30}`;
+    }
+    if ($("st-mastered")) $("st-mastered").textContent = `${summary.learning_count} / ${summary.mastered_count}`;
+    if ($("st-today")) $("st-today").textContent = String(summary.today.reviewed);
+
+    const NS = "http://www.w3.org/2000/svg";
+    chart.replaceChildren();
+    const maxRev = Math.max(1, ...summary.history.map((d) => d.reviewed));
+    const width = 300;
+    const height = 60;
+    const gap = 2;
+    const barW = (width - gap * 29) / 30;
+    summary.history.forEach((d, idx) => {
+      const barH = d.reviewed > 0 ? Math.max(6, Math.round((d.reviewed / maxRev) * (height - 6))) : 3;
+      const rect = document.createElementNS(NS, "rect");
+      rect.setAttribute("x", String((idx * (barW + gap)).toFixed(2)));
+      rect.setAttribute("y", String(height - barH));
+      rect.setAttribute("width", String(barW.toFixed(2)));
+      rect.setAttribute("height", String(barH));
+      rect.setAttribute("rx", "2");
+      rect.setAttribute("class", d.reviewed > 0 ? "bar-on" : "bar-off");
+      const title = document.createElementNS(NS, "title");
+      title.textContent = `${d.day}: ${d.reviewed} (${d.correct})`;
+      rect.appendChild(title);
+      chart.appendChild(rect);
+    });
+    if ($("st-axis-start")) $("st-axis-start").textContent = summary.history[0]?.day.slice(5) || "";
+    if ($("st-axis-end")) $("st-axis-end").textContent = summary.history[summary.history.length - 1]?.day.slice(5) || "";
   }
 
   let listLimit = LIST_PAGE;
@@ -330,6 +443,7 @@
     const s = streak();
     $("streak").textContent = s ? `🔥 ${s} ${isEn() ? "days" : "ngày"}` : "";
     renderSyncBox();
+    renderStatsPanel();
     renderList();
     show("home");
   }
@@ -883,6 +997,7 @@
     importFile,
     syncNow,
     streak,
+    computeStats30d,
     getDb: () => db,
     home,
   };

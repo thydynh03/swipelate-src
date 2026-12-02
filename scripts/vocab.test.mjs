@@ -56,20 +56,22 @@ test("Vocab lists cards, filters search, requires 2-step confirmation for bulk c
   assert.equal(view.container.querySelectorAll("ul.history li").length, 1);
   assert.match(view.container.textContent, /quả cam/);
 
-  // Generate QR code & copy deck link (async CompressionStream resolves on a microtask/timer)
+  // Generate QR code & copy deck link (async CompressionStream + QR generation)
+  const waitFor = async (predicate, timeoutMs = 2000) => {
+    const start = Date.now();
+    while (!predicate() && Date.now() - start < timeoutMs) {
+      await act(async () => new Promise((r) => setTimeout(r, 25)));
+    }
+  };
   const qrBtn = [...view.container.querySelectorAll("button")].find((b) => b.textContent.includes("phone"));
   assert.ok(qrBtn);
-  await act(async () => {
-    qrBtn.click();
-    await new Promise((r) => setTimeout(r, 40));
-  });
+  await act(async () => qrBtn.click());
+  await waitFor(() => view.container.querySelector(".qr svg"));
   assert.ok(view.container.querySelector(".qr svg"), "QR SVG should be rendered");
 
   const copyBtn = [...view.container.querySelectorAll("button")].find((b) => b.textContent.includes("Copy link"));
-  await act(async () => {
-    copyBtn.click();
-    await new Promise((r) => setTimeout(r, 40));
-  });
+  await act(async () => copyBtn.click());
+  await waitFor(() => calls.some((c) => c.cmd === "copy_text"));
   const copyCall = calls.find((c) => c.cmd === "copy_text");
   assert.ok(copyCall);
   assert.ok(copyCall.args.text.startsWith("https://swipelate.com/learn.html#d="));
@@ -96,18 +98,25 @@ test("Vocab supports Study mode (flip + SM-2 grade), Quiz mode, and Sync button 
     calls.push({ cmd, args });
     if (cmd === "vocab_list") return [...cards];
     if (cmd === "vocab_stats") {
+      const baseMs = Date.parse("2026-12-02T12:00:00Z");
+      const history = Array.from({ length: 30 }, (_, i) => ({
+        day: new Date(baseMs - (29 - i) * 86400000).toISOString().slice(0, 10),
+        reviewed: i === 29 ? 4 : i === 28 ? 6 : 0,
+        correct: i === 29 ? 4 : i === 28 ? 5 : 0,
+        new_learned: i === 29 ? 1 : 0,
+      }));
       return {
         total: cards.length,
         new_count: cards.length,
         due_count: 1,
-        learning_count: 0,
-        mastered_count: 0,
+        learning_count: 1,
+        mastered_count: 1,
         streak_current: 3,
         streak_longest: 5,
-        retention_7d: 0.9,
-        retention_30d: 0.85,
+        retention_7d: 90,
+        retention_30d: 85,
         today: { day: "2026-12-02", reviewed: 4, correct: 4, new_learned: 1 },
-        history: [],
+        history,
         last_sync_at: 0,
         pending_dirty: 2,
         signed_in: true,
@@ -125,6 +134,9 @@ test("Vocab supports Study mode (flip + SM-2 grade), Quiz mode, and Sync button 
   const view = await mount(Vocab, { lang: "en" });
   assert.match(view.container.textContent, /3d/, "shows streak");
   assert.match(view.container.textContent, /2 pending/, "shows pending count");
+  assert.equal(view.container.querySelectorAll(".vocab-chart-svg rect").length, 30, "30-day SVG chart renders 30 bars");
+  assert.match(view.container.textContent, /90% \/ 85%/, "shows 7d / 30d retention");
+  assert.match(view.container.textContent, /1 \/ 1/, "shows learning / mastered counts");
 
   // Trigger Sync now
   const syncBtn = [...view.container.querySelectorAll("button")].find((b) => b.textContent.includes("Sync now"));

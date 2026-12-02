@@ -72,6 +72,19 @@
         <p><b data-i18n="learn-empty-title">Chưa có thẻ nào.</b></p>
         <p data-i18n="learn-empty-desc">Trên máy tính: bấm nút đánh dấu trên popup dịch để lưu từ, rồi vào Cài đặt → Từ vựng → <i>Học trên điện thoại</i> và quét mã QR bằng camera.</p>
       </div>
+      <details class="list" id="stats-box">
+        <summary data-i18n="learn-stats-30d">Thống kê 30 ngày</summary>
+        <div class="stats-grid-30d">
+          <div><b id="st-streak">0 / 0</b><span data-i18n="learn-stats-streak">Chuỗi hiện tại / dài nhất</span></div>
+          <div><b id="st-retention">— / —</b><span data-i18n="learn-stats-retention">Tỷ lệ nhớ 7 / 30 ngày</span></div>
+          <div><b id="st-mastered">0 / 0</b><span data-i18n="learn-stats-mastered">Đang học / Đã thuộc</span></div>
+          <div><b id="st-today">0</b><span data-i18n="learn-stats-today">Lượt ôn hôm nay</span></div>
+        </div>
+        <div class="stats-chart-wrap">
+          <svg id="stats-chart" class="stats-chart" viewBox="0 0 300 60" role="img" aria-label="30-day study chart"></svg>
+          <div class="stats-axis"><span id="st-axis-start"></span><span id="st-axis-end"></span></div>
+        </div>
+      </details>
       <details class="list" id="list-box">
         <summary data-i18n="learn-list">Danh sách thẻ</summary>
         <input type="search" id="search" data-i18n-ph="learn-search-ph" placeholder="Tìm từ">
