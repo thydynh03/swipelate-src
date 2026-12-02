@@ -109,3 +109,36 @@ test("concurrent identical requests apply and publish once",async t=>{
  assert.equal(calls.filter(c=>c.options.method==="PATCH").length,1);
  assert.equal(x.sqlite.prepare("SELECT count(*) n FROM release_rollout_audit").get().n,1);
 });
+
+test("release download total spans every page, includes prereleases and excludes non-installers/drafts", async t => {
+ const now = Date.now() + 60000;
+ t.mock.method(Date, "now", () => now);
+ const x = await setup();
+ const calls = [];
+ let failPage = false;
+ t.mock.method(globalThis, "fetch", async url => {
+  calls.push(url);
+  if (url.endsWith("/latest")) return Response.json(release("v0.1.42"));
+  const r = {...release("v0.1.43"), assets: [
+   {name:"Swipelate-Setup-x64.exe", size:100, download_count:7},
+   {name:"Swipelate-macOS-AppleSilicon.dmg", size:100, download_count:3},
+   {name:"SHA256SUMS.txt", size:100, download_count:900},
+   {name:"portable.exe", size:100, download_count:900},
+   {name:"broken-Setup.exe", size:100, download_count:-1},
+  ]};
+  if (url.includes("page=2")) return failPage ? new Response("private upstream error", {status:500})
+   : Response.json([r, {...r, draft:true}]);
+  return Response.json(Array.from({length:30}, () => r));
+ });
+ const data = await (await x.call("/admin/releases")).json();
+ assert.equal(data.downloads_total, 310);
+ assert.equal(data.releases.length, 30);
+ assert.ok(calls.some(url => url.endsWith("&page=2")));
+ assert.ok(data.releases.every(r => r.prerelease));
+ // A partial inventory must not masquerade as an all-time total.
+ failPage = true;
+ t.mock.method(Date, "now", () => now + 30001);
+ const failed = await (await x.call("/admin/releases")).json();
+ assert.equal(failed.error, "GitHub unavailable");
+ assert.equal(failed.downloads_total, undefined);
+});

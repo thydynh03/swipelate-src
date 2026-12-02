@@ -377,6 +377,49 @@
   }
 
   // ------------------------------------------------------------- users
+  function acquisitionValue(id, value, hint = "", status = false) {
+    const el = $(id);
+    el.textContent = value;
+    el.title = hint;
+    el.classList.toggle("value-status", status);
+  }
+
+  async function loadAcquisitions() {
+    const tiles = $("acquisition-tiles");
+    tiles.setAttribute("aria-busy", "true");
+    for (const id of ["store-total", "store-30", "github-total"]) acquisitionValue(id, "–");
+    const disconnected = () => {
+      for (const id of ["store-total", "store-30"]) acquisitionValue(id, T("Chưa kết nối"),
+        T("Chủ dự án cần cấu hình đủ bốn biến STORE_* trên Worker. Xem docs/STORE-ANALYTICS.md."), true);
+    };
+    if (!STATS) {
+      disconnected();
+      acquisitionValue("github-total", T("Chưa kết nối"), T("Chưa bật máy chủ thống kê."), true);
+      tiles.setAttribute("aria-busy", "false");
+      return;
+    }
+    const get = async path => {
+      const response = await fetch(`${STATS}${path}`, { cache: "no-store", headers: window.SwipelateAdmin?.headers() ?? {} });
+      if (response.status === 401) window.SwipelateAdmin?.signOut();
+      if (!response.ok) throw new Error("Analytics unavailable");
+      return response.json();
+    };
+    const [store, github] = await Promise.allSettled([get("/admin/store-stats"), get("/admin/releases")]);
+    if (store.status === "fulfilled" && store.value.configured === false) disconnected();
+    else if (store.status === "fulfilled" && store.value.configured === true &&
+        Number.isSafeInteger(store.value.total) && Number.isSafeInteger(store.value.last30)) {
+      acquisitionValue("store-total", fmt(store.value.total));
+      acquisitionValue("store-30", fmt(store.value.last30));
+    } else {
+      for (const id of ["store-total", "store-30"]) acquisitionValue(id, T("Không tải được"),
+        T("Không lấy được thống kê Store. Bấm Làm mới để thử lại."), true);
+    }
+    if (github.status === "fulfilled" && !github.value.error && Number.isSafeInteger(github.value.downloads_total)) {
+      acquisitionValue("github-total", fmt(github.value.downloads_total));
+    } else acquisitionValue("github-total", T("Không tải được"), T("Không tải được phiên bản. Bấm Làm mới để thử lại."), true);
+    tiles.setAttribute("aria-busy", "false");
+  }
+
   function usersEmpty(title, text) {
     $("users-live").hidden = true;
     $("users-empty").hidden = false;
@@ -443,7 +486,7 @@
     const button = $("refresh");
     button.disabled = true;
     try {
-      const results = await Promise.allSettled([loadDownloads(), loadUsers()]);
+      const results = await Promise.allSettled([loadDownloads(), loadUsers(), loadAcquisitions()]);
       if (results[0].status === "fulfilled") {
         const isEn = window.SwipelateI18n?.getActiveLang?.() === "en";
         const updated = $("updated");

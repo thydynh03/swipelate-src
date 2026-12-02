@@ -1,6 +1,17 @@
 // Owner dashboard copy only. Server-provided content is never interpreted as HTML.
 (() => {
   const pairs = {
+  "Tải từ Microsoft Store": "Microsoft Store acquisitions",
+  "Store 30 ngày": "Store last 30 days",
+  "Tải từ GitHub": "GitHub downloads",
+  "Từ 01/01/2025 · cache 6 giờ": "Since Jan 1, 2025 · cached for 6 hours",
+  "30 ngày UTC, gồm hôm nay": "30 UTC days, including today",
+  "Bộ cài Setup / DMG, mọi phiên bản": "Setup / DMG installers, all releases",
+  "Chưa kết nối": "Not connected",
+  "Không tải được": "Unavailable",
+  "Chưa bật máy chủ thống kê.": "Stats server is not configured.",
+  "Chủ dự án cần cấu hình đủ bốn biến STORE_* trên Worker. Xem docs/STORE-ANALYTICS.md.": "The owner must configure all four STORE_* variables on the Worker. See docs/STORE-ANALYTICS.md.",
+  "Không lấy được thống kê Store. Bấm Làm mới để thử lại.": "Could not load Store analytics. Select Refresh to try again.",
   "Chọn tối đa 200 máy, kể cả trên các trang khác nhau. Chọn stable để trở về cập nhật mặc định.": "Select up to 200 devices across pages. Select stable to return to default updates.",
   "Chọn tất cả trang này": "Select all on this page",
   "Bỏ chọn tất cả": "Clear selection",
