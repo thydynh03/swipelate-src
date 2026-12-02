@@ -11,7 +11,7 @@ const reply = (body, status = 200) => {
 };
 async function github(path, token, body) {
  const r = await fetch(ROOT + path, {
-   method: body ? "PATCH" : "GET", redirect: "error", signal: AbortSignal.timeout(15000),
+   method: body ? "PATCH" : "GET", redirect: "manual", signal: AbortSignal.timeout(15000),
    headers: {"User-Agent": "Swipelate-release-admin", Accept: "application/vnd.github+json",
      "X-GitHub-Api-Version": "2022-11-28", ...(token ? {Authorization: `Bearer ${token}`} : {}),
      ...(body ? {"Content-Type": "application/json"} : {})},

@@ -18,7 +18,7 @@ async function acquisitions(token, app, startDate, endDate, aggregationLevel) {
     const query = new URLSearchParams({ applicationId: app, startDate, endDate,
       aggregationLevel, groupby: "date", top: "10000", skip: String(rows.length) });
     const response = await fetch(`${ENDPOINT}?${query}`, {
-      headers: { Authorization: `Bearer ${token}` }, redirect: "error", signal: AbortSignal.timeout(15000),
+      headers: { Authorization: `Bearer ${token}` }, redirect: "manual", signal: AbortSignal.timeout(15000),
     });
     if (!response.ok) throw new Error("Store unavailable");
     const data = await response.json();
@@ -50,7 +50,7 @@ export const storeStats = adminOnly(async (request, env) => {
 
   try {
     const response = await fetch(`https://login.microsoftonline.com/${encodeURIComponent(env.STORE_TENANT_ID)}/oauth2/token`, {
-      method: "POST", redirect: "error", signal: AbortSignal.timeout(15000),
+      method: "POST", redirect: "manual", signal: AbortSignal.timeout(15000),
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ grant_type: "client_credentials", client_id: env.STORE_CLIENT_ID,
         client_secret: env.STORE_CLIENT_SECRET, resource: RESOURCE }).toString(),

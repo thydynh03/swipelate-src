@@ -94,7 +94,7 @@ test("credentials, UTC ranges, monthly totals, daily merging and zero-filled dat
     assert.equal(url.searchParams.get("endDate"), "2026-12-02");
     assert.equal(url.searchParams.get("startDate"), url.searchParams.get("aggregationLevel") === "day" ? "2026-11-03" : "2025-01-01");
     assert.equal(call.options.headers.Authorization, "Bearer private-access-token");
-    assert.equal(call.options.redirect, "error");
+    assert.equal(call.options.redirect, "manual");
   }
   assert.equal(x.entries.size, 1);
   for (const [key, entry] of x.entries) {
