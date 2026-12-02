@@ -87,7 +87,7 @@ function About({
 
   useEffect(() => {
     getVersion().then(setVersion);
-    invoke<string>("device_id").then(setDeviceId).catch(() => setCopyStatus(t.settings_message_1("Device ID unavailable")));
+    invoke<string>("device_id").then(setDeviceId).catch(() => setCopyStatus(t.device_id_unavailable));
     invoke<boolean>("store_build").then((packaged) => {
       setStore(packaged);
       if (checkUpdates && !packaged) check();
@@ -106,7 +106,7 @@ function About({
       <h2>{t.about_title}</h2>
       <p>{t.about_version(version)}</p>
       <p>{t.device_id}: <code>{deviceId}</code> <button disabled={!deviceId} onClick={async () => {
-        try { await navigator.clipboard.writeText(deviceId); setCopyStatus(t.polish_copied); }
+        try { await invoke("copy_text", { text: deviceId }); setCopyStatus(t.polish_copied); }
         catch { setCopyStatus(t.clipboard_message_6); }
       }}><IconCopy size={14} /> {t.polish_copy}</button></p>
       {copyStatus && <p className="help" role="status">{copyStatus}</p>}
