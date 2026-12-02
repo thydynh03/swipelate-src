@@ -1251,6 +1251,16 @@
   border: 1px solid color-mix(in srgb, var(--err-ink) 30%, transparent);
 }
 
+.dash-error {
+  margin-bottom: var(--space-4);
+  padding: 10px 14px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--err-ink) 30%, transparent);
+  background: var(--err-bg);
+  color: var(--err-ink);
+  font-size: 0.875rem;
+}
+
 .empty,
 .empty-box {
   text-align: left;

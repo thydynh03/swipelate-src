@@ -298,12 +298,20 @@
     $("gate-pin").focus();
   }
 
+  function setDashError(message = "") {
+    const banner = $("dash-error");
+    if (!banner) return;
+    banner.textContent = message;
+    banner.hidden = !message;
+  }
+
   function signOut() {
     if (token) fetch(API + "/admin/logout", { method: "POST", headers: { authorization: `Bearer ${token}` } }).catch(() => {});
     token = "";
     try {
       sessionStorage.removeItem(KEY);
     } catch {}
+    setDashError("");
     showGate();
   }
 
@@ -1297,7 +1305,7 @@
       releasesEditable = !!data.editable; renderDeviceSelection();
       $("release-state").textContent = data.editable ? "" : T("Chủ dự án cần chạy migration server/device-release.sql.");
       cachedReleases = data.devices; renderReleases();
-    } catch(error) { releasesEditable = false; renderDeviceSelection(); $("release-state").textContent = error.message; }
+    } catch(error) { releasesEditable = false; renderDeviceSelection(); $("release-state").textContent = error.message; throw error; }
   }
   $("device-release-form")?.addEventListener("submit", async event => {
     event.preventDefault();
@@ -1316,18 +1324,34 @@
     finally { releaseSaving = false; renderDeviceSelection(); }
   });
 
+  async function loadAllDashboard() {
+    setDashError("");
+    const results = await Promise.allSettled([
+      loadOverview(),
+      loadFeatures(),
+      loadPromos(),
+      loadInbox(true),
+      loadLogs(true),
+      loadVisitors(),
+      loadUsers(),
+      loadDeviceReleases(),
+    ]);
+    const failed = results.find((r) => r.status === "rejected");
+    if (failed && token) setDashError(failed.reason?.message || T("Lỗi máy chủ"));
+  }
+
   async function openDashboard() {
     $("gate").hidden = true;
     setChromeAuthed(true);
     $("dash").hidden = false;
     applyRoute(routeFromHash(), { replace: !location.hash });
     window.statsLoad?.();
-    const results = await Promise.allSettled([loadOverview(), loadFeatures(), loadPromos(), loadInbox(true), loadLogs(true), loadVisitors(), loadUsers(), loadDeviceReleases()]);
-    const failed = results.find((r) => r.status === "rejected");
-    if (failed && token) $("promo-state").textContent = failed.reason.message;
+    await loadAllDashboard();
   }
 
-  $("refresh")?.addEventListener("click", () => token && Promise.allSettled([loadOverview(), loadFeatures(), loadPromos(), loadInbox(true), loadLogs(true), loadVisitors(), loadUsers(), loadDeviceReleases()]));
+  $("refresh")?.addEventListener("click", () => {
+    if (token) loadAllDashboard();
+  });
 
   if (!API) {
     showGate(T("Chưa cấu hình địa chỉ máy chủ (assets/stats-config.js)."));

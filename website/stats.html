@@ -193,6 +193,7 @@
       </section>
 
       <main class="dash viz-root" id="dash" hidden tabindex="-1">
+        <div class="dash-error" id="dash-error" role="alert" hidden></div>
 
         <!-- 1. OVERVIEW -->
         <section class="admin-view" id="view-overview" data-view="overview" aria-labelledby="h-overview">
@@ -321,7 +322,7 @@
               <h2 data-i18n="adm-pro-action-title">Thao tác tài khoản Pro</h2>
               <span class="source" data-i18n="adm-pro-action-hint">Chọn một dòng ở bảng trên hoặc nhập ID để cấp, gia hạn hoặc thu hồi.</span>
             </div>
-            <label>ID tài khoản <input name="user_id" type="number" min="1" required readonly></label>
+            <label>ID tài khoản <input name="user_id" type="number" min="1" required></label>
             <label>Thao tác
               <select name="action">
                 <option value="grant">Cấp Pro</option>

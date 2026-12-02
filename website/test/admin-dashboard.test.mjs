@@ -328,3 +328,37 @@ test('inbox renders localized topic labels including feedback and filters by loc
     assert.deepEqual(filteredEn, ['Feedback']);
   } finally { dom.window.close(); }
 });
+
+test('pro-change user_id is editable and dashboard load/refresh errors show global banner on any tab', async () => {
+  const { dom, w } = createAdminDom({ hash: '#/inbox' });
+  try {
+    await tick(); await tick();
+    const userIdInput = w.document.querySelector('#pro-change [name="user_id"]');
+    assert.equal(userIdInput.hasAttribute('readonly'), false);
+    assert.equal(userIdInput.readOnly, false);
+
+    const banner = w.document.getElementById('dash-error');
+    assert.equal(banner.hidden, true);
+
+    const origFetch = w.fetch;
+    let failOverview = true;
+    w.fetch = async (reqUrl, opts) => {
+      if (failOverview && String(reqUrl).includes('/admin/overview')) {
+        return { ok: false, status: 502, json: async () => ({ error: 'Upstream unavailable' }) };
+      }
+      return origFetch(reqUrl, opts);
+    };
+
+    w.document.getElementById('refresh').click();
+    await tick(); await tick();
+    assert.equal(banner.hidden, false);
+    assert.match(banner.textContent, /Upstream unavailable|502/);
+    assert.equal(w.document.getElementById('promo-state').textContent, '');
+
+    failOverview = false;
+    w.document.getElementById('refresh').click();
+    await tick(); await tick();
+    assert.equal(banner.hidden, true);
+    assert.equal(banner.textContent, '');
+  } finally { dom.window.close(); }
+});
