@@ -17,6 +17,7 @@ const MAX_ATTEMPTS = 5;
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
 
 const startsPerNetwork = minuteCounter(5);
+const verifiesPerNetwork = minuteCounter(5);
 
 const codeHash = (email, code) => sha256(`${email}:${code}`);
 
@@ -105,6 +106,10 @@ export async function start(request, env) {
 
 /** POST /auth/verify {email, code, device}: answers with a session token. */
 export async function verify(request, env) {
+  const where = clientNetwork(request);
+  if (verifiesPerNetwork(where) || (await limited(env.AUTH_LIMITER, `verify:${where}`))) {
+    return json({ error: say(request, "auth_too_many") }, 429);
+  }
   const body = await readJson(request, 1024);
   const email = String(body?.email ?? "").trim().toLowerCase();
   const code = String(body?.code ?? "").trim();
@@ -172,6 +177,7 @@ export async function me(request, env) {
 }
 
 const redeemsPerUser = minuteCounter(5);
+const redeemsPerNetwork = minuteCounter(5);
 const DAY = 86400000;
 
 /** POST /redeem {code}: a promo code adds its days of Pro, once per account. */
@@ -179,7 +185,15 @@ export async function redeem(request, env) {
   const user = await sessionUser(env, request);
   if (!user) return json({ error: say(request, "not_signed_in") }, 401);
   // Few tries a minute, so codes cannot be guessed.
-  if (redeemsPerUser(String(user.id))) return json({ error: say(request, "redeem_too_many") }, 429);
+  const where = clientNetwork(request);
+  if (
+    redeemsPerUser(String(user.id)) ||
+    redeemsPerNetwork(where) ||
+    (await limited(env.AUTH_LIMITER, `redeem:user:${user.id}`)) ||
+    (await limited(env.AUTH_LIMITER, `redeem:ip:${where}`))
+  ) {
+    return json({ error: say(request, "redeem_too_many") }, 429);
+  }
   const body = await readJson(request, 1024);
   const code = String(body?.code ?? "").trim().toLowerCase();
   const invalid = json({ error: say(request, "promo_invalid") }, 400);

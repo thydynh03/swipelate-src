@@ -2,7 +2,7 @@
 // - thống kê ẩn danh: app và web gửi POST /ping, dashboard đọc GET /stats;
 // - tài khoản và gói Pro cho Trau chuốt: /auth/*, /me, /polish, /billing/*;
 // - form liên hệ trên web: POST /contact, đọc trong trang quản trị.
-import { CORS, dailySender, json, network } from "./util.js";
+import { CORS, dailySender, json, minuteCounter, network } from "./util.js";
 import { logout, me, redeem, start, verify } from "./account.js";
 import { mobilePolish, polish } from "./polish.js";
 import { mobileLanguages, mobileTranslate } from "./mobile.js";
@@ -33,18 +33,7 @@ const PER_MINUTE = 10;
 
 // Đếm tại chỗ số lần gọi mỗi phút của từng địa chỉ. Chỉ nằm trong bộ nhớ của worker đang chạy,
 // nên là lớp chặn thêm bên cạnh PING_LIMITER (bộ đếm của Cloudflare không chặn chặt khi thử thật).
-const recent = new Map();
-
-function tooFast(address, now) {
-  const slot = recent.get(address);
-  if (!slot || now - slot.start >= 60000) {
-    if (recent.size > 5000) recent.clear();
-    recent.set(address, { start: now, count: 1 });
-    return false;
-  }
-  slot.count += 1;
-  return slot.count > PER_MINUTE;
-}
+const tooFast = minuteCounter(PER_MINUTE);
 
 const notFound = () => json({ error: "not found" }, 404);
 const isSwitchOn = (value) => value === "on";

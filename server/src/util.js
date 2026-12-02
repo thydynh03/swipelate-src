@@ -85,7 +85,8 @@ export function minuteCounter(limit) {
   return (key, now = Date.now()) => {
     const slot = slots.get(key);
     if (!slot || now - slot.start >= 60000) {
-      if (slots.size > 5000) slots.clear();
+      if (slot) slots.delete(key);
+      else if (slots.size >= 5000) slots.delete(slots.keys().next().value);
       slots.set(key, { start: now, count: 1 });
       return false;
     }

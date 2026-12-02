@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { database } from "./database.mjs";
-import { start, verify } from "../src/account.js";
+import { redeem, start, verify } from "../src/account.js";
 import { login } from "../src/admin.js";
+import { checkout } from "../src/billing.js";
 import beta from "../src/mobile-beta.js";
-import { sha256 } from "../src/util.js";
+import { minuteCounter, sha256 } from "../src/util.js";
 
 const email = "auth@example.test";
 const request = (body, ip = "192.0.2.1") => new Request("https://local.test/auth/verify", {
@@ -27,16 +28,19 @@ function comparisons(t, matches) {
   return () => count;
 }
 
-for (const [name, handler] of [["desktop", verify], ["mobile", (req, env) => beta.fetch(req, env)]]) {
+for (const [name, handler, ip] of [
+  ["desktop", verify, "192.0.2.11"],
+  ["mobile", (req, env) => beta.fetch(req, env), "192.0.2.12"],
+]) {
   test(`${name}: 20 parallel wrong OTPs compare at most five times`, async t => {
     const { sqlite, DB } = database();
     await seed(sqlite);
     const count = comparisons(t, value => value === `${email}:000000`);
-    const responses = await Promise.all(Array.from({ length: 20 }, () => handler(request({ email, code: "000000" }), { DB })));
+    const responses = await Promise.all(Array.from({ length: 20 }, () => handler(request({ email, code: "000000" }, ip), { DB })));
     assert.equal(count(), 5);
     assert.ok(responses.every(r => [400, 429].includes(r.status)));
     assert.equal(sqlite.prepare("SELECT attempts FROM otps").get().attempts, 5);
-    assert.equal((await handler(request({ email, code: "123456" }), { DB })).status, 429);
+    assert.equal((await handler(request({ email, code: "123456" }, ip), { DB })).status, 429);
   });
 }
 
@@ -44,7 +48,7 @@ test("OTP success cannot reopen the last slot or issue duplicate sessions", asyn
   const { sqlite, DB } = database();
   await seed(sqlite, 4);
   const count = comparisons(t, value => value.startsWith(`${email}:`));
-  const responses = await Promise.all(Array.from({ length: 20 }, () => verify(request({ email, code: "123456" }), { DB })));
+  const responses = await Promise.all(Array.from({ length: 20 }, () => verify(request({ email, code: "123456" }, "192.0.2.13"), { DB })));
   assert.equal(count(), 1);
   assert.equal(responses.filter(r => r.status === 200).length, 1);
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM sessions").get().n, 1);
@@ -71,9 +75,9 @@ test("OTP reader paused before reservation cannot guess after successful consump
     } };
   } };
   const count = comparisons(t, value => value === `${email}:000000`);
-  const raced = verify(request({ email, code: "000000" }), { DB: staleDB });
+  const raced = verify(request({ email, code: "000000" }, "192.0.2.14"), { DB: staleDB });
   await ready;
-  assert.equal((await verify(request({ email, code: "123456" }), { DB })).status, 200);
+  assert.equal((await verify(request({ email, code: "123456" }, "192.0.2.14"), { DB })).status, 200);
   resume();
   assert.equal((await raced).status, 429);
   assert.equal(count(), 0);
@@ -129,4 +133,85 @@ test("failed OTP delivery refunds the daily reservation", async t => {
   const response = await start(request({email: "refund@example.test"}, "192.0.2.231"), { DB, OTP_DAILY_CAP: "1", RESEND_KEY: "test", MAIL_PROVIDER: "resend" });
   assert.equal(response.status, 502);
   assert.equal(sqlite.prepare("SELECT count FROM otp_daily").get().count, 0);
+});
+
+test("verify enforces IP rate limit and AUTH_LIMITER before querying D1", async () => {
+  let dbTouched = false;
+  const neverDB = { prepare() { dbTouched = true; throw new Error("should not query D1"); } };
+  const seen = [];
+  const denied = await verify(request({ email, code: "123456" }, "192.0.2.240"), {
+    DB: neverDB,
+    AUTH_LIMITER: { limit: async ({ key }) => { seen.push(key); return { success: false }; } },
+  });
+  assert.equal(denied.status, 429);
+  assert.equal(dbTouched, false);
+  assert.deepEqual(seen, ["verify:192.0.2.240"]);
+
+  const { DB } = database();
+  for (let i = 0; i < 5; i++) {
+    assert.equal((await verify(request({ email, code: "123456" }, "192.0.2.241"), { DB })).status, 400);
+  }
+  assert.equal((await verify(request({ email, code: "123456" }, "192.0.2.241"), { DB: neverDB })).status, 429);
+  assert.equal(dbTouched, false);
+});
+
+test("redeem and checkout enforce AUTH_LIMITER by both user and IP", async () => {
+  const { sqlite, DB } = database();
+  const now = Date.now(), token = "limiter-session-token-1234567890";
+  sqlite.prepare("INSERT INTO users(id,email,created_at) VALUES(501,'lim@example.test',?)").run(now);
+  sqlite.prepare("INSERT INTO sessions VALUES(?,501,'test',?,?)").run(await sha256(token), now, now);
+
+  const authReq = (path, body, ip) => new Request(`https://local.test${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, "CF-Connecting-IP": ip },
+    body: JSON.stringify(body),
+  });
+
+  const redeemKeys = [];
+  const redeemDeniedUser = await redeem(authReq("/redeem", { code: "swipelate2026" }, "192.0.2.242"), {
+    DB,
+    AUTH_LIMITER: { limit: async ({ key }) => { redeemKeys.push(key); return { success: !key.includes("user:501") }; } },
+  });
+  assert.equal(redeemDeniedUser.status, 429);
+  assert.deepEqual(redeemKeys, ["redeem:user:501"]);
+
+  const redeemIpKeys = [];
+  const redeemDeniedIp = await redeem(authReq("/redeem", { code: "swipelate2026" }, "192.0.2.243"), {
+    DB,
+    AUTH_LIMITER: { limit: async ({ key }) => { redeemIpKeys.push(key); return { success: !key.includes("ip:192.0.2.243") }; } },
+  });
+  assert.equal(redeemDeniedIp.status, 429);
+  assert.deepEqual(redeemIpKeys, ["redeem:user:501", "redeem:ip:192.0.2.243"]);
+
+  const payEnv = { DB, PAYOS_CLIENT_ID: "c", PAYOS_API_KEY: "k", PAYOS_CHECKSUM_KEY: "s" };
+  const checkoutUserKeys = [];
+  const checkoutDeniedUser = await checkout(authReq("/billing/checkout", { plan: "month" }, "192.0.2.244"), {
+    ...payEnv,
+    AUTH_LIMITER: { limit: async ({ key }) => { checkoutUserKeys.push(key); return { success: !key.includes("user:501") }; } },
+  });
+  assert.equal(checkoutDeniedUser.status, 429);
+  assert.deepEqual(checkoutUserKeys, ["checkout:user:501"]);
+
+  const checkoutIpKeys = [];
+  const checkoutDeniedIp = await checkout(authReq("/billing/checkout", { plan: "month" }, "192.0.2.245"), {
+    ...payEnv,
+    AUTH_LIMITER: { limit: async ({ key }) => { checkoutIpKeys.push(key); return { success: !key.includes("ip:192.0.2.245") }; } },
+  });
+  assert.equal(checkoutDeniedIp.status, 429);
+  assert.deepEqual(checkoutIpKeys, ["checkout:user:501", "checkout:ip:192.0.2.245"]);
+});
+
+test("minuteCounter evicts oldest entry at 5000 cap instead of clearing active limits", () => {
+  const limit = minuteCounter(2);
+  const now = 1_000_000;
+  for (let i = 0; i < 4999; i++) assert.equal(limit(`filler-${i}`, now), false);
+  // Active limited key inserted near the end must remain blocked after cap eviction.
+  assert.equal(limit("attacker", now), false);
+  assert.equal(limit("attacker", now), false);
+  assert.equal(limit("attacker", now), true);
+  // Trigger eviction of oldest key ("filler-0"), not full clear.
+  assert.equal(limit("new-5001", now), false);
+  assert.equal(limit("attacker", now), true);
+  // Oldest key was evicted so its counter reset.
+  assert.equal(limit("filler-0", now), false);
 });
