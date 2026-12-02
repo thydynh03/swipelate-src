@@ -32,6 +32,15 @@ const TAB_ICONS: Record<Tab, React.ReactNode> = {
 
 const SITE = "https://swipelate.com/";
 
+function isSafeGitHubUrl(raw: string): boolean {
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === "https:" && parsed.hostname.toLowerCase() === "github.com" && !parsed.username && !parsed.password && !parsed.port;
+  } catch {
+    return false;
+  }
+}
+
 function About({
   shareName, setShareName,
   checkUpdates,
@@ -131,7 +140,9 @@ function About({
                 <button className="primary" onClick={install} disabled={busy}>
                   {t.downloading_installer(progress)}
                 </button>
-                <button onClick={() => openUrl(update.page)}>{t.view_release_notes}</button>
+                {isSafeGitHubUrl(update.page) && (
+                  <button onClick={() => openUrl(update.page)}>{t.view_release_notes}</button>
+                )}
               </div>
               <p className="help">{t.about_notice}</p>
             </>

@@ -2,7 +2,8 @@
 //! installer is downloaded, checked against SHA256SUMS.txt and started.
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use futures_util::StreamExt;
 use parking_lot::Mutex;
@@ -20,18 +21,68 @@ const CHECKSUMS: &str = "SHA256SUMS.txt";
 // Public key only: 32 raw Ed25519 bytes encoded as base64, pinned at build time.
 const SIGNING_KEY: Option<&str> = option_env!("SWIPELATE_UPDATER_PUBLIC_KEY");
 
+static INSTALLING: AtomicBool = AtomicBool::new(false);
+static TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
+struct InstallGuard;
+impl Drop for InstallGuard {
+    fn drop(&mut self) {
+        INSTALLING.store(false, Ordering::Release);
+    }
+}
+
+const ALLOWED_DOWNLOAD_HOSTS: &[&str] = &[
+    "github.com",
+    "objects.githubusercontent.com",
+    "release-assets.githubusercontent.com",
+    "github-releases.githubusercontent.com",
+];
+
 fn configured_key(key: Option<&str>) -> Option<&str> {
     key.map(str::trim).filter(|key| !key.is_empty())
 }
 
-fn verify_manifest(key: Option<&str>, bytes: &[u8], signature: Option<&[u8]>) -> anyhow::Result<()> {
+fn require_signing_key() -> bool {
+    !cfg!(debug_assertions) || option_env!("QT_STATS_URL").is_some_and(|s| !s.trim().is_empty())
+}
+
+pub fn validate_github_url(url: &str) -> Option<String> {
+    let parsed = reqwest::Url::parse(url.trim()).ok()?;
+    if parsed.scheme() != "https" || !parsed.username().is_empty() || parsed.password().is_some() || parsed.port().is_some() {
+        return None;
+    }
+    let host = parsed.host_str()?.to_ascii_lowercase();
+    ALLOWED_DOWNLOAD_HOSTS.iter().any(|allowed| *allowed == host).then(|| parsed.into())
+}
+
+fn validate_release_page_url(url: &str) -> Option<String> {
+    let valid = validate_github_url(url)?;
+    let parsed = reqwest::Url::parse(&valid).ok()?;
+    (parsed.host_str()?.eq_ignore_ascii_case("github.com")).then_some(valid)
+}
+
+fn verify_manifest_with_policy(
+    key: Option<&str>,
+    bytes: &[u8],
+    signature: Option<&[u8]>,
+    require_key: bool,
+) -> anyhow::Result<()> {
     use base64::Engine;
-    let Some(key) = configured_key(key) else { return Ok(()) };
+    let Some(key) = configured_key(key) else {
+        if require_key {
+            anyhow::bail!("{}", crate::i18n::text("Bản dựng thiếu khóa công khai xác thực cập nhật", "This build is missing the updater signing public key"));
+        }
+        return Ok(());
+    };
     let raw = base64::engine::general_purpose::STANDARD.decode(key.trim())?;
     let raw: [u8; 32] = raw.try_into().map_err(|_| anyhow::anyhow!("{}", crate::i18n::text("Khóa công khai cập nhật không hợp lệ", "Invalid updater public key")))?;
     let key = ed25519_dalek::VerifyingKey::from_bytes(&raw)?;
     let signature = ed25519_dalek::Signature::from_slice(signature.ok_or_else(|| anyhow::anyhow!("{}", crate::i18n::text("Thiếu chữ ký cập nhật", "Missing updater signature")))?)?;
     key.verify_strict(bytes, &signature).map_err(|_| anyhow::anyhow!("{}", crate::i18n::text("Chữ ký cập nhật không hợp lệ", "Invalid updater signature")))
+}
+
+fn verify_manifest(key: Option<&str>, bytes: &[u8], signature: Option<&[u8]>) -> anyhow::Result<()> {
+    verify_manifest_with_policy(key, bytes, signature, !cfg!(debug_assertions))
 }
 
 #[cfg(windows)]
@@ -119,9 +170,29 @@ fn client() -> reqwest::Result<reqwest::Client> {
         .build()
 }
 
+fn download_client() -> reqwest::Result<reqwest::Client> {
+    let policy = reqwest::redirect::Policy::custom(|attempt| {
+        if attempt.previous().len() >= 10 {
+            attempt.error("Too many redirects")
+        } else if validate_github_url(attempt.url().as_str()).is_some() {
+            attempt.follow()
+        } else {
+            attempt.error("Untrusted update redirect host")
+        }
+    });
+    reqwest::Client::builder()
+        .user_agent(concat!("Swipelate/", env!("CARGO_PKG_VERSION")))
+        .connect_timeout(Duration::from_secs(15))
+        .read_timeout(Duration::from_secs(60))
+        .timeout(Duration::from_secs(30 * 60))
+        .redirect(policy)
+        .build()
+}
+
 fn asset_url(release: &Value, name: &str) -> Option<String> {
     release.get("assets")?.as_array()?.iter().find_map(|asset| {
-        (asset.get("name")?.as_str()? == name).then(|| asset.get("browser_download_url")?.as_str().map(String::from))?
+        (asset.get("name")?.as_str()? == name)
+            .then(|| asset.get("browser_download_url")?.as_str().and_then(validate_github_url))?
     })
 }
 
@@ -129,6 +200,7 @@ pub fn info_from_release(release: &Value, current: &str) -> UpdateInfo {
     let field = |name: &str| release.get(name).and_then(Value::as_str).unwrap_or_default().to_string();
     let latest = field("tag_name").trim_start_matches('v').to_string();
     let installer = if ASSET.is_empty() { None } else { asset_url(release, ASSET) };
+    let page = validate_release_page_url(&field("html_url")).unwrap_or_default();
     UpdateInfo {
         current: current.to_string(),
         // Only offer what this system can install.
@@ -137,7 +209,7 @@ pub fn info_from_release(release: &Value, current: &str) -> UpdateInfo {
         assigned: false,
         notes: field("body"),
         published: field("published_at"),
-        page: field("html_url"),
+        page,
         installer,
         checksums: asset_url(release, CHECKSUMS),
         signature: asset_url(release, "SHA256SUMS.txt.sig"),
@@ -147,18 +219,22 @@ pub fn info_from_release(release: &Value, current: &str) -> UpdateInfo {
 /// What can be told from the address of the newest release alone
 /// (`…/releases/tag/v0.1.16`): everything but the notes and the date.
 pub fn info_from_page(page: &str, current: &str) -> Option<UpdateInfo> {
+    let page = validate_release_page_url(page)?;
     let (base, tag) = page.split_once("/releases/tag/")?;
     let tag = tag.split(['?', '#', '/']).next().filter(|tag| !tag.is_empty())?;
     let latest = tag.trim_start_matches('v').to_string();
-    let file = |name: &str| format!("{base}/releases/download/{tag}/{name}");
+    let file = |name: &str| validate_github_url(&format!("{base}/releases/download/{tag}/{name}"));
+    let installer = (!ASSET.is_empty()).then(|| file(ASSET)).flatten();
+    let checksums = file(CHECKSUMS);
+    let signature = file("SHA256SUMS.txt.sig");
     Some(UpdateInfo {
         current: current.to_string(),
-        available: is_newer(&latest, current) && !ASSET.is_empty(),
+        available: is_newer(&latest, current) && installer.is_some(),
         latest,
-        page: page.to_string(),
-        installer: (!ASSET.is_empty()).then(|| file(ASSET)),
-        checksums: Some(file(CHECKSUMS)),
-        signature: Some(file("SHA256SUMS.txt.sig")),
+        page,
+        installer,
+        checksums,
+        signature,
         ..Default::default()
     })
 }
@@ -302,8 +378,20 @@ pub fn listed_digest(sums: &str, name: &str) -> Option<String> {
     })
 }
 
+fn unique_download_paths(dir: &Path, asset: &str) -> (PathBuf, PathBuf) {
+    let pid = std::process::id();
+    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let prefix = format!("{pid}-{nanos:x}-{seq}");
+    let part = dir.join(format!("{prefix}-{asset}.part"));
+    let final_path = dir.join(format!("{prefix}-{asset}"));
+    (part, final_path)
+}
+
 async fn download(app: &AppHandle, url: &str, path: &Path) -> anyhow::Result<String> {
-    let response = client()?.get(url).send().await?;
+    let url = validate_github_url(url)
+        .ok_or_else(|| anyhow::anyhow!("{}", crate::i18n::text("Liên kết tải bộ cài không hợp lệ", "Untrusted installer download URL")))?;
+    let response = download_client()?.get(&url).send().await?;
     anyhow::ensure!(response.status().is_success(), "{}", crate::ui_format!("Tải bộ cài lỗi {}", "Installer download failed: {}", response.status()));
     let total = response.content_length().unwrap_or(0);
     let mut file = tokio::fs::File::create(path).await?;
@@ -330,6 +418,10 @@ async fn download(app: &AppHandle, url: &str, path: &Path) -> anyhow::Result<Str
 
 /// Downloads the installer, verifies it, starts it and quits so the files can be replaced.
 pub async fn install(app: &AppHandle) -> anyhow::Result<()> {
+    if INSTALLING.swap(true, Ordering::AcqRel) {
+        anyhow::bail!("{}", crate::i18n::text("Đang tải bản cập nhật…", "An update download is already in progress"));
+    }
+    let _guard = InstallGuard;
     let info = match app.state::<UpdateState>().0.lock().clone() {
         Some(info) if info.available => info,
         _ => anyhow::bail!("{}", crate::ui_format!("Chưa có bản mới để cài", "No new version is available to install")),
@@ -338,27 +430,45 @@ pub async fn install(app: &AppHandle) -> anyhow::Result<()> {
         let tag = format!("v{}", info.latest);
         anyhow::ensure!(assigned_tag(app).await.as_deref() == Some(tag.as_str()), "Release assignment is no longer active; check for updates again");
     }
-    let url = info.installer.clone().ok_or_else(|| anyhow::anyhow!("{}", crate::ui_format!("Bản phát hành không có bộ cài cho hệ điều hành này", "This release has no installer for this operating system")))?;
-    let sums_url = info.checksums.clone().ok_or_else(|| anyhow::anyhow!("{}", crate::ui_format!("Bản phát hành thiếu SHA256SUMS.txt", "This release is missing SHA256SUMS.txt")))?;
-    let response = client()?.get(&sums_url).send().await?;
+    let url = info.installer.as_deref()
+        .and_then(validate_github_url)
+        .ok_or_else(|| anyhow::anyhow!("{}", crate::ui_format!("Bản phát hành không có bộ cài cho hệ điều hành này", "This release has no installer for this operating system")))?;
+    let sums_url = info.checksums.as_deref()
+        .and_then(validate_github_url)
+        .ok_or_else(|| anyhow::anyhow!("{}", crate::ui_format!("Bản phát hành thiếu SHA256SUMS.txt", "This release is missing SHA256SUMS.txt")))?;
+    let http = download_client()?;
+    let response = http.get(&sums_url).send().await?;
     anyhow::ensure!(response.status().is_success(), "{}", crate::ui_format!("Tải SHA256SUMS.txt lỗi {}", "Downloading SHA256SUMS.txt failed: {}", response.status()));
     let sums = response.bytes().await?;
-    let signature = if configured_key(SIGNING_KEY).is_some() {
-        let url = info.signature.as_ref().ok_or_else(|| anyhow::anyhow!("{}", crate::i18n::text("Thiếu SHA256SUMS.txt.sig", "Missing SHA256SUMS.txt.sig")))?;
-        Some(client()?.get(url).send().await?.error_for_status()?.bytes().await?)
+    let require_sig = require_signing_key();
+    let signature = if require_sig || configured_key(SIGNING_KEY).is_some() {
+        if configured_key(SIGNING_KEY).is_none() {
+            anyhow::bail!("{}", crate::i18n::text("Bản dựng thiếu khóa công khai xác thực cập nhật", "This build is missing the updater signing public key"));
+        }
+        let sig_url = info.signature.as_deref()
+            .and_then(validate_github_url)
+            .ok_or_else(|| anyhow::anyhow!("{}", crate::i18n::text("Thiếu SHA256SUMS.txt.sig", "Missing SHA256SUMS.txt.sig")))?;
+        Some(http.get(&sig_url).send().await?.error_for_status()?.bytes().await?)
     } else { None };
-    verify_manifest(SIGNING_KEY, &sums, signature.as_deref())?;
+    verify_manifest_with_policy(SIGNING_KEY, &sums, signature.as_deref(), require_sig)?;
     let sums = std::str::from_utf8(&sums)?;
     let expected = listed_digest(&sums, ASSET).ok_or_else(|| anyhow::anyhow!("{}", crate::ui_format!("SHA256SUMS.txt không có {ASSET}", "SHA256SUMS.txt does not list {ASSET}")))?;
 
     let dir: PathBuf = std::env::temp_dir().join("swipelate-update");
     tokio::fs::create_dir_all(&dir).await?;
-    let path = dir.join(ASSET);
-    let actual = download(app, &url, &path).await?;
+    let (part_path, path) = unique_download_paths(&dir, ASSET);
+    let actual = match download(app, &url, &part_path).await {
+        Ok(digest) => digest,
+        Err(err) => {
+            let _ = tokio::fs::remove_file(&part_path).await;
+            return Err(err);
+        }
+    };
     if actual != expected {
-        let _ = tokio::fs::remove_file(&path).await;
+        let _ = tokio::fs::remove_file(&part_path).await;
         anyhow::bail!("{}", crate::ui_format!("Bộ cài tải về không khớp mã SHA-256, đã huỷ", "The downloaded installer does not match its SHA-256 checksum; cancelled"));
     }
+    tokio::fs::rename(&part_path, &path).await?;
     log(format!("update: installing {} from {}", info.latest, path.display()));
     launch(app, &path)
 }
@@ -608,7 +718,7 @@ mod tests {
             assert_eq!(channel_tag(Some(&value)), None);
         }
         assert_eq!(channel_tag(Some(&serde_json::json!({"tag":"v0.1.43-beta.1"}))).as_deref(), Some("v0.1.43-beta.1"));
-        let r = serde_json::json!({"tag_name":"v0.1.42","assets":[{"name":ASSET,"browser_download_url":"https://d/setup"}]});
+        let r = serde_json::json!({"tag_name":"v0.1.42","assets":[{"name":ASSET,"browser_download_url":"https://github.com/thydynh03/swipelate/releases/download/v0.1.42/setup"}]});
         assert!(!info_from_release(&r, "0.1.43").available);
         assert!(assigned_info(&r, "0.1.43", "v0.1.41").is_none());
         let rollback = assigned_info(&r, "0.1.43", "v0.1.42").unwrap();
@@ -625,7 +735,7 @@ mod tests {
     fn global_stable_uses_server_authorized_rollback() {
         let response = serde_json::json!({"tag":"v0.1.42"});
         let tag = channel_tag(Some(&response)).unwrap();
-        let release = serde_json::json!({"tag_name":tag,"assets":[{"name":ASSET,"browser_download_url":"https://d/setup"}]});
+        let release = serde_json::json!({"tag_name":tag,"assets":[{"name":ASSET,"browser_download_url":"https://github.com/thydynh03/swipelate/releases/download/v0.1.42/setup"}]});
         assert!(!info_from_release(&release, "0.1.43").available);
         let selected = assigned_info(&release, "0.1.43", &tag).unwrap();
         assert!(selected.assigned);
@@ -648,19 +758,19 @@ mod tests {
         let release = serde_json::json!({
             "tag_name": "v9.0.0",
             "body": "notes",
-            "html_url": "https://github.com/x",
+            "html_url": "https://github.com/thydynh03/swipelate/releases/tag/v9.0.0",
             "published_at": "2026-10-12T00:00:00Z",
             "assets": [
-                { "name": "SHA256SUMS.txt", "browser_download_url": "https://d/sums" },
-                { "name": ASSET, "browser_download_url": "https://d/setup" }
+                { "name": "SHA256SUMS.txt", "browser_download_url": "https://objects.githubusercontent.com/sums" },
+                { "name": ASSET, "browser_download_url": "https://github.com/thydynh03/swipelate/releases/download/v9.0.0/setup" }
             ]
         });
         let info = info_from_release(&release, "0.1.10");
         assert_eq!(info.available, !ASSET.is_empty());
         assert_eq!(info.latest, "9.0.0");
-        assert_eq!(info.checksums.as_deref(), Some("https://d/sums"));
+        assert_eq!(info.checksums.as_deref(), Some("https://objects.githubusercontent.com/sums"));
         if !ASSET.is_empty() {
-            assert_eq!(info.installer.as_deref(), Some("https://d/setup"));
+            assert_eq!(info.installer.as_deref(), Some("https://github.com/thydynh03/swipelate/releases/download/v9.0.0/setup"));
         }
     }
 
@@ -692,7 +802,7 @@ mod tests {
             serde_json::json!({
                 "tag_name": tag,
                 "body": "notes",
-                "assets": [{ "name": ASSET, "browser_download_url": "https://d/setup" }]
+                "assets": [{ "name": ASSET, "browser_download_url": "https://github.com/thydynh03/swipelate/releases/download/v0.1.33/setup" }]
             })
         };
         let newer = info_from_release(&release("v0.1.33"), "0.1.32");
@@ -770,5 +880,57 @@ mod signature_tests {
         assert_eq!(configured_key(Some("")), None);
         assert!(verify_manifest(Some(&key), b"", Some(&sig[..63])).is_err());
         assert!(verify_manifest(None, b"legacy", None).is_ok());
+        // Strict policy (used in release and proxy builds) refuses missing or blank public keys.
+        assert!(verify_manifest_with_policy(None, b"manifest", None, true).is_err());
+        assert!(verify_manifest_with_policy(Some(""), b"manifest", None, true).is_err());
+        assert!(verify_manifest_with_policy(Some("   "), b"manifest", None, true).is_err());
+        assert!(verify_manifest_with_policy(Some(&key), b"", Some(&sig), true).is_ok());
+    }
+
+    #[test]
+    fn validates_github_urls_and_rejects_untrusted_hosts() {
+        for ok in [
+            "https://github.com/thydynh03/swipelate/releases/download/v0.1.44/Swipelate-Setup-x64.exe",
+            "https://objects.githubusercontent.com/github-production-release-asset/123",
+            "https://release-assets.githubusercontent.com/github-production-release-asset/123",
+            "https://github-releases.githubusercontent.com/123",
+        ] {
+            assert!(validate_github_url(ok).is_some(), "expected valid: {ok}");
+        }
+        for bad in [
+            "http://github.com/thydynh03/swipelate/releases/download/v0.1.44/setup.exe",
+            "https://evil.example/setup.exe",
+            "https://github.com.evil.example/setup.exe",
+            "https://user:pass@github.com/thydynh03/swipelate/releases/tag/v0.1.44",
+            "https://github.com:8443/thydynh03/swipelate/releases/tag/v0.1.44",
+            "javascript:alert(1)",
+            "file:///C:/Windows/calc.exe",
+        ] {
+            assert!(validate_github_url(bad).is_none(), "expected rejected: {bad}");
+        }
+        let untrusted = serde_json::json!({
+            "tag_name": "v9.9.9",
+            "html_url": "https://evil.example/releases/tag/v9.9.9",
+            "assets": [
+                { "name": ASSET, "browser_download_url": "https://evil.example/setup.exe" },
+                { "name": "SHA256SUMS.txt", "browser_download_url": "http://github.com/sums" },
+                { "name": "SHA256SUMS.txt.sig", "browser_download_url": "https://evil.example/sig" }
+            ]
+        });
+        let info = info_from_release(&untrusted, "0.1.44");
+        assert!(!info.available);
+        assert_eq!(info.installer, None);
+        assert_eq!(info.checksums, None);
+        assert_eq!(info.signature, None);
+        assert_eq!(info.page, "");
+        assert!(info_from_page("http://github.com/thydynh03/swipelate/releases/tag/v9.9.9", "0.1.44").is_none());
+        assert!(info_from_page("https://evil.example/thydynh03/swipelate/releases/tag/v9.9.9", "0.1.44").is_none());
+
+        let (p1, f1) = unique_download_paths(Path::new("tmp"), "Swipelate-Setup-x64.exe");
+        let (p2, f2) = unique_download_paths(Path::new("tmp"), "Swipelate-Setup-x64.exe");
+        assert_ne!(p1, p2);
+        assert_ne!(f1, f2);
+        assert!(p1.to_string_lossy().ends_with(".part"));
+        assert!(f1.to_string_lossy().ends_with("Swipelate-Setup-x64.exe"));
     }
 }
