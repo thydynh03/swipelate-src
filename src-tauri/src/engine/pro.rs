@@ -10,16 +10,42 @@ use serde_json::{json, Value};
 use super::writing::{Change, Polished};
 use crate::settings::Settings;
 
-/// The worker in `server/`; QT_ACCOUNT_URL overrides it (at build time for a
-/// release, at run time to test against `wrangler dev`).
-pub fn base() -> String {
-    std::env::var("QT_ACCOUNT_URL")
-        .ok()
-        .or_else(|| option_env!("QT_ACCOUNT_URL").map(str::to_string))
-        .filter(|url| !url.trim().is_empty())
-        .unwrap_or_else(|| "https://quick-translate-stats.request-desk.workers.dev".into())
+const DEFAULT_BASE: &str = "https://quick-translate-stats.request-desk.workers.dev";
+
+fn is_valid_account_url(raw: &str, allow_local_http: bool) -> bool {
+    let Ok(url) = reqwest::Url::parse(raw.trim()) else {
+        return false;
+    };
+    if url.host_str().is_none() {
+        return false;
+    }
+    if url.scheme() == "https" {
+        return true;
+    }
+    allow_local_http
+        && url.scheme() == "http"
+        && matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "::1" | "[::1]"))
+}
+
+fn resolve_base(runtime: Option<&str>, compiled: Option<&str>, debug: bool) -> String {
+    let chosen = if debug { runtime.or(compiled) } else { compiled };
+    chosen
+        .map(str::trim)
+        .filter(|url| !url.is_empty() && is_valid_account_url(url, debug))
+        .unwrap_or(DEFAULT_BASE)
         .trim_end_matches('/')
         .to_string()
+}
+
+/// The worker in `server/`; QT_ACCOUNT_URL overrides it at build time, and at
+/// run time only in debug builds (for testing against `wrangler dev`).
+pub fn base() -> String {
+    let runtime = if cfg!(debug_assertions) {
+        std::env::var("QT_ACCOUNT_URL").ok()
+    } else {
+        None
+    };
+    resolve_base(runtime.as_deref(), option_env!("QT_ACCOUNT_URL"), cfg!(debug_assertions))
 }
 
 /// Error text the popup recognises: no Pro left, offer to upgrade.
@@ -221,5 +247,29 @@ mod tests {
         let account: Account = serde_json::from_value(json!({ "email": "a@b.c", "plan": "pro", "remaining": 5 })).unwrap();
         assert_eq!(account.remaining, 5);
         assert_eq!(account.daily_limit, 0);
+    }
+
+    #[test]
+    fn base_url_policy_blocks_runtime_env_in_release() {
+        assert_eq!(
+            resolve_base(Some("https://evil.example"), None, false),
+            DEFAULT_BASE
+        );
+        assert_eq!(
+            resolve_base(None, Some("http://insecure.example"), false),
+            DEFAULT_BASE
+        );
+        assert_eq!(
+            resolve_base(None, Some("https://api.swipelate.com/"), false),
+            "https://api.swipelate.com"
+        );
+        assert_eq!(
+            resolve_base(Some("http://127.0.0.1:8787/"), None, true),
+            "http://127.0.0.1:8787"
+        );
+        assert_eq!(
+            resolve_base(Some("http://evil.example"), None, true),
+            DEFAULT_BASE
+        );
     }
 }
