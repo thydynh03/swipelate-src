@@ -84,11 +84,26 @@ test("missing migration and malformed requests fail without publishing",async t=
   assert.equal((await x.call("/admin/release-rollout",{...body(),...change})).status,400);
  assert.equal(calls.filter(c=>c.options.method==="PATCH").length,0);
 });
-test("pending rollout blocks a different request and exposes pending for retry",async t=>{
- mock(t); const x=await setup(), b=body();
+test("pending rollout blocks a different request until same request_id retries and resolves deadlock",async t=>{
+ const calls=mock(t), x=await setup(), b=body(), extra={GITHUB_RELEASE_TOKEN:"secret-token"};
  x.sqlite.prepare("INSERT INTO release_rollout_audit(request_id,actor,action,reason,before_value,after_value,github,at) VALUES(?,?,?,?,?,?,?,?)").run(b.request_id,await sha256(token),b.action,b.reason,"",b.tag,1,Date.now());
- assert.equal((await (await x.call("/admin/release-rollout",b)).json()).github_status,"pending");
- assert.equal((await x.call("/admin/release-rollout",body("v0.1.42"))).status,409);
+ // Different request is blocked while pending is fresh.
+ assert.equal((await x.call("/admin/release-rollout",body("v0.1.42"),extra)).status,409);
+ // Retrying the same request_id completes GitHub sync, writes result and unlocks subsequent rollouts.
+ const retried=await (await x.call("/admin/release-rollout",b,extra)).json();
+ assert.equal(retried.github_status,"synced");
+ assert.equal(x.sqlite.prepare("SELECT status FROM release_rollout_result WHERE request_id=?").get(b.request_id).status,"synced");
+ assert.equal(calls.filter(c=>c.options.method==="PATCH").length,1);
+ assert.equal((await x.call("/admin/release-rollout",{...body("v0.1.42"),action:"rollback"},extra)).status,200);
+});
+
+test("stale orphaned pending rollout is auto-failed so a lost request_id never deadlocks permanently",async t=>{
+ mock(t); const x=await setup(), orphan=body("v0.1.43");
+ const past=Date.now()-180000;
+ x.sqlite.prepare("INSERT INTO release_rollout_audit(request_id,actor,action,reason,before_value,after_value,github,at) VALUES(?,?,?,?,?,?,?,?)").run(orphan.request_id,await sha256(token),orphan.action,orphan.reason,"",orphan.tag,1,past);
+ const next=await x.call("/admin/release-rollout",{...body("v0.1.42"),action:"rollback"});
+ assert.equal(next.status,200);
+ assert.equal(x.sqlite.prepare("SELECT status FROM release_rollout_result WHERE request_id=?").get(orphan.request_id).status,"failed");
 });
 
 test("incomplete assets, drafts and non-older rollbacks never mutate stable",async t=>{

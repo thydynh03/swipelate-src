@@ -5,6 +5,8 @@ import { validTag } from "./device-release.js";
 
 const ROOT = "https://api.github.com/repos/thydynh03/swipelate/releases";
 const required = ["Swipelate-Setup-x64.exe", "Swipelate-macOS-AppleSilicon.dmg", "SHA256SUMS.txt"];
+const STALE_PENDING_MS = 120000;
+const inflight = new Set();
 let cache;
 const reply = (body, status = 200) => {
  const r = json(body, status); r.headers.set("cache-control", "no-store"); return r;
@@ -64,6 +66,30 @@ function older(a, b) {
  if (x.length !== y.length) return x.length > y.length;
  return x.length === 4 && x[3] < y[3];
 }
+async function finishRollout(env, requestId, tag, expectGithub, preloadedRelease = null) {
+ inflight.add(requestId);
+ try {
+  let status = expectGithub ? "failed" : "manual";
+  if (env.GITHUB_RELEASE_TOKEN) {
+   try {
+    const release = preloadedRelease || await github("/tags/" + encodeURIComponent(tag), env.GITHUB_RELEASE_TOKEN);
+    if (!release || release.draft || release.tag_name !== tag || !Number.isSafeInteger(release.id)) {
+     status = "failed";
+    } else {
+     const updated = await github("/" + release.id, env.GITHUB_RELEASE_TOKEN, {prerelease: false, make_latest: "true"});
+     status = updated.id === release.id && updated.prerelease === false ? "synced" : "failed";
+    }
+   } catch { status = "failed"; }
+  }
+  await env.DB.prepare("INSERT OR IGNORE INTO release_rollout_result(request_id,status,at) VALUES(?,?,?)")
+   .bind(requestId, status, Date.now()).run();
+  const recorded = await env.DB.prepare("SELECT status FROM release_rollout_result WHERE request_id=?").bind(requestId).first();
+  cache = null;
+  return recorded?.status || status;
+ } finally {
+  inflight.delete(requestId);
+ }
+}
 export const save = adminOnly(async (request, env) => {
  const b = await readJson(request, 2048);
  if (!validTag(b?.tag) || !["promote", "rollback"].includes(b?.action) ||
@@ -75,7 +101,10 @@ export const save = adminOnly(async (request, env) => {
    if (previous) {
      if (previous.actor !== actor || previous.action !== b.action || previous.after_value !== b.tag || previous.reason !== reason)
        return reply({error: "Request ID conflict"}, 409);
-     return reply({ok: true, tag: b.tag, github_status: previous.status});
+     if (previous.status !== "pending" || inflight.has(b.request_id))
+       return reply({ok: true, tag: b.tag, github_status: previous.status});
+     const status = await finishRollout(env, b.request_id, b.tag, !!previous.github);
+     return reply({ok: true, tag: b.tag, github_status: status});
    }
    if (b.action === "rollback") {
      const current = (await env.DB.prepare("SELECT tag FROM release_rollout WHERE id=1").first())?.tag;
@@ -91,10 +120,21 @@ export const save = adminOnly(async (request, env) => {
    catch { return reply({error: "GitHub unavailable"}, 502); }
    if (release.draft || release.tag_name !== b.tag || !Number.isSafeInteger(release.id) || !summary(release).ready)
      return reply({error: "Release or required assets missing"}, 400);
+   // Release stale pending locks left behind by a worker crash after audit insertion.
+   const now = Date.now();
+   const stale = await env.DB.prepare(
+     "SELECT a.request_id FROM release_rollout_audit a LEFT JOIN release_rollout_result r USING(request_id) WHERE r.request_id IS NULL AND a.at < ?"
+   ).bind(now - STALE_PENDING_MS).all();
+   for (const row of stale.results) {
+     if (!inflight.has(row.request_id)) {
+       await env.DB.prepare("INSERT OR IGNORE INTO release_rollout_result(request_id,status,at) VALUES(?,'failed',?)")
+         .bind(row.request_id, now).run();
+     }
+   }
    const result = await env.DB.prepare(
      "INSERT INTO release_rollout_audit(request_id,actor,action,reason,before_value,after_value,github,at) " +
      "VALUES(?,?,?,?,COALESCE((SELECT tag FROM release_rollout WHERE id=1),''),?,?,?) ON CONFLICT(request_id) DO NOTHING"
-   ).bind(b.request_id, actor, b.action, reason, b.tag, env.GITHUB_RELEASE_TOKEN ? 1 : 0, Date.now()).run();
+   ).bind(b.request_id, actor, b.action, reason, b.tag, env.GITHUB_RELEASE_TOKEN ? 1 : 0, now).run();
    // Only the insertion winner may perform the external side effect.
    if (!result.meta.changes) {
      const row = await env.DB.prepare("SELECT * FROM release_rollout_audit WHERE request_id=?").bind(b.request_id).first();
@@ -102,15 +142,7 @@ export const save = adminOnly(async (request, env) => {
        return reply({error: "Request ID conflict"}, 409);
      return reply({ok: true, tag: b.tag, github_status: "pending"});
    }
-   let status = "manual";
-   if (env.GITHUB_RELEASE_TOKEN) {
-     try {
-       const updated = await github("/" + release.id, env.GITHUB_RELEASE_TOKEN, {prerelease: false, make_latest: "true"});
-       status = updated.id === release.id && updated.prerelease === false ? "synced" : "failed";
-     } catch { status = "failed"; }
-   }
-   await env.DB.prepare("INSERT INTO release_rollout_result(request_id,status,at) VALUES(?,?,?)").bind(b.request_id, status, Date.now()).run();
-   cache = null;
+   const status = await finishRollout(env, b.request_id, b.tag, !!env.GITHUB_RELEASE_TOKEN, release);
    return reply({ok: true, tag: b.tag, github_status: status});
  } catch(e) {
    if (missingTable(e)) return reply({error: "Apply server/release-rollout.sql first"}, 503);
