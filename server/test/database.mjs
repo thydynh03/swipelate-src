@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 
-export function database() {
+export function database(schema = "../schema.sql") {
   const sqlite = new DatabaseSync(":memory:");
-  sqlite.exec(readFileSync(new URL("../schema.sql", import.meta.url), "utf8"));
+  sqlite.exec(readFileSync(new URL(schema, import.meta.url), "utf8"));
   const prepare = (sql, args = []) => {
     // SQLite's Node API treats numbered placeholders as named bindings.
     const numbers = [...new Set(sql.match(/\?\d+/g) ?? [])];

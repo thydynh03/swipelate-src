@@ -105,11 +105,17 @@ check("code works only once", (await call("POST", "/auth/verify", { email: email
 
 check("fake token refused by /me", (await call("GET", "/me", undefined, "x".repeat(43))).status === 401);
 check("fake token refused by /polish", (await call("POST", "/polish", { text: "Hi" }, "x".repeat(43))).status === 401);
-check("mobile routes are off (404) by default",
-  (await call("GET", "/v1/mobile/languages")).status === 404 &&
-  (await call("POST", "/v1/mobile/translate", { items: ["Hi"] })).status === 404 &&
+// Exercise the actual production config without contacting Google.
+const mobileLanguages = await call("GET", "/v1/mobile/languages");
+check("production mobile language gate is on",
+  mobileLanguages.status === 200 && mobileLanguages.data?.languages.some(item => item.language === "vi"));
+check("production mobile translation reaches validation",
+  (await call("POST", "/v1/mobile/translate", { items: [] })).status === 400);
+check("production mobile translation preflight is on",
+  (await fetch(BASE + "/v1/mobile/translate", { method: "OPTIONS" })).status === 200);
+check("production mobile polish stays off including preflight",
   (await call("POST", "/v1/mobile/polish", { text: "Hi" }, token)).status === 404 &&
-  (await fetch(BASE + "/v1/mobile/translate", { method: "OPTIONS" })).status === 404);
+  (await fetch(BASE + "/v1/mobile/polish", { method: "OPTIONS" })).status === 404);
 const me = await call("GET", "/me", undefined, token);
 check("new account has 30 trial calls", me.data?.trial_left === 30 && me.data?.plan === "free", JSON.stringify(me.data));
 

@@ -271,7 +271,8 @@ test("MOBILE_POLISH defaults off while MOBILE_API is on and gates variants witho
   assert.equal(polishFetchCalls, 1);
 });
 
-test("desktop, web, shared, and admin routes are unaffected when mobile switches are off", async t => {
+for (const mobileApi of ["off", "on"]) {
+test(`desktop, web, shared, and admin routes are unaffected with MOBILE_API=${mobileApi}`, async t => {
   const { sqlite, DB } = database();
   const now = Date.now();
   const token = "c".repeat(43);
@@ -285,7 +286,9 @@ test("desktop, web, shared, and admin routes are unaffected when mobile switches
     usage: { input_tokens: 4, output_tokens: 4 },
   }));
 
-  const env = { DB, ANTHROPIC_KEY: "test", MAIL_PROVIDER: "log", MOBILE_API: "off", MOBILE_POLISH: "off" };
+  const env = { DB, ANTHROPIC_KEY: "test", MAIL_PROVIDER: "log", MOBILE_API: mobileApi, MOBILE_POLISH: "off",
+    MOBILE_DB: { prepare() { assert.fail("desktop route touched MOBILE_DB"); }, batch() { assert.fail("desktop route touched MOBILE_DB"); } },
+  };
 
   assert.equal((await worker.fetch(new Request("https://worker.example/polish", { method: "OPTIONS" }), env)).status, 200);
   const desktopPolish = await worker.fetch(request("/polish", { text: "Hello" }, token), env);
@@ -299,3 +302,4 @@ test("desktop, web, shared, and admin routes are unaffected when mobile switches
   assert.equal((await worker.fetch(new Request("https://worker.example/unknown-route", { method: "OPTIONS" }), env)).status, 200);
   assert.equal((await worker.fetch(new Request("https://worker.example/unknown-route"), env)).status, 404);
 });
+}

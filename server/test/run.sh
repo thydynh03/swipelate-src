@@ -10,6 +10,7 @@ PORT=${PORT:-8791}
 export BASE="http://127.0.0.1:$PORT" PERSIST="$WORK/state" MAIL_LOG="$WORK/wrangler.log" MOCK_PORT=${MOCK_PORT:-8799} CHECKSUM=test-checksum
 npx wrangler d1 execute quick-translate-stats --local --persist-to "$PERSIST" --file schema.sql >/dev/null 2>&1 || exit $?
 npx wrangler d1 execute quick-translate-stats --local --persist-to "$PERSIST" --file pro-admin.sql >/dev/null 2>&1 || exit $?
+npx wrangler d1 execute swipelate-mobile-beta --local --persist-to "$PERSIST" --file mobile-beta.sql >/dev/null 2>&1 || exit $?
 node test/mock.mjs & MOCK=$!
 npx wrangler dev --port $PORT --persist-to "$PERSIST" \
   --var MAIL_PROVIDER:log --var ANTHROPIC_KEY:test-key --var ANTHROPIC_URL:http://127.0.0.1:$MOCK_PORT/v1/messages \

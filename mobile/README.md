@@ -4,6 +4,11 @@ Flutter cho Android 7+ và iOS 15.5+. Giao diện tiếng Việt có ba tab **D�
 
 ## Chạy cục bộ
 
+API mặc định trỏ `https://quick-translate-stats.request-desk.workers.dev`.
+Hướng dẫn bật dịch trên Worker production và rollback:
+[MOBILE-ROLLOUT.md](../docs/MOBILE-ROLLOUT.md). Phase 3 chuẩn bị mở dịch Google
+không key, giữ Trau chuốt mobile tắt; chưa deploy chỉ bằng việc sửa repo.
+
 ```sh
 flutter pub get
 flutter analyze
