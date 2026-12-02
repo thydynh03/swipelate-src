@@ -84,7 +84,7 @@
     const body = Object.fromEntries(new FormData(e.target));
     if (body.action === 'revoke' && !confirm(`Thu hồi Pro của tài khoản ${body.user_id}?`)) return;
     if (body.action === 'sign_out') {
-      if(!confirm(`??ng xu?t m?i thi?t b? c?a t?i kho?n ${body.user_id}?`)) return;
+      if(!confirm(`Đăng xuất mọi thiết bị của tài khoản ${body.user_id}?`)) return;
       body.confirm=true;
     }
     const signature = JSON.stringify(body);
@@ -109,10 +109,10 @@
   });
   async function plans() {
     const data=await api('plans');
-    table('pro-plans',['G?i','Gi?','Th?ng'],Object.entries(data.plans).map(([name,p])=>[name,money(p.amount),p.months]));
+    table('pro-plans',['Gói','Giá','Tháng'],Object.entries(data.plans).map(([name,p])=>[name,money(p.amount),p.months]));
     $('pro-plan-form').querySelector('button').disabled=!data.editable;
     const history=await api('extras-audit');
-    table('pro-extras-audit',['Th?i gian','Thao t?c','??i t??ng','L? do','Tr??c','Sau'],history.audit.map(a=>[date(a.at),a.action,a.target,a.reason,a.before_value,a.after_value]));
+    table('pro-extras-audit',['Thời gian','Thao tác','Đối tượng','Lý do','Trước','Sau'],history.audit.map(a=>[date(a.at),a.action,a.target,a.reason,a.before_value,a.after_value]));
   }
   let pendingPlan=null;
   $('pro-plan-form').addEventListener('submit',e=>{e.preventDefault();report(async()=>{
