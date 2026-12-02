@@ -12,7 +12,7 @@ import OfflineModels from "./OfflineModels";
 import Subtitles from "./Subtitles";
 import Vocab from "./Vocab";
 import { IconBug, IconCopy, IconAbout, IconAccount, IconEngine, IconGeneral, IconGlobe, IconHistory, IconMoon, IconPen, IconSubtitles, IconSun, IconVocab } from "./icons";
-import { AppLanguage, useT } from "./i18n";
+import { AppLanguage, getStrings, useT } from "./i18n";
 import { formatHotkey, IS_MAC } from "./hotkey";
 import { HotkeyInput } from "./HotkeyInput";
 import { cleanNotes } from "./notes";
@@ -175,7 +175,7 @@ function About({
 }
 
 function getEngines(lang: AppLanguage = "vi"): { id: string; hint: string }[] {
-  const t = useT(lang);
+  const t = getStrings(lang);
   return [
     {
       id: "google",
@@ -290,6 +290,8 @@ export default function Settings() {
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [historyQuery, setHistoryQuery] = useState("");
   const [historyVisibleCount, setHistoryVisibleCount] = useState(40);
+  const nextProfileKey = useRef(1);
+  const profileKeys = useRef<number[]>([]);
   const [enhancedMode, setEnhancedMode] = useState<boolean>(() => {
     return localStorage.getItem("swipelate-enhanced-mode") === "true";
   });
@@ -326,10 +328,14 @@ export default function Settings() {
   }, []);
 
   useEffect(() => {
-    if (tab === "history") {
-      invoke<HistoryEntry[]>("history_list").then(setHistory);
-      setHistoryVisibleCount(40);
-    }
+    if (tab !== "history") return;
+    const loadHistory = () => invoke<HistoryEntry[]>("history_list").then(setHistory).catch(() => {});
+    loadHistory();
+    setHistoryVisibleCount(40);
+    const unlisten = listen("history-changed", loadHistory);
+    return () => {
+      unlisten.then((off) => off());
+    };
   }, [tab]);
 
   if (!config) return null;
@@ -725,22 +731,34 @@ export default function Settings() {
                     <span>{t.profiles_title}</span>
                     <span className="badge-tag accent">{t.enhanced_mode_badge}</span>
                   </h3>
-                  {config.profiles.map((profile, index) => (
-                    <ProfileRow
-                      key={index}
-                      profile={profile}
-                      appLang={appLang}
-                      t={t}
-                      onChange={(patch) =>
-                        update({ profiles: config.profiles.map((item, at) => (at === index ? { ...item, ...patch } : item)) })
-                      }
-                      onRemove={() => update({ profiles: config.profiles.filter((_, at) => at !== index) })}
-                    />
-                  ))}
+                  {(() => {
+                    while (profileKeys.current.length < config.profiles.length) {
+                      profileKeys.current.push(nextProfileKey.current++);
+                    }
+                    if (profileKeys.current.length > config.profiles.length) {
+                      profileKeys.current.length = config.profiles.length;
+                    }
+                    return config.profiles.map((profile, index) => (
+                      <ProfileRow
+                        key={profileKeys.current[index]}
+                        profile={profile}
+                        appLang={appLang}
+                        t={t}
+                        onChange={(patch) =>
+                          update({ profiles: config.profiles.map((item, at) => (at === index ? { ...item, ...patch } : item)) })
+                        }
+                        onRemove={() => {
+                          profileKeys.current.splice(index, 1);
+                          update({ profiles: config.profiles.filter((_, at) => at !== index) });
+                        }}
+                      />
+                    ));
+                  })()}
                   <button
                     onClick={async () => {
                       const app = (await invoke<string | null>("last_app")) ?? "";
                       const known = config.profiles.some((profile) => profile.app === app);
+                      profileKeys.current.push(nextProfileKey.current++);
                       update({ profiles: [...config.profiles, { app: known ? "" : app, engine: "", primary_lang: "", tone: "" }] });
                     }}
                   >
@@ -998,8 +1016,8 @@ export default function Settings() {
                       {t.showing_history(Math.min(historyVisibleCount, filteredHistory.length), filteredHistory.length)}
                     </p>
                     <ul className="history">
-                      {filteredHistory.slice(0, historyVisibleCount).map((entry) => (
-                        <li key={`${entry.at}-${entry.source}`}>
+                      {filteredHistory.slice(0, historyVisibleCount).map((entry, idx) => (
+                        <li key={`${entry.at}-${entry.from}-${entry.to}-${entry.kind ?? "tr"}-${entry.source}-${idx}`}>
                           <small>
                             {new Date(entry.at * 1000).toLocaleString(t.settings_message_14)} · {entry.from.toUpperCase()} → {entry.to.toUpperCase()} ·{" "}
                             {ENGINE_NAMES[entry.engine] ?? WRITING_ENGINE_NAMES[entry.engine] ?? entry.engine}

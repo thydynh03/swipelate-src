@@ -811,6 +811,10 @@ export const DICTIONARY = {
   },
 } as const;
 
-export function useT(lang: AppLanguage = "vi") {
+export function getStrings(lang: AppLanguage = "vi") {
   return DICTIONARY[lang] || DICTIONARY.vi;
+}
+
+export function useT(lang: AppLanguage = "vi") {
+  return getStrings(lang);
 }

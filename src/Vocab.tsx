@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { deckLink, qrDeck } from "./deck";
 import type { Card } from "./types";
@@ -22,6 +23,10 @@ export default function Vocab({ lang = "vi" }: { lang?: AppLanguage }) {
 
   useEffect(() => {
     load();
+    const unlisten = listen("vocab-changed", load);
+    return () => {
+      unlisten.then((off) => off());
+    };
   }, []);
 
   const needle = query.trim().toLowerCase();
@@ -43,7 +48,7 @@ export default function Vocab({ lang = "vi" }: { lang?: AppLanguage }) {
   });
 
   const copyLink = attempt(async () => {
-    await invoke("copy_text", { text: await deckLink(shown, lang) });
+    await invoke("copy_text", { text: await deckLink(shown, lang), internal: true });
     setNote(t.vocab_message_2);
   });
 
@@ -58,7 +63,7 @@ export default function Vocab({ lang = "vi" }: { lang?: AppLanguage }) {
     a.href = url;
     a.download = `swipelate-vocab-${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
     setNote(t.vocab_message_3(cards.length));
   });
 
@@ -70,7 +75,7 @@ export default function Vocab({ lang = "vi" }: { lang?: AppLanguage }) {
     a.href = url;
     a.download = `swipelate-backup-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
     setNote(t.vocab_message_4(cards.length));
   });
 

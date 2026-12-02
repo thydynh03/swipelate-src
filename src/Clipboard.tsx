@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { AppLanguage, useT } from "./i18n";
+import { AppLanguage, getStrings, useT } from "./i18n";
 
 type Item = {
   id: number;
@@ -259,7 +259,7 @@ function RichPreview({ item, appLang, t }: { item: Item | undefined; appLang: Ap
 // ---------------------------------------------------------------- timing
 
 function ago(at: number, lang: AppLanguage): string {
-  const t = useT(lang);
+  const t = getStrings(lang);
   if (!at) return "";
   const minutes = Math.floor((Date.now() - at) / 60000);
   if (minutes < 1) return t.clipboard_message_1;

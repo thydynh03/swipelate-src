@@ -7,7 +7,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
-use tauri::AppHandle;
+use tauri::{AppHandle, Emitter};
 
 use crate::settings::data_dir;
 
@@ -89,6 +89,7 @@ pub fn vocab_add(app: AppHandle, window: tauri::WebviewWindow, mut card: Card) -
     if let Some(set) = cache().lock().as_mut() {
         set.insert(key);
     }
+    let _ = app.emit_to("main", "vocab-changed", ());
     Ok(())
 }
 
@@ -115,6 +116,7 @@ pub fn vocab_remove(app: AppHandle, window: tauri::WebviewWindow, front: String,
     if let Some(set) = cache().lock().as_mut() {
         set.remove(&key);
     }
+    let _ = app.emit_to("main", "vocab-changed", ());
     Ok(())
 }
 
@@ -150,6 +152,7 @@ pub fn vocab_clear_matches(app: AppHandle, window: tauri::WebviewWindow, query: 
     if removed > 0 {
         write(&app, &cards)?;
         warm_cache(&cards);
+        let _ = app.emit_to("main", "vocab-changed", ());
     }
     Ok(removed)
 }
@@ -217,6 +220,7 @@ pub fn vocab_import_cards(app: AppHandle, window: tauri::WebviewWindow, new_card
     if added > 0 {
         write(&app, &cards)?;
         warm_cache(&cards);
+        let _ = app.emit_to("main", "vocab-changed", ());
     }
     Ok(added)
 }

@@ -10,30 +10,45 @@ type Props = {
   t: ReturnType<typeof useT>;
 };
 
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
 export default function Account({ config, t }: Props) {
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
+  const requestSeq = useRef(0);
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const [account, setAccount] = useState<AccountInfo | null>(null);
 
   const signedIn = !!config.account_email;
+  const emailValid = EMAIL_RE.test(email.trim());
 
   const refresh = async () => {
+    const seq = ++requestSeq.current;
     setError("");
     try {
-      setAccount(await invoke<AccountInfo>("account_me"));
+      const fresh = await invoke<AccountInfo>("account_me");
+      if (seq !== requestSeq.current) return;
+      setAccount(fresh);
     } catch (e) {
+      if (seq !== requestSeq.current) return;
       setError(String(e));
     }
   };
 
   useEffect(() => {
-    if (signedIn) refresh();
-    else setAccount(null);
+    if (signedIn) {
+      void refresh();
+    } else {
+      requestSeq.current += 1;
+      setAccount(null);
+    }
+    return () => {
+      requestSeq.current += 1;
+    };
   }, [config.account_email]);
 
   const run = async (work: () => Promise<void>) => {
@@ -72,7 +87,14 @@ export default function Account({ config, t }: Props) {
       setNote(t.account_checkout_opened);
     });
 
-  const logout = () => run(() => invoke("account_logout"));
+  const logout = () =>
+    run(async () => {
+      // Invalidate any in-flight refresh() so it cannot restore the signed-out account.
+      requestSeq.current += 1;
+      setAccount(null);
+      setNote("");
+      await invoke("account_logout");
+    });
 
   const [promo, setPromo] = useState("");
   const redeem = () =>
@@ -100,12 +122,12 @@ export default function Account({ config, t }: Props) {
           <input type="email" value={email} disabled={sent || busy} onChange={(e) => { setEmail(e.target.value); setError(""); }} onKeyDown={(e) => {
             if (e.key === "Enter" && !e.nativeEvent.isComposing) {
               e.preventDefault();
-              if (!busy && !sent && email.includes("@")) void sendCode();
+              if (!busy && !sent && emailValid) void sendCode();
             }
           }} placeholder="ban@congty.com" />
         </label>
         {!sent ? (
-          <button className="primary" disabled={busy || !email.includes("@")} onClick={sendCode}>
+          <button className="primary" disabled={busy || !emailValid} onClick={sendCode}>
             {t.account_send_code}
           </button>
         ) : (
@@ -147,7 +169,7 @@ export default function Account({ config, t }: Props) {
 
   const pro = account?.plan === "pro";
   const grace = !pro && !!account?.grace_until;
-  const locale = config.app_language === "en" ? "en-GB" : "vi-VN";
+  const locale = config.app_language === "en" ? "en-US" : "vi-VN";
   const day = (iso?: string | null) => {
     if (!iso?.trim()) return "";
     const date = new Date(iso);

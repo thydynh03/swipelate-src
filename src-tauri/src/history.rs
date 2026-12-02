@@ -6,7 +6,7 @@ use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 
 use crate::engine::Translation;
 use crate::settings::data_dir;
@@ -87,6 +87,7 @@ fn add_entry(app: &AppHandle, mut entry: Entry, max_entries: usize, retention_da
     entry.at = at;
     push_with_limits(&mut entries, entry, max_entries, retention_days, at);
     write(app, &entries);
+    let _ = app.emit_to("main", "history-changed", ());
 }
 
 fn limits(app: &AppHandle) -> (usize, u32) {
