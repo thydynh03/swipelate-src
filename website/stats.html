@@ -704,14 +704,14 @@
           <section class="card" aria-labelledby="h-rollout">
             <h2 id="h-rollout">Phát hành cho tất cả</h2>
             <p id="rollout-state" role="status" aria-live="polite"></p>
-            <div class="table-wrap" id="rollout-releases"></div>
+            <div class="table-wrap" id="rollout-releases" tabindex="0" role="region" aria-labelledby="h-rollout"></div>
             <form id="rollout-form" class="promo-form" hidden>
               <p id="rollout-confirm" class="wide"></p>
               <label>Lý do <input id="rollout-reason" required maxlength="500"></label>
               <button id="rollout-submit" type="submit" class="primary-btn">Xác nhận</button>
               <button id="rollout-cancel" type="button">Hủy</button>
             </form>
-            <div class="table-wrap" id="rollout-audit"></div>
+            <div class="table-wrap" id="rollout-audit" tabindex="0" role="region" aria-labelledby="h-rollout"></div>
           </section>
           <div id="channels-slot">    <section class="card" aria-labelledby="h-device-release">
       <div class="panel-head"><h2 id="h-device-release">Phiên bản theo thiết bị</h2></div>
@@ -742,7 +742,7 @@
       </form>
       <p id="release-options-state" class="meta" role="status"></p>
       <p id="release-state" role="status" aria-live="polite"></p>
-      <div class="table-toolbar"><input id="release-search" type="search" placeholder="Tìm thiết bị, phiên bản, lý do" aria-label="Tìm chỉ định"></div><div class="table-wrap" id="release-table"></div><div class="table-pager" id="release-pager"></div>
+      <div class="table-toolbar"><input id="release-search" type="search" placeholder="Tìm thiết bị, phiên bản, lý do" aria-label="Tìm chỉ định"></div><div class="table-wrap" id="release-table" tabindex="0" role="region" aria-labelledby="h-device-release"></div><div class="table-pager" id="release-pager"></div>
     </section></div>
         </section>
 

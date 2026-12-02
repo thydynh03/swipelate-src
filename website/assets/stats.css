@@ -127,6 +127,13 @@
 .admin-body .gate-card p { font-size: 13px; }
 .admin-body .gate-card input { width: 100%; }
 .admin-body :is(#rollout-state, #rollout-confirm, #release-state, #release-options-state) { margin-block: var(--space-3); }
+/* Keep channel columns readable; only the table wrapper scrolls on phones. */
+#view-channels .table-wrap { width: 100%; overflow-x: auto; }
+#view-channels .admin-table { min-width: 680px; overflow-wrap: normal; }
+#view-channels .admin-table td { line-height: 1.5; white-space: nowrap; }
+#view-channels .admin-table td:first-child { min-width: 140px; }
+#view-channels .admin-table .cell-msg { min-width: 180px; max-width: 320px; white-space: normal; }
+#view-channels .table-wrap:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 #rollout-audit { margin-top: var(--space-3); }
 #device-add-form, #device-name-form { grid-template-columns: minmax(0, 1fr) auto; }
 .selection-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin-block: var(--space-3); font-size: 13px; }

@@ -163,15 +163,37 @@ pub fn info_from_page(page: &str, current: &str) -> Option<UpdateInfo> {
     })
 }
 
-/// The newest release. GitHub's API allows only 60 anonymous questions an
-/// hour per network address and answers 403 beyond that (common on shared
-/// networks), so the release page is asked when the API refuses.
+/// Same build-time Worker base as /update/channel, without a device ID or telemetry opt-in.
+fn release_proxy_url(base: Option<&str>, tag: &str) -> Option<String> {
+    let base = base.map(str::trim).filter(|base| !base.is_empty())?;
+    Some(format!("{}/update/release?tag={}", base.trim_end_matches('/'), urlencoding::encode(tag)))
+}
+
+async fn fetch_release(client: &reqwest::Client, url: &str, tag: &str) -> anyhow::Result<Value> {
+    let release: Value = client.get(url).header("Accept", "application/vnd.github+json")
+        .timeout(Duration::from_secs(20)).send().await?.error_for_status()?.json().await?;
+    let actual = release["tag_name"].as_str().unwrap_or_default();
+    anyhow::ensure!(valid_tag(actual) && release["assets"].is_array() && release["draft"] != true &&
+        (if tag == "latest" { release["prerelease"] != true } else { actual == tag }), "Invalid release metadata");
+    Ok(release)
+}
+
+async fn request_release(client: &reqwest::Client, proxy: Option<&str>, github: &str, tag: &str) -> anyhow::Result<Value> {
+    if let Some(url) = proxy {
+        match fetch_release(client, url, tag).await {
+            Ok(release) => return Ok(release),
+            Err(_) => log("update: release proxy unavailable, asking GitHub API"),
+        }
+    }
+    fetch_release(client, github, tag).await
+}
+
+/// Prefer the cached Worker; retain GitHub API and release-page fallbacks.
 async fn latest(current: &str) -> anyhow::Result<UpdateInfo> {
     let client = client()?;
-    let api = client.get(LATEST).header("Accept", "application/vnd.github+json").send().await;
-    let refused = match api {
-        Ok(response) if response.status().is_success() => return Ok(info_from_release(&response.json().await?, current)),
-        Ok(response) => crate::ui_format!("GitHub trả lỗi {}", "GitHub returned error {}", response.status()),
+    let proxy = release_proxy_url(option_env!("QT_STATS_URL"), "latest");
+    let refused = match request_release(&client, proxy.as_deref(), LATEST, "latest").await {
+        Ok(release) => return Ok(info_from_release(&release, current)),
         Err(error) => error.to_string(),
     };
     log(format!("update: api refused ({refused}), asking the release page"));
@@ -184,8 +206,8 @@ pub async fn check(app: &AppHandle) -> anyhow::Result<UpdateInfo> {
     let current = app.package_info().version.to_string();
     let info = if let Some(tag) = assigned_tag(app).await {
         let url = format!("https://api.github.com/repos/thydynh03/swipelate/releases/tags/{tag}");
-        let release: Value = client()?.get(url).header("Accept", "application/vnd.github+json")
-            .timeout(Duration::from_secs(30)).send().await?.error_for_status()?.json().await?;
+        let proxy = release_proxy_url(option_env!("QT_STATS_URL"), &tag);
+        let release = request_release(&client()?, proxy.as_deref(), &url, &tag).await?;
         assigned_info(&release, &current, &tag).ok_or_else(|| anyhow::anyhow!("Assigned release tag mismatch"))?
     } else { latest(&current).await? };
     *app.state::<UpdateState>().0.lock() = Some(info.clone());
@@ -491,6 +513,69 @@ pub async fn update_install(app: AppHandle) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn release_server(replies: Vec<(&'static str, &'static str, String)>) -> (String, std::thread::JoinHandle<()>) {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            for (path, status, body) in replies {
+                let deadline = std::time::Instant::now() + Duration::from_secs(10);
+                let mut socket = loop {
+                    if let Ok((socket, _)) = listener.accept() { break socket; }
+                    assert!(std::time::Instant::now() < deadline, "missing request: {path}");
+                    std::thread::sleep(Duration::from_millis(5));
+                };
+                socket.set_nonblocking(false).unwrap();
+                socket.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+                let mut buffer = [0; 4096];
+                let n = socket.read(&mut buffer).unwrap();
+                assert!(String::from_utf8_lossy(&buffer[..n]).starts_with(&format!("GET {path} ")));
+                write!(socket, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+            }
+        });
+        (base, server)
+    }
+
+    #[test]
+    fn release_proxy_precedes_github_for_latest_and_assigned_tags() {
+        for tag in ["latest", "v0.1.44-beta.2"] {
+            let actual = if tag == "latest" { "v0.1.43" } else { tag };
+            let release = serde_json::json!({"tag_name":actual,"assets":[],"prerelease":tag != "latest"});
+            let path = if tag == "latest" { "/update/release?tag=latest" } else { "/update/release?tag=v0.1.44-beta.2" };
+            let (base, server) = release_server(vec![(path, "200 OK", release.to_string())]);
+            let proxy = release_proxy_url(Some(&format!(" {base}/ ")), tag).unwrap();
+            let result = tauri::async_runtime::block_on(request_release(&client().unwrap(), Some(&proxy), "http://127.0.0.1:1/must-not-call", tag)).unwrap();
+            assert_eq!(result, release);
+            server.join().unwrap();
+        }
+        assert!(release_proxy_url(None, "latest").is_none());
+        assert!(release_proxy_url(Some("  "), "latest").is_none());
+    }
+
+    #[test]
+    fn release_proxy_failures_fall_back_to_the_exact_github_endpoint() {
+        let release = serde_json::json!({"tag_name":"v0.1.42","assets":[]});
+        for tag in ["latest", "v0.1.42"] {
+            for (status, body) in [
+                ("403 Forbidden", "{}"), ("404 Not Found", "{}"), ("502 Bad Gateway", "{}"),
+                ("200 OK", "not json"), ("200 OK", "{}"),
+                ("200 OK", r#"{"tag_name":"v0.1.42","draft":true,"assets":[]}"#),
+                ("200 OK", r#"{"tag_name":"v0.1.44-beta.2","prerelease":true,"assets":[]}"#),
+            ] {
+                let github_path = if tag == "latest" { "/releases/latest" } else { "/releases/tags/v0.1.42" };
+                let (base, server) = release_server(vec![("/proxy", status, body.into()), (github_path, "200 OK", release.to_string())]);
+                let result = tauri::async_runtime::block_on(request_release(&client().unwrap(), Some(&format!("{base}/proxy")), &format!("{base}{github_path}"), tag)).unwrap();
+                assert_eq!(result, release);
+                server.join().unwrap();
+            }
+        }
+        // Builds without a Worker URL still use GitHub; errors remain errors.
+        let (base, server) = release_server(vec![("/github", "403 Forbidden", "{}".into())]);
+        assert!(tauri::async_runtime::block_on(request_release(&client().unwrap(), None, &format!("{base}/github"), "latest")).is_err());
+        server.join().unwrap();
+    }
 
     #[test]
     fn channel_http_failures_fall_back_to_stable() {

@@ -1235,7 +1235,7 @@
       $("rollout-releases").replaceChildren(tableOf([[T("Phiên bản")], [T("Cập nhật")], [T("Trạng thái")], [T("Tệp / chữ ký")], [T("Thao tác")]], (rolloutData.releases || []).map(r =>
         el("tr", {}, el("td", {}, r.tag), el("td", {}, when(Date.parse(r.date))),
           el("td", {}, [r.prerelease ? "prerelease" : "release", r.latest ? "latest" : ""].filter(Boolean).join(" / ")),
-          el("td", {}, r.assets.join(", "), " / ", T(r.signature ? "Có chữ ký" : "Thiếu chữ ký")),
+          el("td", {class: "cell-msg"}, r.assets.join(", "), " / ", T(r.signature ? "Có chữ ký" : "Thiếu chữ ký")),
           el("td", {}, el("button", {type: "button", class: "btn-mini", onclick: () => {
             $("release-tag").value = r.tag; $("device-picker-search").focus();
           }}, T("Giao cho máy...")), ...["promote", "rollback"].map(action => {
@@ -1249,7 +1249,7 @@
             button.disabled = !rolloutData.editable || !r.ready; return button;
           }))))));
       $("rollout-audit").replaceChildren(tableOf([[T("Cập nhật")], [T("Thao tác")], [T("Phiên bản")], [T("Lý do")], [T("Trạng thái")]], (rolloutData.audit || []).map(a =>
-        el("tr", {}, el("td", {}, when(a.at)), el("td", {}, T(a.action === "rollback" ? "Thu hồi" : "Phát hành cho tất cả")), el("td", {}, `${a.before_value || "GitHub latest"} → ${a.after_value}`), el("td", {}, a.reason), el("td", {}, rolloutStatus(a.status))))));
+        el("tr", {}, el("td", {}, when(a.at)), el("td", {}, T(a.action === "rollback" ? "Thu hồi" : "Phát hành cho tất cả")), el("td", {}, `${a.before_value || "GitHub latest"} → ${a.after_value}`), el("td", {class: "cell-msg"}, a.reason), el("td", {class: "cell-msg"}, rolloutStatus(a.status))))));
     } catch(error) { $("rollout-state").textContent = error.message; $("release-options-state").textContent = T("Không tải được phiên bản. Bấm Làm mới để thử lại."); }
   }
   function renderReleaseOptions() {
@@ -1285,7 +1285,7 @@
       renderRow: d => el("tr", {}, el("td", {}, el("button", {type: "button", class: "btn-mini", onclick: () => {
           selectDevice(d);
           if ([...$("release-tag").options].some(o => o.value === d.tag)) $("release-tag").value = d.tag;
-        }}, displayDeviceName(d)), el("small", {}, d.device_id)), el("td", {}, d.tag), el("td", {}, d.note), el("td", {}, when(d.updated_at)))
+        }}, displayDeviceName(d)), el("small", {}, d.device_id)), el("td", {}, d.tag), el("td", {class: "cell-msg"}, d.note), el("td", {}, when(d.updated_at)))
     });
   }
   $("release-search").addEventListener("input", () => { resetPagedPage("release-table"); renderReleases(); });
