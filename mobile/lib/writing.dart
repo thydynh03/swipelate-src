@@ -246,7 +246,8 @@ class _WritingViewState extends State<WritingView> {
     setState(() {
       _warning = response['warning'] as String?;
       _remaining = response['remaining'] as int? ?? _remaining;
-      if (_language == language && _draft.text.trim() == draft) {
+      if (_language == language && _draft.text.trim() == draft &&
+          (previous == null || _result.text.trim() == previous)) {
         _invalidateMeaning();
         _changes = (response['changes'] as List? ?? [])
             .whereType<Json>()
