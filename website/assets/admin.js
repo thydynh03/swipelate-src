@@ -689,7 +689,7 @@
   });
 
   // ------------------------------------------------------------ contact inbox (cursor-paged)
-  const TOPIC = () => ({ bug: T("Báo lỗi"), question: T("Câu hỏi"), billing: T("Tài khoản, thanh toán"), license: T("Giấy phép"), other: T("Khác") });
+  const TOPIC = () => ({ feedback: T("Góp ý"), bug: T("Báo lỗi"), question: T("Câu hỏi"), billing: T("Tài khoản, thanh toán"), license: T("Giấy phép"), other: T("Khác") });
   let inboxCursors = [0];
   let inboxPageIndex = 0;
   let cachedInboxMessages = [];
@@ -724,7 +724,7 @@
         {},
         el("td", {}, el("span", { class: `badge ${done ? "off" : "warn"}` }, done ? T("Đã xử lý") : T("Mới"))),
         el("td", {}, when(m.at)),
-        el("td", {}, TOPIC[m.topic] || m.topic || "–"),
+        el("td", {}, TOPIC()[m.topic] || m.topic || "–"),
         el("td", {}, who, m.version ? el("div", { class: "meta" }, `app ${m.version} · ${m.lang || ""}`) : ""),
         el("td", { class: "cell-msg" }, m.message),
         el("td", {}, el("div", { class: "row-actions" }, toggle, reply)),

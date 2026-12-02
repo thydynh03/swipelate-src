@@ -70,6 +70,8 @@ function createAdminDom({ hash = '', storedView = '' } = {}) {
       return ok({
         messages: [
           { id: 9, at: Date.now() - 1000, topic: 'bug', name: 'An', email: 'an@example.test', message: 'Test', version: '0.1.43', lang: 'vi', status: 'new' },
+          { id: 10, at: Date.now() - 2000, topic: 'feedback', name: 'Binh', email: 'binh@example.test', message: 'Nice web', version: '', lang: 'en', status: 'new' },
+          { id: 11, at: Date.now() - 3000, topic: 'question', name: 'Chi', email: 'chi@example.test', message: 'How to use', version: '0.1.44', lang: 'vi', status: 'done' },
         ],
       });
     }
@@ -298,4 +300,31 @@ test('English validation, confirmation and server failures use localized copy', 
  assert.match(w.document.querySelector('#pro-admin-state').textContent,/Request failed/);
  assert.doesNotMatch(w.document.querySelector('#pro-admin-state').textContent,/[À-ỹ]/);
  }finally{dom.window.close();}
+});
+
+test('inbox renders localized topic labels including feedback and filters by localized label', async () => {
+  const { dom, w } = createAdminDom({ hash: '#/inbox' });
+  try {
+    await tick(); await tick();
+    const topicsVi = [...w.document.querySelectorAll('#inbox tbody tr td:nth-child(3)')].map((td) => td.textContent);
+    assert.deepEqual(topicsVi, ['Báo lỗi', 'Góp ý', 'Câu hỏi']);
+
+    const search = w.document.getElementById('inbox-search');
+    search.value = 'Góp ý';
+    search.dispatchEvent(new w.Event('input'));
+    const filteredVi = [...w.document.querySelectorAll('#inbox tbody tr td:nth-child(3)')].map((td) => td.textContent);
+    assert.deepEqual(filteredVi, ['Góp ý']);
+
+    search.value = '';
+    search.dispatchEvent(new w.Event('input'));
+    w.SwipelateI18n.setLanguage('en');
+    await tick(); await tick();
+    const topicsEn = [...w.document.querySelectorAll('#inbox tbody tr td:nth-child(3)')].map((td) => td.textContent);
+    assert.deepEqual(topicsEn, ['Bug report', 'Feedback', 'Question']);
+
+    search.value = 'Feedback';
+    search.dispatchEvent(new w.Event('input'));
+    const filteredEn = [...w.document.querySelectorAll('#inbox tbody tr td:nth-child(3)')].map((td) => td.textContent);
+    assert.deepEqual(filteredEn, ['Feedback']);
+  } finally { dom.window.close(); }
 });
