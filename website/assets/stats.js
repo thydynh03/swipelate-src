@@ -1,13 +1,14 @@
 // Dashboard: downloads from the GitHub Releases API, users from the stats server (server/).
 // Every number on the page comes from one of those two sources; nothing is filled in by hand.
 (() => {
+  const T = (text, ...args) => window.adminText?.(text, ...args) || text.replace(/\{(\d+)\}/g, (_, i) => String(args[i] ?? ""));
   const REPO = "thydynh03/swipelate";
   const STATS = (window.QT_STATS_URL || "").replace(/\/$/, "");
   const NS = "http://www.w3.org/2000/svg";
   const $ = (id) => document.getElementById(id);
-  const fmt = (n) => Number(n || 0).toLocaleString("vi-VN");
+  const fmt = (n) => Number(n || 0).toLocaleString(window.SwipelateI18n?.getActiveLang() === "en" ? "en-US" : "vi-VN");
   const pct = (part, whole) => (whole ? `${Math.round((part / whole) * 100)}%` : "0%");
-  const dateVi = (iso) => new Date(iso).toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit", year: "numeric" });
+  const dateVi = (iso) => new Date(iso).toLocaleDateString(window.SwipelateI18n?.getActiveLang() === "en" ? "en-US" : "vi-VN", { day: "2-digit", month: "2-digit", year: "numeric" });
 
   // The old "QuickTranslate-*" copies get one hit per release from bots, not people.
   const legacy = (name) => /^QuickTranslate-/i.test(name);
@@ -99,7 +100,7 @@
     if (!total) {
       const p = document.createElement("p");
       p.className = "state";
-      p.textContent = isEn ? "No data yet." : "Chưa có dữ liệu.";
+      p.textContent = isEn ? "No data yet." : T("Chưa có dữ liệu.");
       container.replaceChildren(p);
       return;
     }
@@ -109,7 +110,7 @@
     pager.style.padding = "8px 12px";
 
     const select = document.createElement("select");
-    select.setAttribute("aria-label", isEn ? "Rows per page" : "Số dòng mỗi trang");
+    select.setAttribute("aria-label", isEn ? "Rows per page" : T("Số dòng mỗi trang"));
     for (const n of [25, 50, 100]) {
       const opt = document.createElement("option");
       opt.value = String(n);
@@ -125,19 +126,19 @@
     const sizeLabel = document.createElement("label");
     sizeLabel.className = "pager-size";
     const sizeSpan = document.createElement("span");
-    sizeSpan.textContent = isEn ? "Show" : "Hiển thị";
+    sizeSpan.textContent = isEn ? "Show" : T("Hiển thị");
     sizeLabel.append(sizeSpan, select);
 
     const from = start + 1;
     const to = Math.min(start + st.limit, total);
     const info = document.createElement("span");
     info.className = "pager-info";
-    info.textContent = isEn ? `${from}–${to} / ${fmt(total)} rows` : `${from}–${to} / ${fmt(total)} dòng`;
+    info.textContent = isEn ? `${from}–${to} / ${fmt(total)} rows` : T("{0}–{1} / {2} dòng", from, to, fmt(total));
 
     const prev = document.createElement("button");
     prev.type = "button";
     prev.className = "ghost-btn";
-    prev.textContent = isEn ? "Prev" : "Trước";
+    prev.textContent = isEn ? "Prev" : T("Trước");
     prev.disabled = st.page <= 1;
     prev.addEventListener("click", () => {
       if (st.page > 1) {
@@ -176,8 +177,8 @@
       chartEl.hidden = showTable;
       const isEn = window.SwipelateI18n?.getActiveLang?.() === "en";
       button.textContent = showTable
-        ? (isEn ? "View as chart" : "Xem dạng biểu đồ")
-        : (isEn ? "View as table" : "Xem dạng bảng");
+        ? (isEn ? "View as chart" : T("Xem dạng biểu đồ"))
+        : (isEn ? "View as table" : T("Xem dạng bảng"));
     });
   });
 
@@ -220,7 +221,7 @@
 
       hits.push({ cx, band, html: null, total });
       const isEn = window.SwipelateI18n?.getActiveLang?.() === "en";
-      const html = `<b>${esc(d.tag)}</b> · ${esc(d.date)}<div class="row"><i class="sw s1"></i>Windows <b>${fmt(d.win)}</b></div><div class="row"><i class="sw s2"></i>macOS <b>${fmt(d.mac)}</b></div><div>${isEn ? "Total" : "Tổng"} <b>${fmt(total)}</b></div>`;
+      const html = `<b>${esc(d.tag)}</b> · ${esc(d.date)}<div class="row"><i class="sw s1"></i>Windows <b>${fmt(d.win)}</b></div><div class="row"><i class="sw s2"></i>macOS <b>${fmt(d.mac)}</b></div><div>${isEn ? "Total" : T("Tổng")} <b>${fmt(total)}</b></div>`;
       hits[hits.length - 1].html = html;
     });
     // Hit areas go last so labels drawn for later columns never sit on top of them.
@@ -295,7 +296,7 @@
     const total = rows.reduce((sum, r) => sum + r.n, 0);
     if (!rows.length) {
       const isEn = window.SwipelateI18n?.getActiveLang?.() === "en";
-      container.textContent = isEn ? "No data yet." : "Chưa có dữ liệu.";
+      container.textContent = isEn ? "No data yet." : T("Chưa có dữ liệu.");
       return;
     }
     for (const r of rows) {
@@ -327,7 +328,7 @@
     const releases = [];
     for (let page = 1; ; page++) {
       const response = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=100&page=${page}`, { cache: "no-store" });
-      if (!response.ok) throw new Error(response.status === 403 ? "GitHub tạm giới hạn số lần truy cập, thử lại sau ít phút." : `GitHub trả lỗi ${response.status}.`);
+      if (!response.ok) throw new Error(response.status === 403 ? T("GitHub tạm giới hạn số lần truy cập, thử lại sau ít phút.") : T("GitHub trả lỗi {0}.", response.status));
       const batch = await response.json();
       releases.push(...batch);
       if (batch.length < 100) break;
@@ -346,22 +347,22 @@
     const total = win + mac;
     const latest = items[items.length - 1];
     setText(tiles, "total", fmt(total));
-    setText(tiles, "total-meta", `qua ${items.length} phiên bản`);
+    setText(tiles, "total-meta", T("qua {0} phiên bản", items.length));
     setText(tiles, "latest", latest ? fmt(latest.win + latest.mac) : "0");
-    setText(tiles, "latest-meta", latest ? `${latest.tag} · ${latest.date}` : "chưa phát hành");
+    setText(tiles, "latest-meta", latest ? `${latest.tag} · ${latest.date}` : T("chưa phát hành"));
     setText(tiles, "win", fmt(win));
-    setText(tiles, "win-meta", `${pct(win, total)} tổng lượt tải`);
+    setText(tiles, "win-meta", T("{0} tổng lượt tải", pct(win, total)));
     setText(tiles, "mac", fmt(mac));
-    setText(tiles, "mac-meta", `${pct(mac, total)} tổng lượt tải`);
+    setText(tiles, "mac-meta", T("{0} tổng lượt tải", pct(mac, total)));
     tiles.setAttribute("aria-busy", "false");
     window.SwipelateAdmin?.setStatsSummary?.({
       totalText: fmt(total),
-      metaText: latest ? `${latest.tag} · ${latest.date}` : `${items.length} phiên bản`,
+      metaText: latest ? `${latest.tag} · ${latest.date}` : T("{0} phiên bản", items.length),
     });
 
     if (!items.length) {
       $("dl-chart").replaceChildren();
-      $("dl-state").textContent = "Chưa có bản phát hành nào.";
+      $("dl-state").textContent = T("Chưa có bản phát hành nào.");
       $("dl-state").hidden = false;
       return;
     }
@@ -370,7 +371,7 @@
     redraws.downloads = drawDownloads;
     table(
       $("dl-table"),
-      [["Phiên bản"], ["Ngày phát hành"], ["Windows", 1], ["macOS", 1], ["Tổng", 1]],
+      [[T("Phiên bản")], [T("Ngày phát hành")], ["Windows", 1], ["macOS", 1], [T("Tổng"), 1]],
       [...items].reverse().map((d) => [d.tag, d.date, fmt(d.win), fmt(d.mac), fmt(d.win + d.mac)]),
     );
   }
@@ -386,15 +387,15 @@
   async function loadUsers() {
     if (!STATS) {
       usersEmpty(
-        "Chưa bật đếm người dùng",
-        "Số người dùng chỉ có khi máy chủ thống kê đã được triển khai và gắn vào web lẫn bản phát hành của app. Trang không hiển thị số ước đoán.",
+        T("Chưa bật đếm người dùng"),
+        T("Số người dùng chỉ có khi máy chủ thống kê đã được triển khai và gắn vào web lẫn bản phát hành của app. Trang không hiển thị số ước đoán."),
       );
       return;
     }
-    usersEmpty("Đang tải số người dùng…", "");
+    usersEmpty(T("Đang tải số người dùng…"), "");
     const response = await fetch(`${STATS}/stats?days=30`, { cache: "no-store", headers: window.SwipelateAdmin?.headers() ?? {} });
     if (response.status === 401) return window.SwipelateAdmin?.signOut();
-    if (!response.ok) throw new Error(`Máy chủ thống kê trả lỗi ${response.status}.`);
+    if (!response.ok) throw new Error(T("Máy chủ thống kê trả lỗi {0}.", response.status));
     const data = await response.json();
 
     const days = [];
@@ -411,11 +412,11 @@
     const share = (n, of) => (of ? `${Math.round((100 * n) / of)}%` : "–");
     const machines = totals.app?.total || 0;
     setText(live, "uninstalled", fmt(churn.uninstalled || 0));
-    setText(live, "uninstalled-meta", `tỉ lệ gỡ ${share(churn.uninstalled || 0, machines)} số máy`);
+    setText(live, "uninstalled-meta", T("tỉ lệ gỡ {0} số máy", share(churn.uninstalled || 0, machines)));
     setText(live, "returned", fmt(churn.returned || 0));
-    setText(live, "returned-meta", `${share(churn.returned || 0, churn.uninstalled)} số máy đã gỡ`);
+    setText(live, "returned-meta", T("{0} số máy đã gỡ", share(churn.returned || 0, churn.uninstalled)));
     setText(live, "inactive", fmt(churn.inactive || 0));
-    setText(live, "inactive-meta", `${share(churn.inactive || 0, machines)} số máy, quá 14 ngày không mở`);
+    setText(live, "inactive-meta", T("{0} số máy, quá 14 ngày không mở", share(churn.inactive || 0, machines)));
 
     $("users-empty").hidden = true;
     live.hidden = false;
@@ -429,12 +430,12 @@
     const isEn = window.SwipelateI18n?.getActiveLang?.() === "en";
     table(
       $("users-table"),
-      [[isEn ? "Date" : "Ngày"], ["App", 1], ["Web", 1]],
+      [[isEn ? "Date" : T("Ngày")], ["App", 1], ["Web", 1]],
       [...days].reverse().map((d) => [isEn ? new Date(d).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : dateVi(d), fmt(by[d].app), fmt(by[d].web)]),
     );
-    barList($("versions"), data.versions, (r) => (r.version ? `v${r.version}` : (isEn ? "Unknown" : "Không rõ")));
+    barList($("versions"), data.versions, (r) => (r.version ? `v${r.version}` : (isEn ? "Unknown" : T("Không rõ"))));
     const OS = { windows: "Windows", macos: "macOS", linux: "Linux" };
-    barList($("systems"), data.systems, (r) => OS[r.os] || r.os || (isEn ? "Unknown" : "Không rõ"));
+    barList($("systems"), data.systems, (r) => OS[r.os] || r.os || (isEn ? "Unknown" : T("Không rõ")));
   }
 
   // -------------------------------------------------------------- run
@@ -449,7 +450,7 @@
         if (updated) {
           updated.textContent = isEn
             ? `Updated at ${new Date().toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" })}.`
-            : `Cập nhật lúc ${new Date().toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })}.`;
+            : T("Cập nhật lúc {0}.", new Date().toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }));
         }
       } else {
         // Old numbers would look current, so clear them.
@@ -461,12 +462,12 @@
         const isEn = window.SwipelateI18n?.getActiveLang?.() === "en";
         $("dl-state").textContent = isEn
           ? `Failed to load downloads: ${results[0].reason.message}`
-          : `Không tải được lượt tải: ${results[0].reason.message}`;
+          : T("Không tải được lượt tải: {0}", results[0].reason.message);
         $("dl-state").hidden = false;
       }
       if (results[1].status === "rejected") {
         const isEn = window.SwipelateI18n?.getActiveLang?.() === "en";
-        usersEmpty(isEn ? "Cannot connect to stats server" : "Không kết nối được máy chủ thống kê", results[1].reason.message);
+        usersEmpty(isEn ? "Cannot connect to stats server" : T("Không kết nối được máy chủ thống kê"), results[1].reason.message);
       }
     } finally {
       button.disabled = false;
@@ -487,8 +488,8 @@
       const showTable = !tableEl.hidden;
       const isEn = window.SwipelateI18n?.getActiveLang?.() === "en";
       button.textContent = showTable
-        ? (isEn ? "View as chart" : "Xem dạng biểu đồ")
-        : (isEn ? "View as table" : "Xem dạng bảng");
+        ? (isEn ? "View as chart" : T("Xem dạng biểu đồ"))
+        : (isEn ? "View as table" : T("Xem dạng bảng"));
     });
     Object.values(redraws).forEach((draw) => draw());
   });

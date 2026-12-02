@@ -1,11 +1,11 @@
 // All remote values are text nodes; no HTML interpolation or key entry.
 (() => {
-  const T = text => window.adminText?.(text) || text;
+  const T = (text, ...args) => window.adminText?.(text, ...args) || text.replace(/\{(\d+)\}/g, (_, i) => String(args[i] ?? ""));
   const $ = id => document.getElementById(id);
   const apiRoot = (window.QT_STATS_URL || '').replace(/\/$/, '');
   let userPage = 1, paymentPage = 1, auditPage = 1, pending = null;
-  const date = value => value ? new Date(value).toLocaleString('vi-VN') : '—';
-  const money = value => Number(value || 0).toLocaleString('vi-VN') + ' ₫';
+  const date = value => value ? new Date(value).toLocaleString(window.SwipelateI18n?.getActiveLang() === 'en' ? 'en-US' : 'vi-VN') : '—';
+  const money = value => Number(value || 0).toLocaleString(window.SwipelateI18n?.getActiveLang() === 'en' ? 'en-US' : 'vi-VN') + ' ₫';
   const node = (tag, value) => { const e = document.createElement(tag); e.textContent = String(value ?? ''); return e; };
   async function api(path, body) {
     const response = await fetch(apiRoot + '/admin/pro/' + path, {
@@ -15,7 +15,7 @@
     });
     const data = await response.json().catch(() => ({}));
     if (response.status === 401) window.SwipelateAdmin.signOut();
-    if (!response.ok) throw new Error(data.error || `Lỗi ${response.status}`);
+    if (!response.ok) throw new Error(window.adminError?.(data.error) || T("Lỗi {0}", response.status));
     return data;
   }
   const report = (task, containerId) => Promise.resolve().then(task).catch(error => {
@@ -77,7 +77,7 @@
     sizeLabel.append(node('span', T('Hiển thị')), select);
     const from = total ? start + 1 : 0;
     const to = Math.min(start + st.limit, total);
-    const info = node('span', total ? `${from}–${to} / ${total} dòng` : '0 dòng');
+    const info = node('span', total ? T("{0}–{1} / {2} dòng", from, to, total) : T("0 dòng"));
     info.className = 'pager-info';
     const prev = node('button', T('Trước')); prev.type = 'button'; prev.className = 'ghost-btn'; prev.disabled = st.page <= 1;
     prev.addEventListener('click', () => { if (st.page > 1) { st.page -= 1; pagedTable(id, pagerId, headers, allRows, emptyText); } });
@@ -106,7 +106,7 @@
   function pager(prefix, data) {
     const from = data.total ? (data.page - 1) * data.limit + 1 : 0;
     const to = Math.min(data.page * data.limit, data.total);
-    $(prefix+'-page').textContent = data.total ? `Trang ${data.page} (${from}–${to} / ${data.total} dòng)` : '0 dòng';
+    $(prefix+'-page').textContent = data.total ? T("Trang {0} ({1}–{2} / {3} dòng)", data.page, from, to, data.total) : T("0 dòng");
     $(prefix+'-prev').disabled = data.page <= 1;
     $(prefix+'-next').disabled = data.page * data.limit >= data.total;
   }
@@ -144,7 +144,7 @@
     const filtered = q
       ? cachedAudit.filter(a => `${a.user_id} ${a.action} ${a.reason || ''}`.toLowerCase().includes(q))
       : cachedAudit;
-    table('pro-audit',[T('Thời gian'),T('Tài khoản'),T('Thao tác'),T('Lý do'),T('Hạn trước'),T('Hạn sau')],filtered.map(a => [date(a.at),a.user_id,a.action,a.reason,date(a.before_until),date(a.after_until)]), q ? 'Không có bản ghi khớp.' : T('Chưa có dữ liệu'));
+    table('pro-audit',[T('Thời gian'),T('Tài khoản'),T('Thao tác'),T('Lý do'),T('Hạn trước'),T('Hạn sau')],filtered.map(a => [date(a.at),a.user_id,a.action,a.reason,date(a.before_until),date(a.after_until)]), q ? T("Không có bản ghi khớp.") : T('Chưa có dữ liệu'));
   }
   async function audit() {
     setLoading('pro-audit');
@@ -152,15 +152,15 @@
     const data = await api(`audit?page=${auditPage}&limit=${limit}`);
     cachedAudit = data.audit || [];
     renderAuditRows();
-    if ($('audit-page')) $('audit-page').textContent = `Trang ${auditPage} · ${cachedAudit.length} dòng`;
+    if ($('audit-page')) $('audit-page').textContent = T("Trang {0} · {1} dòng", auditPage, cachedAudit.length);
     if ($('audit-prev')) $('audit-prev').disabled = auditPage <= 1;
     if ($('audit-next')) $('audit-next').disabled = cachedAudit.length < limit;
     if (auditPage === 1) window.SwipelateAdmin?.reportProState?.({ audit: cachedAudit.slice(0, 8) });
   }
   async function health() {
     const data = await api('ai-health');
-    const labels = {ok:'Hoạt động',auth_failed:'Xác thực thất bại — chủ ứng dụng cần thay secret Anthropic',rate_limited:'Đang bị giới hạn lượt',other:'Lỗi nhà cung cấp'};
-    $('pro-health').textContent = `Secret Anthropic: ${data.secret_set ? 'đã đặt' : 'chưa đặt'}. Kết quả gần nhất: ${data.last_result ? (labels[data.last_result.category] || 'Không rõ') + ' · ' + date(data.last_result.at) : 'chưa có'}.`;
+    const labels = {ok:T("Hoạt động"),auth_failed:T("Xác thực thất bại — chủ ứng dụng cần thay secret Anthropic"),rate_limited:T("Đang bị giới hạn lượt"),other:T("Lỗi nhà cung cấp")};
+    $('pro-health').textContent = T("Secret Anthropic: {0}. Kết quả gần nhất: {1}.", data.secret_set ? T("đã đặt") : T("chưa đặt"), data.last_result ? (labels[data.last_result.category] || T("Không rõ")) + ' · ' + date(data.last_result.at) : T("chưa có"));
     window.SwipelateAdmin?.reportProState?.({ aiHealth: data });
   }
   $('pro-user-search').addEventListener('submit',e => {e.preventDefault();userPage=1;report(users,'pro-users');});
@@ -181,9 +181,9 @@
   $('pro-change').addEventListener('submit',async e => {
     e.preventDefault();
     const body = Object.fromEntries(new FormData(e.target));
-    if (body.action === 'revoke' && !confirm(`Thu hồi Pro của tài khoản ${body.user_id}?`)) return;
+    if (body.action === 'revoke' && !confirm(T("Thu hồi Pro của tài khoản {0}?", body.user_id))) return;
     if (body.action === 'sign_out') {
-      if(!confirm(`Đăng xuất mọi thiết bị của tài khoản ${body.user_id}?`)) return;
+      if(!confirm(T("Đăng xuất mọi thiết bị của tài khoản {0}?", body.user_id))) return;
       body.confirm=true;
     }
     const signature = JSON.stringify(body);
@@ -192,7 +192,7 @@
     const submit = e.target.querySelector('[type=submit]'); submit.disabled = true;
     try {
       await api(body.action === 'sign_out' ? 'sign-out-devices' : 'change',body); pending = null;
-      $('pro-admin-state').textContent = body.action === 'refund_note' ? 'Đã lưu ghi chú. Không chuyển tiền.' : 'Đã cập nhật Pro.';
+      $('pro-admin-state').textContent = body.action === 'refund_note' ? T("Đã lưu ghi chú. Không chuyển tiền.") : T("Đã cập nhật Pro.");
       const refreshed = await Promise.allSettled([
         users(),
         audit(),
@@ -201,9 +201,9 @@
         window.SwipelateAdmin.refreshUsers?.(),
       ]);
       if (refreshed.some(result => result.status === 'rejected')) {
-        $('pro-admin-state').textContent += ' Chưa tải lại được một số dữ liệu. Bấm Làm mới để tải lại.';
+        $('pro-admin-state').textContent += T(" Chưa tải lại được một số dữ liệu. Bấm Làm mới để tải lại.");
       }
-    } catch(error) { $('pro-admin-state').textContent = error.message + ' Có thể thử lại cùng thao tác an toàn.'; }
+    } catch(error) { $('pro-admin-state').textContent = error.message + T(" Có thể thử lại cùng thao tác an toàn."); }
     finally { submit.disabled = false; }
   });
   let cachedExtras = [];
@@ -212,7 +212,7 @@
     const filtered = q
       ? cachedExtras.filter(a => `${a.action} ${a.target} ${a.reason || ''}`.toLowerCase().includes(q))
       : cachedExtras;
-    pagedTable('pro-extras-audit', 'pro-extras-pager', [T('Thời gian'),T('Thao tác'),T('Đối tượng'),T('Lý do'),T('Trước'),T('Sau')], filtered.map(a=>[date(a.at),a.action,a.target,a.reason,a.before_value,a.after_value]), q ? 'Không có bản ghi khớp.' : T('Chưa có dữ liệu'));
+    pagedTable('pro-extras-audit', 'pro-extras-pager', [T('Thời gian'),T('Thao tác'),T('Đối tượng'),T('Lý do'),T('Trước'),T('Sau')], filtered.map(a=>[date(a.at),a.action,a.target,a.reason,a.before_value,a.after_value]), q ? T("Không có bản ghi khớp.") : T('Chưa có dữ liệu'));
   }
   $('pro-extras-search')?.addEventListener('input', () => {
     const st = clientState.get('pro-extras-audit'); if (st) st.page = 1;

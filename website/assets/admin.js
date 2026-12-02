@@ -4,14 +4,14 @@
 // Text from the server (including what users sent to the AI) only ever goes
 // into the page through textContent.
 (() => {
-  const T = text => window.adminText?.(text) || text;
+  const T = (text, ...args) => window.adminText?.(text, ...args) || text.replace(/\{(\d+)\}/g, (_, i) => String(args[i] ?? ""));
   const API = (window.QT_STATS_URL || "").replace(/\/$/, "");
   const KEY = "swipelate-admin";
   const VIEW_KEY = "swipelate-admin-view";
   const $ = (id) => document.getElementById(id);
-  const fmt = (n) => Number(n || 0).toLocaleString("vi-VN");
-  const when = (ms) => (ms ? new Date(ms).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" }) : "–");
-  const money = (v) => `${Number(v || 0).toLocaleString("vi-VN")} ₫`;
+  const fmt = (n) => Number(n || 0).toLocaleString(window.SwipelateI18n?.getActiveLang() === "en" ? "en-US" : "vi-VN");
+  const when = (ms) => (ms ? new Date(ms).toLocaleString(window.SwipelateI18n?.getActiveLang() === "en" ? "en-US" : "vi-VN", { dateStyle: "short", timeStyle: "short" }) : "–");
+  const money = (v) => `${Number(v || 0).toLocaleString(window.SwipelateI18n?.getActiveLang() === "en" ? "en-US" : "vi-VN")} ₫`;
   // <input type="datetime-local"> works in local time.
   const toLocalInput = (ms) => (ms ? new Date(ms - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16) : "");
   const fromLocalInput = (value) => (value ? new Date(value).getTime() : 0);
@@ -103,7 +103,7 @@
       );
       const from = total ? start + 1 : 0;
       const to = Math.min(start + state.limit, total);
-      const info = el("span", { class: "pager-info" }, total ? `${fmt(from)}–${fmt(to)} / ${fmt(total)} dòng` : "0 dòng");
+      const info = el("span", { class: "pager-info" }, total ? T("{0}–{1} / {2} dòng", fmt(from), fmt(to), fmt(total)) : T("0 dòng"));
       const prevBtn = el(
         "button",
         {
@@ -155,27 +155,27 @@
     });
     if (response.status === 401) {
       signOut();
-      throw new Error("Phiên quản trị đã hết, nhập lại PIN");
+      throw new Error(T("Phiên quản trị đã hết, nhập lại PIN"));
     }
     const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.error || `Lỗi ${response.status}`);
+    if (!response.ok) throw new Error(window.adminError?.(data.error) || T("Lỗi {0}", response.status));
     return data;
   }
 
   // ------------------------------------------------------------ Navigation & Hash Routing
   const ROUTES = {
-    overview: { groupKey: "adm-grp-overview", groupVi: "Tổng quan", titleKey: "adm-nav-overview", titleVi: "Tổng quan" },
-    users: { groupKey: "adm-grp-users", groupVi: "Người dùng & Pro", titleKey: "adm-nav-users", titleVi: T("Tài khoản") },
-    payments: { groupKey: "adm-grp-users", groupVi: "Người dùng & Pro", titleKey: "adm-nav-payments", titleVi: T("Thanh toán") },
-    plans: { groupKey: "adm-grp-users", groupVi: "Người dùng & Pro", titleKey: "adm-nav-plans", titleVi: "Gói & giá" },
-    promos: { groupKey: "adm-grp-users", groupVi: "Người dùng & Pro", titleKey: "adm-nav-promos", titleVi: "Khuyến mãi" },
-    visitors: { groupKey: "adm-grp-ops", groupVi: "Vận hành", titleKey: "adm-nav-visitors", titleVi: "Thiết bị / Khách truy cập" },
-    logs: { groupKey: "adm-grp-ops", groupVi: "Vận hành", titleKey: "adm-nav-logs", titleVi: "Nhật ký" },
-    inbox: { groupKey: "adm-grp-ops", groupVi: "Vận hành", titleKey: "adm-nav-inbox", titleVi: T("Hộp thư liên hệ") },
-    "ai-health": { groupKey: "adm-grp-ops", groupVi: "Vận hành", titleKey: "adm-nav-ai", titleVi: T("Trạng thái AI") },
-    features: { groupKey: "adm-grp-sys", groupVi: "Hệ thống", titleKey: "adm-nav-features", titleVi: "Tính năng" },
-    channels: { groupKey: "adm-grp-sys", groupVi: "Hệ thống", titleKey: "adm-nav-channels", titleVi: "Kênh cập nhật" },
-    audit: { groupKey: "adm-grp-sys", groupVi: "Hệ thống", titleKey: "adm-nav-audit", titleVi: "Lịch sử quản trị" },
+    overview: { groupKey: "adm-grp-overview", groupVi: T("Tổng quan"), titleKey: "adm-nav-overview", titleVi: T("Tổng quan") },
+    users: { groupKey: "adm-grp-users", groupVi: T("Người dùng & Pro"), titleKey: "adm-nav-users", titleVi: T("Tài khoản") },
+    payments: { groupKey: "adm-grp-users", groupVi: T("Người dùng & Pro"), titleKey: "adm-nav-payments", titleVi: T("Thanh toán") },
+    plans: { groupKey: "adm-grp-users", groupVi: T("Người dùng & Pro"), titleKey: "adm-nav-plans", titleVi: T("Gói & giá") },
+    promos: { groupKey: "adm-grp-users", groupVi: T("Người dùng & Pro"), titleKey: "adm-nav-promos", titleVi: T("Khuyến mãi") },
+    visitors: { groupKey: "adm-grp-ops", groupVi: T("Vận hành"), titleKey: "adm-nav-visitors", titleVi: T("Thiết bị / Khách truy cập") },
+    logs: { groupKey: "adm-grp-ops", groupVi: T("Vận hành"), titleKey: "adm-nav-logs", titleVi: T("Nhật ký") },
+    inbox: { groupKey: "adm-grp-ops", groupVi: T("Vận hành"), titleKey: "adm-nav-inbox", titleVi: T("Hộp thư liên hệ") },
+    "ai-health": { groupKey: "adm-grp-ops", groupVi: T("Vận hành"), titleKey: "adm-nav-ai", titleVi: T("Trạng thái AI") },
+    features: { groupKey: "adm-grp-sys", groupVi: T("Hệ thống"), titleKey: "adm-nav-features", titleVi: T("Tính năng") },
+    channels: { groupKey: "adm-grp-sys", groupVi: T("Hệ thống"), titleKey: "adm-nav-channels", titleVi: T("Kênh cập nhật") },
+    audit: { groupKey: "adm-grp-sys", groupVi: T("Hệ thống"), titleKey: "adm-nav-audit", titleVi: T("Lịch sử quản trị") },
   };
 
   let currentRoute = "overview";
@@ -331,11 +331,11 @@
     const o = ovState.overview;
     if (o) {
       if ($("kpi-users-val")) $("kpi-users-val").textContent = fmt(o.users);
-      if ($("kpi-users-meta")) $("kpi-users-meta").textContent = `+${fmt(o.users_recent)} trong 30 ngày`;
+      if ($("kpi-users-meta")) $("kpi-users-meta").textContent = T("+{0} trong 30 ngày", fmt(o.users_recent));
       if ($("kpi-pro-val")) $("kpi-pro-val").textContent = fmt(o.pro);
-      if ($("kpi-pro-meta")) $("kpi-pro-meta").textContent = `${fmt(o.redeemers)} người dùng mã`;
+      if ($("kpi-pro-meta")) $("kpi-pro-meta").textContent = T("{0} người dùng mã", fmt(o.redeemers));
       if ($("kpi-inbox-val")) $("kpi-inbox-val").textContent = fmt(o.contact_new);
-      if ($("kpi-inbox-meta")) $("kpi-inbox-meta").textContent = o.contact_new > 0 ? "cần xem xét" : T("không có tin mới");
+      if ($("kpi-inbox-meta")) $("kpi-inbox-meta").textContent = o.contact_new > 0 ? T("cần xem xét") : T("không có tin mới");
 
       const badge = $("nav-inbox-badge");
       if (badge) {
@@ -346,7 +346,7 @@
       const monthRow = Array.isArray(ovState.revenue) ? ovState.revenue.find((r) => r.month === o.month) : null;
       const monthRev = monthRow ? monthRow.revenue_vnd : 0;
       if ($("kpi-rev-val")) $("kpi-rev-val").textContent = money(monthRev);
-      if ($("kpi-rev-meta")) $("kpi-rev-meta").textContent = `Tổng ${money(o.revenue_vnd)} · ${fmt(o.payments)} đơn`;
+      if ($("kpi-rev-meta")) $("kpi-rev-meta").textContent = T("Tổng {0} · {1} đơn", money(o.revenue_vnd), fmt(o.payments));
     }
 
     if (ovState.downloads) {
@@ -362,7 +362,7 @@
         items.push({
           sev: "warn",
           href: "#/inbox",
-          title: `${fmt(o.contact_new)} tin nhắn liên hệ chưa xử lý`,
+          title: T("{0} tin nhắn liên hệ chưa xử lý", fmt(o.contact_new)),
           meta: T("Hộp thư liên hệ"),
         });
       }
@@ -371,7 +371,7 @@
           items.push({
             sev: "err",
             href: "#/ai-health",
-            title: "Chưa cấu hình secret Anthropic cho Trau chuốt Pro",
+            title: T("Chưa cấu hình secret Anthropic cho Trau chuốt Pro"),
             meta: T("Trạng thái AI"),
           });
         } else if (ovState.aiHealth.last_result && ovState.aiHealth.last_result.category !== "ok") {
@@ -379,8 +379,8 @@
           items.push({
             sev: cat === "auth_failed" ? "err" : "warn",
             href: "#/ai-health",
-            title: `Cảnh báo AI gần nhất: ${cat}`,
-            meta: `Ghi nhận lúc ${when(ovState.aiHealth.last_result.at)}`,
+            title: T("Cảnh báo AI gần nhất: {0}", cat),
+            meta: T("Ghi nhận lúc {0}", when(ovState.aiHealth.last_result.at)),
           });
         }
       }
@@ -388,7 +388,7 @@
         items.push({
           sev: "warn",
           href: "#/payments",
-          title: `${fmt(ovState.pendingPayments)} giao dịch đang chờ thanh toán`,
+          title: T("{0} giao dịch đang chờ thanh toán", fmt(ovState.pendingPayments)),
           meta: T("Thanh toán"),
         });
       }
@@ -396,8 +396,8 @@
         items.push({
           sev: "warn",
           href: "#/visitors",
-          title: `${fmt(ovState.strangers)} thiết bị lạ truy cập trong 30 ngày`,
-          meta: "Thiết bị / Khách truy cập",
+          title: T("{0} thiết bị lạ truy cập trong 30 ngày", fmt(ovState.strangers)),
+          meta: T("Thiết bị / Khách truy cập"),
         });
       }
 
@@ -436,7 +436,7 @@
         feed.push({
           at: ts,
           href: "#/payments",
-          title: `Thanh toán ${p.plan || ""} · ${p.email || ""}`,
+          title: T("Thanh toán {0} · {1}", p.plan || "", p.email || ""),
           meta: `${p.currency === "VND" ? money(p.amount) : `${p.amount} ${p.currency}`} · ${p.status} · ${when(ts)}`,
         });
       }
@@ -444,7 +444,7 @@
         feed.push({
           at: a.at || 0,
           href: "#/audit",
-          title: `Quản trị: ${a.action} (ID ${a.user_id})`,
+          title: T("Quản trị: {0} (ID {1})", a.action, a.user_id),
           meta: `${a.reason || ""} · ${when(a.at)}`,
         });
       }
@@ -452,7 +452,7 @@
         feed.push({
           at: m.at || 0,
           href: "#/inbox",
-          title: `Liên hệ: ${m.email || m.name || "Ẩn danh"}`,
+          title: T("Liên hệ: {0}", m.email || m.name || T("Ẩn danh")),
           meta: `${(m.message || "").slice(0, 70)} · ${when(m.at)}`,
         });
       }
@@ -460,7 +460,7 @@
         feed.push({
           at: l.at || 0,
           href: "#/logs",
-          title: `Trau chuốt: ${l.email}`,
+          title: T("Trau chuốt: {0}", l.email),
           meta: `${fmt(l.input_tokens)}/${fmt(l.output_tokens)} token · ${when(l.at)}`,
         });
       }
@@ -505,7 +505,7 @@
         body: JSON.stringify({ pin: $("gate-pin").value }),
       });
       const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error || `Lỗi ${response.status}`);
+      if (!response.ok) throw new Error(window.adminError?.(data.error) || T("Lỗi {0}", response.status));
       token = data.token;
       try {
         sessionStorage.setItem(KEY, JSON.stringify(data));
@@ -529,14 +529,14 @@
     const tiles = $("pro-tiles");
     const set = (k, v) => (tiles.querySelector(`[data-k="${k}"]`).textContent = v);
     set("users", fmt(o.users));
-    set("users-meta", `+${fmt(o.users_recent)} trong 30 ngày`);
+    set("users-meta", T("+{0} trong 30 ngày", fmt(o.users_recent)));
     set("pro", fmt(o.pro));
-    set("pro-meta", `${fmt(o.payments)} lần trả phí · ${fmt(o.revenue_vnd)} đ · ${fmt(o.redeemers)} người dùng mã`);
+    set("pro-meta", T("{0} lần trả phí · {1} đ · {2} người dùng mã", fmt(o.payments), fmt(o.revenue_vnd), fmt(o.redeemers)));
     set("calls", fmt(o.month_calls));
-    set("calls-meta", `${fmt(o.month_users)} người, tháng ${o.month}`);
+    set("calls-meta", T("{0} người, tháng {1}", fmt(o.month_users), o.month));
     set("cost", `$${o.month_cost_usd.toFixed(4)}`);
-    set("cost-meta", `${fmt(o.month_input_tokens)} token vào · ${fmt(o.month_output_tokens)} token ra`);
-    $("inbox-note").textContent = `${fmt(o.contact_new)} tin chưa xử lý · giữ 180 ngày`;
+    set("cost-meta", T("{0} token vào · {1} token ra", fmt(o.month_input_tokens), fmt(o.month_output_tokens)));
+    $("inbox-note").textContent = T("{0} tin chưa xử lý · giữ 180 ngày", fmt(o.contact_new));
 
     const dailyItems = [...o.daily].reverse();
     renderPagedTable({
@@ -598,7 +598,7 @@
         const count = el("button", { class: "link-btn", type: "button", onclick: (e) => (e.stopPropagation(), loadRedemptions(p.code)) }, fmt(p.redeemers));
         return el(
           "tr",
-          { class: "clickable", onclick: () => fillForm(p), title: "Bấm để sửa" },
+          { class: "clickable", onclick: () => fillForm(p), title: T("Bấm để sửa") },
           el("td", {}, el("b", {}, p.code), p.note ? el("div", { class: "meta" }, p.note) : ""),
           el("td", { class: "num" }, p.days),
           el("td", {}, when(p.starts_at)),
@@ -619,7 +619,7 @@
       cachedPromos = promos;
       cachedPromosNow = now;
       const total = promos.reduce((sum, p) => sum + p.redeemers, 0);
-      $("promo-summary").textContent = `${promos.length} mã · ${fmt(total)} lượt dùng`;
+      $("promo-summary").textContent = T("{0} mã · {1} lượt dùng", promos.length, fmt(total));
       renderPromosTable();
     } catch (error) {
       setTableError("promo-table", error.message);
@@ -632,9 +632,9 @@
     renderPagedTable({
       containerId: "redeem-table",
       pagerId: "redeem-pager",
-      head: [["Email"], ["Dùng lúc"], ["Pro tới"]],
+      head: [["Email"], [T("Dùng lúc")], [T("Pro tới")]],
       items: cachedRedemptions,
-      emptyText: "Chưa ai dùng mã này.",
+      emptyText: T("Chưa ai dùng mã này."),
       filterFn: (r) => !q || String(r.email || "").toLowerCase().includes(q),
       renderRow: (r) => el("tr", {}, el("td", {}, r.email), el("td", {}, when(r.at)), el("td", {}, when(r.pro_until))),
     });
@@ -646,7 +646,7 @@
     const { redemptions } = await api(`/admin/redemptions?code=${encodeURIComponent(code)}`);
     cachedRedemptions = redemptions;
     resetPagedPage("redeem-table");
-    $("redeem-title").textContent = `Người đã dùng mã ${code} (${fmt(redemptions.length)})`;
+    $("redeem-title").textContent = T("Người đã dùng mã {0} ({1})", code, fmt(redemptions.length));
     renderRedemptionsTable();
     $("redeem-card").scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
@@ -666,7 +666,7 @@
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
-    $("promo-state").textContent = "Đang lưu…";
+    $("promo-state").textContent = T("Đang lưu…");
     try {
       await api("/admin/promos", {
         method: "POST",
@@ -680,7 +680,7 @@
           note: form.note.value,
         }),
       });
-      $("promo-state").textContent = `Đã lưu mã ${form.code.value.trim().toLowerCase()}.`;
+      $("promo-state").textContent = T("Đã lưu mã {0}.", form.code.value.trim().toLowerCase());
       await loadPromos();
     } catch (error) {
       $("promo-state").textContent = error.message;
@@ -688,7 +688,7 @@
   });
 
   // ------------------------------------------------------------ contact inbox (cursor-paged)
-  const TOPIC = { bug: "Báo lỗi", question: "Câu hỏi", billing: "Tài khoản, thanh toán", license: "Giấy phép", other: "Khác" };
+  const TOPIC = () => ({ bug: T("Báo lỗi"), question: T("Câu hỏi"), billing: T("Tài khoản, thanh toán"), license: T("Giấy phép"), other: T("Khác") });
   let inboxCursors = [0];
   let inboxPageIndex = 0;
   let cachedInboxMessages = [];
@@ -697,13 +697,13 @@
     const q = ($("inbox-search")?.value || "").trim().toLowerCase();
     const list = q
       ? cachedInboxMessages.filter((m) =>
-          `${m.name || ""} ${m.email || ""} ${m.message || ""} ${TOPIC[m.topic] || m.topic || ""}`.toLowerCase().includes(q),
+          `${m.name || ""} ${m.email || ""} ${m.message || ""} ${TOPIC()[m.topic] || m.topic || ""}`.toLowerCase().includes(q),
         )
       : cachedInboxMessages;
 
     const rows = list.map((m) => {
       const done = m.status === "done";
-      const toggle = el("button", { class: "btn-mini", type: "button" }, done ? "Mở lại" : T("Đã xử lý"));
+      const toggle = el("button", { class: "btn-mini", type: "button" }, done ? T("Mở lại") : T("Đã xử lý"));
       toggle.addEventListener("click", async () => {
         toggle.disabled = true;
         try {
@@ -716,12 +716,12 @@
       });
       const who = [m.name, m.email].filter(Boolean).join(" · ") || T("Không để lại email");
       const reply = m.email
-        ? el("a", { class: "link-btn", href: `mailto:${encodeURIComponent(m.email)}?subject=${encodeURIComponent("Swipelate: trả lời liên hệ")}` }, T("Trả lời"))
+        ? el("a", { class: "link-btn", href: `mailto:${encodeURIComponent(m.email)}?subject=${encodeURIComponent(T("Swipelate: trả lời liên hệ"))}` }, T("Trả lời"))
         : "";
       return el(
         "tr",
         {},
-        el("td", {}, el("span", { class: `badge ${done ? "off" : "warn"}` }, done ? "Đã xử lý" : T("Mới"))),
+        el("td", {}, el("span", { class: `badge ${done ? "off" : "warn"}` }, done ? T("Đã xử lý") : T("Mới"))),
         el("td", {}, when(m.at)),
         el("td", {}, TOPIC[m.topic] || m.topic || "–"),
         el("td", {}, who, m.version ? el("div", { class: "meta" }, `app ${m.version} · ${m.lang || ""}`) : ""),
@@ -762,7 +762,7 @@
       } else {
         inboxCursors.length = inboxPageIndex + 1;
       }
-      if ($("inbox-page")) $("inbox-page").textContent = `Trang ${inboxPageIndex + 1} · ${fmt(messages.length)} dòng`;
+      if ($("inbox-page")) $("inbox-page").textContent = T("Trang {0} · {1} dòng", inboxPageIndex + 1, fmt(messages.length));
       if ($("inbox-prev")) $("inbox-prev").disabled = inboxPageIndex <= 0;
       if ($("inbox-next")) $("inbox-next").disabled = !hasMore;
     } catch (error) {
@@ -804,7 +804,7 @@
       const params = new URLSearchParams({ limit: String(limit), q: query });
       if (before) params.set("before", String(before));
       const { logs, log_days } = await api(`/admin/polish-logs?${params}`);
-      $("logs-note").textContent = `Các lần Trau chuốt qua máy chủ (giữ ${log_days} ngày): tài khoản, thời gian và số token; từ 0.1.43 không lưu nội dung mới, log cũ có thể còn nội dung đến khi hết hạn`;
+      $("logs-note").textContent = T("Các lần Trau chuốt qua máy chủ (giữ {0} ngày): tài khoản, thời gian và số token; từ 0.1.43 không lưu nội dung mới, log cũ có thể còn nội dung đến khi hết hạn", log_days);
       if (logsPageIndex === 0 && !query) {
         ovState.logs = logs.slice(0, 8);
         renderOverviewPanels();
@@ -823,7 +823,7 @@
       $("logs").replaceChildren(
         rows.length
           ? tableOf([[T("Thời gian")], ["Email"], [T("Token vào"), 1], [T("Token ra"), 1], [T("Tổng token"), 1]], rows)
-          : el("p", { class: "state" }, query ? "Không tìm thấy." : T("Chưa có lượt nào.")),
+          : el("p", { class: "state" }, query ? T("Không tìm thấy.") : T("Chưa có lượt nào.")),
       );
       const hasMore = logs.length >= limit;
       if (hasMore && logs.length) {
@@ -831,7 +831,7 @@
       } else {
         logsCursors.length = logsPageIndex + 1;
       }
-      if ($("logs-page")) $("logs-page").textContent = `Trang ${logsPageIndex + 1} · ${fmt(logs.length)} dòng`;
+      if ($("logs-page")) $("logs-page").textContent = T("Trang {0} · {1} dòng", logsPageIndex + 1, fmt(logs.length));
       if ($("logs-prev")) $("logs-prev").disabled = logsPageIndex <= 0;
       if ($("logs-next")) $("logs-next").disabled = !hasMore;
     } catch (error) {
@@ -861,25 +861,25 @@
   $("admin-signout").addEventListener("click", signOut);
 
   // ------------------------------------------------------------ feature switches
-  const FEATURE_NAMES = {
-    polish: ["Trau chuốt qua Swipelate", "Tắt: ai đăng nhập cũng dùng được, không trừ lượt thử, vẫn giữ trần 200 lượt/ngày. Tốn tiền AI của bạn."],
-    live: ["Dịch thời gian thực", "Chạy trên máy người dùng; bật thì app đòi Pro trước khi mở."],
-  };
+  const FEATURE_NAMES = () => ({
+    polish: [T("Trau chuốt qua Swipelate"), T("Tắt: ai đăng nhập cũng dùng được, không trừ lượt thử, vẫn giữ trần 200 lượt/ngày. Tốn tiền AI của bạn.")],
+    live: [T("Dịch thời gian thực"), T("Chạy trên máy người dùng; bật thì app đòi Pro trước khi mở.")],
+  });
 
   async function loadFeatures(data) {
     const { features } = data || (await api("/admin/features"));
     $("features-list").replaceChildren(
       ...features.map((f) => {
-        const [title, hint] = FEATURE_NAMES[f.name] || [f.name, ""];
+        const [title, hint] = FEATURE_NAMES()[f.name] || [f.name, ""];
         const box = el("input", {
           type: "checkbox",
           onchange: async (event) => {
             const on = event.target.checked;
             event.target.disabled = true;
-            $("features-state").textContent = "Đang lưu…";
+            $("features-state").textContent = T("Đang lưu…");
             try {
               await loadFeatures(await api("/admin/features", { method: "POST", body: JSON.stringify({ name: f.name, pro_only: on }) }));
-              $("features-state").textContent = `Đã lưu: ${title} ${on ? "cần Pro" : "miễn phí"}`;
+              $("features-state").textContent = T("Đã lưu: {0} {1}", title, on ? T("cần Pro") : T("miễn phí"));
             } catch (error) {
               event.target.checked = !on;
               event.target.disabled = false;
@@ -893,8 +893,8 @@
           { class: "check feature-switch" },
           box,
           el("b", {}, ` ${title}: `),
-          f.pro_only ? "cần Pro" : "miễn phí",
-          el("span", { class: "meta" }, ` · ${hint}${f.updated_at ? ` · sửa lúc ${when(f.updated_at)}` : ""}`),
+          f.pro_only ? T("cần Pro") : T("miễn phí"),
+          el("span", { class: "meta" }, ` · ${hint}${f.updated_at ? T(" · sửa lúc {0}", when(f.updated_at)) : ""}`),
         );
       }),
     );
@@ -906,9 +906,9 @@
     const ua = v.ua || "";
     const os = /Windows NT 10/.test(ua) ? "Windows 10/11" : /Windows/.test(ua) ? "Windows" : /iPhone/.test(ua) ? "iPhone"
       : /iPad/.test(ua) ? "iPad" : /Android/.test(ua) ? "Android" : /Mac OS X/.test(ua) ? "macOS" : /CrOS/.test(ua) ? "ChromeOS" : /Linux/.test(ua) ? "Linux" : "?";
-    const browser = /Edg\//.test(ua) ? "Edge" : /OPR\//.test(ua) ? "Opera" : /CocCoc/.test(ua) ? "Cốc Cốc" : /Firefox\//.test(ua) ? "Firefox"
+    const browser = /Edg\//.test(ua) ? "Edge" : /OPR\//.test(ua) ? "Opera" : /CocCoc/.test(ua) ? T("Cốc Cốc") : /Firefox\//.test(ua) ? "Firefox"
       : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : ua.slice(0, 30) || "?";
-    return `Web · ${browser} · ${os}${/Mobi/.test(ua) ? " (điện thoại)" : ""}`;
+    return `Web · ${browser} · ${os}${/Mobi/.test(ua) ? T(" (điện thoại)") : ""}`;
   }
 
   // Machines the owner marked as theirs, by id: an id stays the same when the network changes.
@@ -974,14 +974,14 @@
         {},
         el("td", {}, u.email),
         el("td", {}, when(u.created_at)),
-        el("td", {}, u.pro_until > now ? `Pro đến ${when(u.pro_until)}` : u.pro_until ? "Hết hạn Pro" : T("Miễn phí")),
+        el("td", {}, u.pro_until > now ? T("Pro đến {0}", when(u.pro_until)) : u.pro_until ? T("Hết hạn Pro") : T("Miễn phí")),
         el("td", { class: "num" }, fmt(u.trial_left)),
       ),
     );
     $("accounts-table").replaceChildren(
       rows.length
-        ? tableOf([["Email"], ["Đăng ký lúc"], [T("Gói")], ["Lượt dùng thử còn", true]], rows)
-        : el("p", { class: "state" }, cachedAccounts.length ? "Không tìm thấy tài khoản phù hợp." : T("Chưa có tài khoản nào.")),
+        ? tableOf([["Email"], [T("Đăng ký lúc")], [T("Gói")], [T("Lượt dùng thử còn"), true]], rows)
+        : el("p", { class: "state" }, cachedAccounts.length ? T("Không tìm thấy tài khoản phù hợp.") : T("Chưa có tài khoản nào.")),
     );
 
     const pager = $("accounts-pager");
@@ -1010,7 +1010,7 @@
       nextBtn.disabled = st.page >= pages;
       pager.replaceChildren(
         el("label", { class: "pager-size" }, el("span", {}, T("Hiển thị")), select),
-        el("div", { class: "pager-nav" }, el("span", { class: "pager-info" }, total ? `${fmt(from)}–${fmt(to)} / ${fmt(total)} dòng` : "0 dòng"), prevBtn, nextBtn),
+        el("div", { class: "pager-nav" }, el("span", { class: "pager-info" }, total ? T("{0}–{1} / {2} dòng", fmt(from), fmt(to), fmt(total)) : T("0 dòng")), prevBtn, nextBtn),
       );
     }
   }
@@ -1020,7 +1020,7 @@
     try {
       const { users } = await api("/admin/users");
       cachedAccounts = users;
-      $("users-title").textContent = `Tài khoản đã đăng ký (${fmt(users.length)})`;
+      $("users-title").textContent = T("Tài khoản đã đăng ký ({0})", fmt(users.length));
       renderAccountsTable();
     } catch (error) {
       setTableError("accounts-table", error.message);
@@ -1075,7 +1075,7 @@
           el(
             "td",
             {},
-            el("button", { class: "btn-mini", type: "button", onclick: () => toggleMine(v.id, !cachedVisitorsMine.has(v.id)) }, cachedVisitorsMine.has(v.id) ? "Bỏ đánh dấu" : T("Máy tôi")),
+            el("button", { class: "btn-mini", type: "button", onclick: () => toggleMine(v.id, !cachedVisitorsMine.has(v.id)) }, cachedVisitorsMine.has(v.id) ? T("Bỏ đánh dấu") : T("Máy tôi")),
           ),
         ),
     });
@@ -1091,7 +1091,7 @@
       // Until a machine is marked, the one on this page's IP counts as the owner's.
       const isMine = (v) => mine.has(v.id) || (!mine.size && v.ip === me);
       const strangers = new Set(visitors.filter((v) => !isMine(v)).map((v) => v.id)).size;
-      $("visitors-note").textContent = `${fmt(visitors.length)} lượt · ${fmt(strangers)} máy lạ · ${fmt(mine.size)} máy của bạn · IP hiện tại: ${me || "?"}`;
+      $("visitors-note").textContent = T("{0} lượt · {1} máy lạ · {2} máy của bạn · IP hiện tại: {3}", fmt(visitors.length), fmt(strangers), fmt(mine.size), me || "?");
 
       $("release-devices")?.replaceChildren(...[...new Set(visitors.filter(v => v.kind === "app").map(v => v.id))].map(id => el("option", {value: id})));
       cachedVisitors = visitors;
@@ -1135,7 +1135,7 @@
     try {
       const data = await api("/admin/device-release");
       $("release-save").disabled = !data.editable;
-      $("release-state").textContent = data.editable ? "" : "Chủ dự án cần chạy migration server/device-release.sql.";
+      $("release-state").textContent = data.editable ? "" : T("Chủ dự án cần chạy migration server/device-release.sql.");
       cachedReleases = data.devices; renderReleases();
     } catch(error) { $("release-state").textContent = error.message; }
   }
@@ -1168,7 +1168,7 @@
   $("refresh")?.addEventListener("click", () => token && Promise.allSettled([loadOverview(), loadFeatures(), loadPromos(), loadInbox(true), loadLogs(true), loadVisitors(), loadUsers(), loadDeviceReleases()]));
 
   if (!API) {
-    showGate("Chưa cấu hình địa chỉ máy chủ (assets/stats-config.js).");
+    showGate(T("Chưa cấu hình địa chỉ máy chủ (assets/stats-config.js)."));
   } else if (token) openDashboard();
   else showGate();
 })();

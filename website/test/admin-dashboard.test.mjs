@@ -256,3 +256,28 @@ test('language switching translates authored controls and dynamic table headings
     assert.equal(w.document.querySelector('#pro-users th:nth-child(3)').textContent, 'Trạng thái');
   } finally { dom.window.close(); }
 });
+
+ test('English admin renders no Vietnamese UI text or accessible labels after switching', async () => {
+ const {dom,w}=createAdminDom();
+ try { await tick(); await tick(); w.SwipelateI18n.setLanguage('en'); await tick(); await tick(); await tick();
+ const bad=[]; const walker=w.document.createTreeWalker(w.document.body,w.NodeFilter.SHOW_TEXT); let n;
+ while((n=walker.nextNode())) if(!n.parentElement.closest('script,style') && /[À-ỹ]/.test(n.textContent.replace(/[–—…₫·]/g,''))) bad.push(n.textContent.trim());
+ for(const el of w.document.querySelectorAll('[aria-label],[placeholder],[title]')) for(const attr of ['aria-label','placeholder','title']) if(/[À-ỹ]/.test(el.getAttribute(attr)||''))bad.push(el.getAttribute(attr));
+ assert.deepEqual(bad,[]);
+ } finally {dom.window.close();}
+ });
+
+test('English validation, confirmation and server failures use localized copy', async () => {
+ const {dom,w}=createAdminDom();
+ try {await tick();await tick();w.SwipelateI18n.setLanguage('en');await tick();await tick();
+ const input=w.document.querySelector('#pro-change [name="reason"]');
+ input.dispatchEvent(new w.Event('invalid',{bubbles:false}));
+ assert.equal(input.validationMessage,'Please check this field’s value.');
+ assert.equal(w.adminText('Thu hồi Pro của tài khoản {0}?',42),'Revoke Pro for account 42?');
+ assert.equal(w.adminText('Đã cập nhật Pro.'),'Pro updated.');
+ w.fetch=async()=>({ok:false,status:400,json:async()=>({error:'Dữ liệu không hợp lệ'})});
+ w.document.querySelector('#pro-health-refresh').click(); await tick();await tick();
+ assert.match(w.document.querySelector('#pro-admin-state').textContent,/Request failed/);
+ assert.doesNotMatch(w.document.querySelector('#pro-admin-state').textContent,/[À-ỹ]/);
+ }finally{dom.window.close();}
+});

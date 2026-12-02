@@ -69,3 +69,5 @@
 - 2026-12-02 (update channels): This reqwest build does not enable RequestBuilder.query; encode the validated ID with the existing urlencoding dependency. Fresh worktrees need pnpm install --frozen-lockfile before frontend/DOM checks. Local Worker e2e had one transient UND_ERR_SOCKET from the mock server; rerun passed. Preserve UpdatePrompt.tsx CRLF despite git diff --check treating its newly added CRLF line as trailing whitespace.
 
 - 2026-12-02 admin redesign: editor rewrites changed six originally LF files to CRLF. Compare raw git blobs before reviewing large diffs; restore LF before merge. The narrow topbar also overflowed for long breadcrumbs; reserve control width and clip the breadcrumb flex item.
+
+- 2026-12-02: Admin drawer close was exposed on desktop by the later icon button display rule. Keep drawer visibility rules after base button styles; constrain grid children and controls with min-width: 0 and width: 100%. Rendered EN regression checks must include generated summaries, errors, and accessible attributes; translate cached label maps at render time.
