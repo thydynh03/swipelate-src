@@ -110,11 +110,14 @@ class SwipelateApi {
       }
       return results;
     } on ApiError catch (error) {
-      if (error.status != null && error.status! < 500 && error.status != 429) {
+      if (error.status != null && error.status! < 500 && error.status != 429 && error.status != 404) {
         rethrow;
       }
       try {
         return await _offline(items, source, target);
+      } on ApiError {
+        if (error.status == 404) throw error;
+        rethrow;
       } on Exception {
         throw error;
       }
