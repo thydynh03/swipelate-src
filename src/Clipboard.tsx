@@ -11,6 +11,9 @@ type Item = {
   pinned: boolean;
   /** True when this entry is a screenshot / image copied to the clipboard. */
   image?: boolean;
+  /** Original image dimensions (language-neutral metadata). */
+  image_width?: number | null;
+  image_height?: number | null;
   /** Base64 data URL (data:image/png;base64,...) for screenshot preview. */
   image_data?: string | null;
   /** Rich text HTML when available, preserving fonts, colors, and styles. */
@@ -18,6 +21,17 @@ type Item = {
   app: string | null;
   at: number;
 };
+
+function imageLabel(item: Item, t: ReturnType<typeof useT>): string {
+  if (item.image_width && item.image_height) {
+    return t.clipboard_image_dims(item.image_width, item.image_height);
+  }
+  const dims = item.text.trim().match(/^(?:\[(?:Ảnh|Image)\s+)?(\d+)×(\d+)\]?$/);
+  if (dims) {
+    return t.clipboard_image_dims(Number(dims[1]), Number(dims[2]));
+  }
+  return t.clipboard_image_plain;
+}
 
 const MAC = navigator.userAgent.includes("Mac");
 /** How the command key is written on this system. */
@@ -226,7 +240,7 @@ function RichPreview({ item, appLang, t }: { item: Item | undefined; appLang: Ap
   if (!item) return <div className="board-preview" />;
   const kind = detectKind(item);
   const content = (() => {
-    if (kind === "image") return <ImagePreview t={t} src={item.image_data} text={item.text} app={item.app} />;
+    if (kind === "image") return <ImagePreview t={t} src={item.image_data} text={imageLabel(item, t)} app={item.app} />;
     if (kind === "rich" && item.html) return <HtmlPreview html={item.html} text={item.text} />;
     if (kind === "url") return <UrlPreview url={item.text.trim()} />;
     if (kind === "code") return <CodePreview code={item.text.slice(0, 8000)} />;
@@ -332,9 +346,11 @@ export default function Clipboard() {
 
   const [recent, pinned] = useMemo(() => {
     const wanted = query.trim().toLowerCase();
-    const found = wanted ? items.filter((item) => item.text.toLowerCase().includes(wanted)) : items;
+    const found = wanted
+      ? items.filter((item) => (item.image ? imageLabel(item, t) : item.text).toLowerCase().includes(wanted))
+      : items;
     return [found.filter((item) => !item.pinned), found.filter((item) => item.pinned)];
-  }, [items, query]);
+  }, [items, query, t]);
   const shown = useMemo(() => [...recent, ...pinned], [recent, pinned]);
   useEffect(() => {
     const moved = shown.findIndex((item) => item.id === follow.current);
@@ -416,7 +432,7 @@ export default function Clipboard() {
             kindBadge(k)
           )}
         </span>
-        <span className="board-line">{item.text.trim().slice(0, 200)}</span>
+        <span className="board-line">{item.image ? imageLabel(item, t) : item.text.trim().slice(0, 200)}</span>
         {position < 9 && (
           <kbd>
             {MOD}

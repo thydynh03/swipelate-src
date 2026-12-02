@@ -315,9 +315,10 @@ pub fn selection_via_copy() -> Option<Copied> {
     let text = text.filter(|t| !t.trim().is_empty());
     let html = text.as_ref().and_then(|_| clipboard_html());
     if let Some(previous) = saved {
-        if let Some(html) = saved_html {
-            let _ = set_clipboard_html(&html, &previous);
-        } else {
+        let restored = saved_html
+            .as_deref()
+            .is_some_and(|html| set_clipboard_html(html, &previous).is_ok());
+        if !restored {
             let _ = clipboard.set_text(previous);
         }
     } else if let Some(image) = saved_image {

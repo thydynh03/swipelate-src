@@ -684,10 +684,17 @@ pub fn popup_copy_image(app: AppHandle, generation: u64) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn copy_text(text: String) -> Result<(), String> {
-    arboard::Clipboard::new()
-        .and_then(|mut clipboard| clipboard.set_text(text))
-        .map_err(|e| e.to_string())
+pub fn copy_text(text: String, internal: Option<bool>) -> Result<(), String> {
+    let write = || {
+        arboard::Clipboard::new()
+            .and_then(|mut clipboard| clipboard.set_text(text))
+            .map_err(|e| e.to_string())
+    };
+    if internal.unwrap_or(true) {
+        crate::clipboard::own(write)
+    } else {
+        write()
+    }
 }
 
 #[cfg(test)]

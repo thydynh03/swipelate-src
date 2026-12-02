@@ -2,7 +2,7 @@
 //! of them again. Works like Win+V on Windows: the list lives in memory and
 //! only pinned texts survive a restart.
 
-use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicIsize, AtomicU64, AtomicUsize, Ordering};
 use std::sync::LazyLock;
 use std::time::Duration;
 
@@ -30,9 +30,15 @@ pub struct Item {
     pub text: String,
     pub pinned: bool,
     /// True when this entry represents an image copied to the clipboard
-    /// (e.g. a screenshot). The text is a display-only placeholder.
+    /// (e.g. a screenshot). Display text is rendered by the UI from neutral metadata.
     #[serde(default)]
     pub image: bool,
+    /// Original image width in pixels (language-neutral metadata).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_width: Option<usize>,
+    /// Original image height in pixels (language-neutral metadata).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_height: Option<usize>,
     /// Base64 data URL (data:image/png;base64,...) for previewing screenshots/images.
     #[serde(default)]
     pub image_data: Option<String>,
@@ -102,20 +108,30 @@ pub struct Store {
 impl Store {
     /// Puts a copied text on top; a text already known moves up instead.
     pub fn add(&mut self, text: &str, html: Option<String>, app: Option<String>) -> bool {
-        self.add_item(text, html, false, None, app)
+        self.add_item(text, html, false, None, None, None, app)
     }
 
-    /// Puts an image placeholder on top with preview image data.
+    /// Puts an image placeholder on top with language-neutral dimensions and preview data.
     pub fn add_image(&mut self, data_url: Option<String>, width: usize, height: usize, app: Option<String>) -> bool {
-        let label = if width > 0 && height > 0 {
-            crate::ui_format!("[Ảnh {width}×{height}]", "[Image {width}×{height}]")
+        let (image_width, image_height, label) = if width > 0 && height > 0 {
+            (Some(width), Some(height), format!("{width}×{height}"))
         } else {
-            crate::i18n::text("[Ảnh]", "[Image]").to_string()
+            (None, None, String::new())
         };
-        self.add_item(&label, None, true, data_url, app)
+        self.add_item(&label, None, true, image_width, image_height, data_url, app)
     }
 
-    fn add_item(&mut self, text: &str, html: Option<String>, image: bool, image_data: Option<String>, app: Option<String>) -> bool {
+    #[allow(clippy::too_many_arguments)]
+    fn add_item(
+        &mut self,
+        text: &str,
+        html: Option<String>,
+        image: bool,
+        image_width: Option<usize>,
+        image_height: Option<usize>,
+        image_data: Option<String>,
+        app: Option<String>,
+    ) -> bool {
         if !image && (text.trim().is_empty() || text.len() > MAX_BYTES) {
             return false;
         }
@@ -125,6 +141,10 @@ impl Store {
             if html.is_some() {
                 newest.html = html;
             }
+            if image {
+                newest.image_width = image_width;
+                newest.image_height = image_height;
+            }
             return false;
         }
         let pinned = match self.items.iter().position(|item| item.text == text && item.image == image && (!image || (image_data.is_some() && item.image_data == image_data))) {
@@ -132,7 +152,10 @@ impl Store {
             None => false,
         };
         self.next += 1;
-        self.items.insert(0, Item { id: self.next, text: text.to_string(), image, image_data, html, pinned, app, at: now() });
+        self.items.insert(
+            0,
+            Item { id: self.next, text: text.to_string(), image, image_width, image_height, image_data, html, pinned, app, at: now() },
+        );
         self.trim_images(MAX_IMAGE_BYTES);
         let mut loose = 0;
         self.items.retain(|item| {
@@ -187,20 +210,29 @@ impl Store {
 }
 
 static STORE: LazyLock<Mutex<Store>> = LazyLock::new(Mutex::default);
-/// The app itself is copying (reading a selection through Ctrl/Cmd+C).
-static BUSY: AtomicBool = AtomicBool::new(false);
-/// How many times the app copied by itself; the watcher skips those changes.
+/// Count of active in-flight copies made by the app itself.
+static BUSY: AtomicUsize = AtomicUsize::new(0);
+/// Seqlock-like counter bumped before and after every internal copy so the
+/// watcher never mistakes an in-flight or just-finished app copy for a user copy.
 static OWN: AtomicU64 = AtomicU64::new(0);
 /// The window that was in front when the board opened, to paste into.
 static TARGET: AtomicIsize = AtomicIsize::new(0);
 
+struct OwnGuard;
+
+impl Drop for OwnGuard {
+    fn drop(&mut self) {
+        OWN.fetch_add(1, Ordering::SeqCst);
+        BUSY.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 /// Runs a copy the app makes for itself, so it does not end up in the list.
 pub fn own<T>(copy: impl FnOnce() -> T) -> T {
-    BUSY.store(true, Ordering::SeqCst);
-    let result = copy();
+    BUSY.fetch_add(1, Ordering::SeqCst);
     OWN.fetch_add(1, Ordering::SeqCst);
-    BUSY.store(false, Ordering::SeqCst);
-    result
+    let _guard = OwnGuard;
+    copy()
 }
 
 fn pinned_path(app: &AppHandle) -> std::path::PathBuf {
@@ -260,25 +292,61 @@ pub fn start(app: AppHandle) {
     std::thread::spawn(move || watch(app));
 }
 
+struct WatchTracker {
+    seen: u64,
+    own: u64,
+}
+
+impl WatchTracker {
+    fn new(seen: u64, own: u64) -> Self {
+        Self { seen, own }
+    }
+
+    /// Evaluates one poll tick using a seqlock check around `read_change`:
+    /// returns `Some(own_snapshot)` only when the clipboard changed while no
+    /// internal `own()` operation was active or ran concurrently.
+    fn poll(
+        &mut self,
+        read_busy: impl Fn() -> usize,
+        read_own: impl Fn() -> u64,
+        read_change: impl FnOnce() -> u64,
+    ) -> Option<u64> {
+        let own_before = read_own();
+        if read_busy() > 0 {
+            return None;
+        }
+        let now = read_change();
+        let own_after = read_own();
+        if read_busy() > 0 || own_after != own_before {
+            // An internal copy ran concurrently with our poll; wait for the next quiet tick.
+            return None;
+        }
+        if now == self.seen {
+            // Clipboard stayed unchanged through a quiet tick (e.g. selection_via_copy
+            // found nothing to copy), so advance our own watermark safely.
+            self.own = own_after;
+            return None;
+        }
+        self.seen = now;
+        if own_after != self.own {
+            self.own = own_after;
+            return None;
+        }
+        Some(own_after)
+    }
+}
+
 fn watch(app: AppHandle) {
-    let mut seen = platform::clipboard_change();
-    let mut own = OWN.load(Ordering::SeqCst);
+    let mut tracker = WatchTracker::new(platform::clipboard_change(), OWN.load(Ordering::SeqCst));
     loop {
         std::thread::sleep(TICK);
-        if BUSY.load(Ordering::SeqCst) {
+        let Some(own_snapshot) = tracker.poll(
+            || BUSY.load(Ordering::SeqCst),
+            || OWN.load(Ordering::SeqCst),
+            platform::clipboard_change,
+        ) else {
             continue;
-        }
-        let now = platform::clipboard_change();
-        let own_now = OWN.load(Ordering::SeqCst);
-        if now == seen {
-            own = own_now;
-            continue;
-        }
-        seen = now;
-        if own_now != own {
-            own = own_now;
-            continue;
-        }
+        };
         if !enabled(&app) {
             std::thread::sleep(Duration::from_millis(800));
             continue;
@@ -294,10 +362,18 @@ fn watch(app: AppHandle) {
         if excluded {
             continue;
         }
+        // Re-check before reading so a concurrent own() never leaks into the board.
+        if BUSY.load(Ordering::SeqCst) > 0 || OWN.load(Ordering::SeqCst) != own_snapshot {
+            continue;
+        }
         // Try text first; fall back to an image placeholder when the clipboard holds a picture.
         let added = if let Some(text) = arboard::Clipboard::new().and_then(|mut cb| cb.get_text()).ok() {
             let html = platform::clipboard_html();
-            STORE.lock().add(&text, html, source)
+            if BUSY.load(Ordering::SeqCst) > 0 || OWN.load(Ordering::SeqCst) != own_snapshot {
+                false
+            } else {
+                STORE.lock().add(&text, html, source)
+            }
         } else if platform::clipboard_has_image() {
             let (data_url, w, h) = if let Ok(img) = arboard::Clipboard::new().and_then(|mut cb| cb.get_image()) {
                 let url = rgba_to_png_data_url(img.width as u32, img.height as u32, &img.bytes);
@@ -305,7 +381,11 @@ fn watch(app: AppHandle) {
             } else {
                 (None, 0, 0)
             };
-            STORE.lock().add_image(data_url, w, h, source)
+            if BUSY.load(Ordering::SeqCst) > 0 || OWN.load(Ordering::SeqCst) != own_snapshot {
+                false
+            } else {
+                STORE.lock().add_image(data_url, w, h, source)
+            }
         } else {
             false
         };
@@ -435,10 +515,13 @@ fn save_clipboard() -> Saved {
 
 fn restore_clipboard(saved: Saved) {
     let _ = own(|| match saved {
-        Saved::Text(text, Some(html)) => platform::set_clipboard_html(&html, &text).map_err(|e| e.to_string()),
-        Saved::Text(text, None) => {
-            arboard::Clipboard::new().and_then(|mut c| c.set_text(text)).map_err(|e| e.to_string())
-        }
+        Saved::Text(text, html) => write_clipboard_text(
+            &text,
+            html.as_deref(),
+            platform::set_clipboard_html,
+            |plain| arboard::Clipboard::new().and_then(|mut c| c.set_text(plain)).map_err(Into::into),
+        )
+        .map_err(|e| e.to_string()),
         Saved::Image(image) => arboard::Clipboard::new().and_then(|mut c| c.set_image(image)).map_err(|e| e.to_string()),
         Saved::Nothing => Ok(()),
     });
@@ -680,5 +763,46 @@ mod tests {
 
         let normal = save_clipboard_with(|| false, || Saved::Text("hello".into(), None));
         assert!(matches!(normal, Saved::Text(t, None) if t == "hello"));
+    }
+
+    #[test]
+    fn watch_tracker_ignores_concurrent_and_completed_own_copies() {
+        let mut tracker = WatchTracker::new(10, 0);
+
+        // Concurrent own() increments OWN while read_change is running -> must ignore.
+        let own_counter = std::cell::Cell::new(0u64);
+        let res = tracker.poll(
+            || 0,
+            || own_counter.get(),
+            || {
+                own_counter.set(1);
+                11
+            },
+        );
+        assert_eq!(res, None);
+
+        // After own() finishes (OWN=2, seq=12), first quiet tick sees own_after != self.own -> skip & sync.
+        let res = tracker.poll(|| 0, || 2, || 12);
+        assert_eq!(res, None);
+
+        // Next real user copy (seq=13, OWN stays 2) -> recorded!
+        let res = tracker.poll(|| 0, || 2, || 13);
+        assert_eq!(res, Some(2));
+
+        // Internal copy that did NOT modify clipboard (seq stays 13, OWN=4) -> syncs watermark.
+        assert_eq!(tracker.poll(|| 0, || 4, || 13), None);
+        // Subsequent real user copy (seq=14, OWN stays 4) -> recorded!
+        assert_eq!(tracker.poll(|| 0, || 4, || 14), Some(4));
+    }
+
+    #[test]
+    fn image_items_store_language_neutral_metadata() {
+        let mut store = Store::default();
+        assert!(store.add_image(Some("data:image/png;base64,AA".into()), 640, 480, None));
+        let item = &store.items[0];
+        assert!(item.image);
+        assert_eq!(item.image_width, Some(640));
+        assert_eq!(item.image_height, Some(480));
+        assert!(!item.text.contains("Ảnh") && !item.text.contains("Image"));
     }
 }
