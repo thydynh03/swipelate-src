@@ -215,6 +215,8 @@ export function langName(code: string, appLang?: string): string {
   return list.find(([c]) => c === base)?.[1] ?? code.toUpperCase();
 }
 
+import type { DailyStat, SrsState } from "./srs";
+
 export type Card = {
   at: number;
   front: string;
@@ -222,4 +224,32 @@ export type Card = {
   detail: string;
   from: string;
   to: string;
+  created_at?: number;
+  updated_at?: number;
+  deleted_at?: number | null;
+  srs?: SrsState | null;
+  dirty?: boolean;
+};
+
+export type VocabStatsSummary = {
+  total: number;
+  new_count: number;
+  due_count: number;
+  learning_count: number;
+  mastered_count: number;
+  streak_current: number;
+  streak_longest: number;
+  retention_7d: number | null;
+  retention_30d: number | null;
+  today: DailyStat;
+  history: DailyStat[];
+  last_sync_at: number;
+  pending_dirty: number;
+  signed_in: boolean;
+};
+
+export type VocabSyncResult = {
+  synced_at: number;
+  pushed: number;
+  pulled: number;
 };

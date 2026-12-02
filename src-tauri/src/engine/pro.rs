@@ -209,6 +209,11 @@ pub async fn checkout(token: &str, plan: &str, ui: &str) -> anyhow::Result<Strin
         .ok_or_else(|| anyhow::anyhow!("{}", tr(ui, "Máy chủ Swipelate không trả về link thanh toán", "The Swipelate server sent no payment link")))
 }
 
+/// Two-way Flashcard sync with `POST /v1/vocab/sync`.
+pub async fn vocab_sync(token: &str, payload: Value, ui: &str) -> anyhow::Result<Value> {
+    call("/v1/vocab/sync", Some(token), Some(payload), ui).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -260,6 +260,8 @@ export default function Popup() {
   const imageCopyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [copied, setCopied] = useState(false);
   const [saved, setSaved] = useState(false);
+  const savedRef = useRef(false);
+  savedRef.current = saved;
   const [saveError, setSaveError] = useState("");
   const [trail, setTrail] = useState<{ text: string; context: string | null }[]>([]);
   const trailRef = useRef<{ text: string; context: string | null }[]>([]);
@@ -304,8 +306,25 @@ export default function Popup() {
             if (shownKey.current === key) setSaved(has);
           }, (error) => setSaveError(String(error)));
         }
-      } else if (prev.result.text !== next.result.text) {
-        setCopied(false);
+      } else {
+        if (prev.result.text !== next.result.text) setCopied(false);
+        // If user already bookmarked while partial, enrich the saved card once final details arrive.
+        if (prev.partial && !next.partial && savedRef.current) {
+          const senses = [...(next.result.dict || []), ...(next.result.definitions || [])];
+          const detail = [next.result.phonetic ?? "", ...senses.map((d) => `${d.pos}: ${d.terms.join(", ")}`)]
+            .filter(Boolean)
+            .join("\n");
+          void invoke("vocab_add", {
+            card: {
+              at: 0,
+              front: next.source,
+              back: next.result.text,
+              detail,
+              from: next.result.from,
+              to: next.result.to,
+            },
+          }).catch(() => {});
+        }
       }
       if (next.mode === "hidden" || next.mode === "icon") {
         setPinned(false);
