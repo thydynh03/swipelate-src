@@ -2,8 +2,8 @@
 // - thống kê ẩn danh: app và web gửi POST /ping, dashboard đọc GET /stats;
 // - tài khoản và gói Pro cho Trau chuốt: /auth/*, /me, /polish, /billing/*;
 // - form liên hệ trên web: POST /contact, đọc trong trang quản trị.
-import { CORS, dailySender, json, minuteCounter, network } from "./util.js";
-import { logout, me, redeem, start, verify } from "./account.js";
+import { CORS, adminCorsOrigin, dailySender, json, minuteCounter, network, noStoreJson } from "./util.js";
+import { SESSION_TTL_MS, logout, me, redeem, start, verify } from "./account.js";
 import { mobilePolish, polish } from "./polish.js";
 import { mobileLanguages, mobileTranslate } from "./mobile.js";
 import { checkout, webhook } from "./billing.js";
@@ -68,6 +68,26 @@ function normalizePath(pathname) {
 
 const isMobilePath = (path) => path === "/v1/mobile" || path.startsWith("/v1/mobile/");
 const isMobilePolishPath = (path) => path === "/v1/mobile/polish" || path.startsWith("/v1/mobile/polish/");
+const isAdminPath = (path) => path === "/stats" || path === "/admin" || path.startsWith("/admin/");
+const isPrivatePath = (path) =>
+  isAdminPath(path) ||
+  path === "/me" ||
+  path.startsWith("/auth/") ||
+  path === "/redeem" ||
+  path === "/polish" ||
+  path === "/v1/mobile/polish" ||
+  path === "/billing/checkout";
+
+function applySecurityHeaders(response, request, env, normalizedPath) {
+  if (!isPrivatePath(normalizedPath) && !isAdminPath(normalizedPath)) return response;
+  const headers = new Headers(response.headers);
+  if (isPrivatePath(normalizedPath)) headers.set("cache-control", "no-store");
+  if (isAdminPath(normalizedPath)) {
+    headers.set("access-control-allow-origin", adminCorsOrigin(request, env));
+    headers.set("vary", "Origin");
+  }
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
 
 const ROUTES = {
   "GET /update/channel": deviceRelease.channel,
@@ -140,6 +160,11 @@ export default {
     } catch {
       console.log("Expiry reminder failed");
     }
+    try {
+      await env.DB.prepare("DELETE FROM sessions WHERE last_seen < ?").bind(Date.now() - SESSION_TTL_MS).run();
+    } catch {
+      console.log("Session retention cleanup failed");
+    }
   },
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -148,16 +173,21 @@ export default {
       if (!isSwitchOn(env?.MOBILE_API)) return notFound();
       if (isMobilePolishPath(normalizedPath) && !isSwitchOn(env?.MOBILE_POLISH)) return notFound();
     }
-    if (request.method === "OPTIONS") return new Response(null, { headers: CORS });
+    if (request.method === "OPTIONS") {
+      const headers = isAdminPath(normalizedPath)
+        ? { ...CORS, "access-control-allow-origin": adminCorsOrigin(request, env), vary: "Origin" }
+        : CORS;
+      return new Response(null, { headers });
+    }
 
     const route = ROUTES[`${request.method} ${url.pathname}`];
     if (route) {
       try {
-        return await route(request, env);
+        return applySecurityHeaders(await route(request, env), request, env, normalizedPath);
       } catch (error) {
         // Provider/DB errors can echo user content. Log only the known route.
         console.log("Request failed:", url.pathname);
-        return json({ error: "Lỗi máy chủ" }, 500);
+        return applySecurityHeaders(json({ error: "Lỗi máy chủ" }, 500), request, env, normalizedPath);
       }
     }
 
@@ -235,7 +265,9 @@ export default {
 
     if (url.pathname === "/stats" && request.method === "GET") {
       // The dashboard is behind the admin PIN (website/stats.html).
-      if (!(await admin.isAdmin(env, request))) return json({ error: "Cần đăng nhập quản trị" }, 401);
+      if (!(await admin.isAdmin(env, request))) {
+        return applySecurityHeaders(noStoreJson({ error: "Cần đăng nhập quản trị" }, 401), request, env, normalizedPath);
+      }
       const days = Math.min(Math.max(Math.trunc(Number(url.searchParams.get("days"))) || 30, 1), 365);
       const since = new Date(Date.now() - (days - 1) * 86400000).toISOString().slice(0, 10);
       const [daily, totals, versions, systems, churn] = await env.DB.batch([
@@ -259,7 +291,7 @@ export default {
              (SELECT COUNT(*) FROM (SELECT MAX(day) AS last FROM hits WHERE kind = 'app' GROUP BY id) WHERE last < date('now', '-14 day')) AS inactive`,
         ),
       ]);
-      return json({
+      return applySecurityHeaders(noStoreJson({
         days,
         since,
         daily: daily.results,
@@ -267,7 +299,7 @@ export default {
         versions: versions.results,
         systems: systems.results,
         churn: churn.results[0],
-      });
+      }), request, env, normalizedPath);
     }
 
     return notFound();

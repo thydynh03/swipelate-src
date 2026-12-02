@@ -9,6 +9,27 @@ export const CORS = {
 export const json = (body, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...CORS, "content-type": "application/json" } });
 
+export function noStoreJson(body, status = 200) {
+  const response = json(body, status);
+  response.headers.set("cache-control", "no-store");
+  return response;
+}
+
+export function adminCorsOrigin(request, env) {
+  let allowed = "https://swipelate.com";
+  try {
+    if (env?.PUBLIC_SITE) allowed = new URL(env.PUBLIC_SITE).origin;
+  } catch {}
+  const origin = request.headers.get("origin") || "";
+  try {
+    const host = new URL(request.url).hostname;
+    if ((host === "127.0.0.1" || host === "localhost") && /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(origin)) {
+      return origin;
+    }
+  } catch {}
+  return allowed;
+}
+
 /** Một mạng IPv6 có vô số địa chỉ, nên tính theo 64 bit đầu; IPv4 giữ nguyên. */
 export function network(address) {
   if (!address.includes(":")) return address;

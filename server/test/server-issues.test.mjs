@@ -153,3 +153,41 @@ test("admin list endpoints truncate float limits and /admin/mine caps body size"
  }), {DB});
  assert.equal(huge.status, 400);
 });
+
+test("expired user sessions return 401 and admin/me responses set no-store and scoped admin CORS", async () => {
+ const {sqlite,DB}=database(), now=Date.now();
+ const staleToken="stale-user-session-token-12345", liveToken="live-user-session-token-12345", adminToken="admin-cors-session-token-12345";
+ sqlite.prepare("INSERT INTO users(id,email,created_at) VALUES(1,'s@example.test',?)").run(now);
+ sqlite.prepare("INSERT INTO sessions VALUES(?,1,'old',?,?),(?,1,'new',?,?)").run(
+  await sha256(staleToken), now - 91 * 86400000, now - 91 * 86400000,
+  await sha256(liveToken), now, now,
+ );
+ sqlite.prepare("INSERT INTO admin_sessions VALUES(?,?,?)").run(await sha256(adminToken), now, now + 60000);
+
+ const expiredRes = await worker.fetch(new Request("https://api.swipelate.test/me", {headers:{authorization:`Bearer ${staleToken}`}}), {DB});
+ assert.equal(expiredRes.status, 401);
+ assert.equal(expiredRes.headers.get("cache-control"), "no-store");
+ assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM sessions").get().n, 1);
+
+ const meRes = await worker.fetch(new Request("https://api.swipelate.test/me", {headers:{authorization:`Bearer ${liveToken}`}}), {DB});
+ assert.equal(meRes.status, 200);
+ assert.equal(meRes.headers.get("cache-control"), "no-store");
+
+ const adminRes = await worker.fetch(new Request("https://api.swipelate.test/admin/overview", {headers:{authorization:`Bearer ${adminToken}`}}), {DB});
+ assert.equal(adminRes.status, 200);
+ assert.equal(adminRes.headers.get("cache-control"), "no-store");
+ assert.equal(adminRes.headers.get("access-control-allow-origin"), "https://swipelate.com");
+
+ const statsRes = await worker.fetch(new Request("https://api.swipelate.test/stats", {headers:{authorization:`Bearer ${adminToken}`}}), {DB});
+ assert.equal(statsRes.status, 200);
+ assert.equal(statsRes.headers.get("cache-control"), "no-store");
+ assert.equal(statsRes.headers.get("access-control-allow-origin"), "https://swipelate.com");
+
+ const preflight = await worker.fetch(new Request("https://api.swipelate.test/admin/users", {method:"OPTIONS",headers:{origin:"https://evil.example"}}), {DB});
+ assert.equal(preflight.headers.get("access-control-allow-origin"), "https://swipelate.com");
+
+ // Scheduled cleanup removes expired sessions.
+ sqlite.prepare("INSERT INTO sessions VALUES('expired-hash',1,'cron',0,?)").run(now - 95 * 86400000);
+ await worker.scheduled({}, {DB});
+ assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM sessions WHERE token_hash='expired-hash'").get().n, 0);
+});

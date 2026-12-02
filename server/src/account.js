@@ -1,7 +1,7 @@
 // Swipelate accounts: sign in with a 6-digit code sent by email, no password.
 // Codes and session tokens are stored only as SHA-256 hashes.
 
-import { clientNetwork, json, limited, minuteCounter, randomToken, readJson, sameText, sha256 } from "./util.js";
+import { clientNetwork, json, limited, minuteCounter, noStoreJson, randomToken, readJson, sameText, sha256 } from "./util.js";
 import { codeMessage, sendMail } from "./mail.js";
 import { say } from "./messages.js";
 import { GRACE_DAYS, LONG_CHARS, TRIAL, isPro, left, quota, resets } from "./quota.js";
@@ -11,6 +11,8 @@ import { claimNewTrial, reserveOtpGlobal, releaseOtpGlobal } from "./trial.js";
 export { MONTHLY_LIMIT, isPro, month } from "./quota.js";
 /** Signing in on one more device signs out the one used longest ago. */
 export const MAX_DEVICES = 2;
+/** Sliding inactivity TTL for user sessions (90 days). */
+export const SESSION_TTL_MS = 90 * 86400000;
 const CODE_TTL = 10 * 60 * 1000;
 const RESEND_AFTER = 60 * 1000;
 const MAX_ATTEMPTS = 5;
@@ -33,8 +35,12 @@ export async function sessionUser(env, request) {
     .bind(hash)
     .first();
   if (!user) return null;
-  // One write an hour at most, to know which sessions are still used.
   const now = Date.now();
+  if (!user.last_seen || now - user.last_seen > SESSION_TTL_MS) {
+    await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(hash).run();
+    return null;
+  }
+  // One write an hour at most, to know which sessions are still used.
   if (now - user.last_seen > 3600000) {
     await env.DB.prepare("UPDATE sessions SET last_seen = ? WHERE token_hash = ?").bind(now, hash).run();
   }
@@ -172,8 +178,8 @@ export async function logout(request, env) {
 /** GET /me: plan, end date, calls left. */
 export async function me(request, env) {
   const user = await sessionUser(env, request);
-  if (!user) return json({ error: say(request, "not_signed_in") }, 401);
-  return json(await describe(env, user));
+  if (!user) return noStoreJson({ error: say(request, "not_signed_in") }, 401);
+  return noStoreJson(await describe(env, user));
 }
 
 const redeemsPerUser = minuteCounter(5);
