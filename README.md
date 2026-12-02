@@ -44,7 +44,7 @@ Offline dịch câu tốt. Từ đơn tiếng Anh được tra trong từ điể
 
 ## Phát triển
 
-Cần Node 20+, pnpm, Rust (stable) và trên Windows là MSVC Build Tools + WebView2.
+Cần Node 24+, pnpm, Rust (stable) và trên Windows là MSVC Build Tools + WebView2.
 
 ```bash
 pnpm install
