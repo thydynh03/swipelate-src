@@ -887,6 +887,10 @@ details p {
   color: var(--ink);
 }
 
+.prose {
+  min-width: 0;
+}
+
 .prose h1 {
   font-size: clamp(2rem, 4.5vw, 3rem);
   margin-bottom: 18px;
@@ -905,8 +909,19 @@ details p {
 .prose ul,
 .prose ol,
 .prose table,
+.prose .table-scroll,
 .prose pre {
   margin: 0 0 1em;
+}
+
+.table-scroll {
+  overflow-x: auto;
+  max-width: 100%;
+  -webkit-overflow-scrolling: touch;
+}
+
+.prose .table-scroll table {
+  margin: 0;
 }
 
 .prose li {
@@ -1456,6 +1471,10 @@ details p {
 
   .scene {
     font-size: 13px;
+  }
+
+  .prose td code {
+    overflow-wrap: anywhere;
   }
 }
 

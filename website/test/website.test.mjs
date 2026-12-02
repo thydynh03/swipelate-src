@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { JSDOM } from "jsdom";
 
 const WEB = dirname(dirname(fileURLToPath(import.meta.url)));
 const read = (rel) => readFileSync(join(WEB, rel), "utf8");
@@ -96,4 +97,19 @@ test("privacy disclosures positively state polish and visitor retention", () => 
     assert.ok(item); assert.ok(item[1].length > 100);
     assert.match(item[1], key === "privp-polish-3" ? /7/ : /30/);
   }
+});
+
+test("docs.html and license.html wrap every prose table in .table-scroll and site.css prevents 375px overflow", () => {
+  for (const rel of ["docs.html", "license.html"]) {
+    const dom = new JSDOM(read(rel));
+    const tables = [...dom.window.document.querySelectorAll(".prose table")];
+    assert.ok(tables.length > 0, `${rel} should have at least one .prose table`);
+    for (const table of tables) {
+      assert.ok(table.closest(".table-scroll"), `${rel} table must be wrapped in .table-scroll`);
+    }
+  }
+  const css = read("assets/site.css");
+  assert.match(css, /\.prose\s*\{[^}]*min-width:\s*0/);
+  assert.match(css, /\.table-scroll\s*\{[^}]*overflow-x:\s*auto[^}]*max-width:\s*100%/);
+  assert.match(css, /@media\s*\(max-width:\s*760px\)\s*\{[\s\S]*?\.prose td code\s*\{[^}]*overflow-wrap:\s*anywhere/);
 });
