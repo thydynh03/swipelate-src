@@ -255,6 +255,7 @@ export default function Popup() {
   const [sourceSession, setSourceSession] = useState(0);
   const [pinned, setPinned] = useState(false);
   const [imageCopied, setImageCopied] = useState(false);
+  const [imageCopyError, setImageCopyError] = useState("");
   const imageCopyRequest = useRef(0);
   const imageCopyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [copied, setCopied] = useState(false);
@@ -280,6 +281,7 @@ export default function Popup() {
       setState(next);
       imageCopyRequest.current++;
       setImageCopied(false);
+      setImageCopyError("");
       clearTimeout(imageCopyTimer.current);
       if (["hidden", "icon", "loading"].includes(next.mode)) setSourceSession((n) => n + 1);
       // Partial-to-final updates for the same source/target keep user actions (copied, saved, polishing).
@@ -501,6 +503,7 @@ export default function Popup() {
             <button className="tool" title={t.popup_copy_image} aria-label={t.popup_copy_image}
               onClick={async () => {
                 const request = ++imageCopyRequest.current;
+                setImageCopyError("");
                 try {
                   await invoke("popup_copy_image", { generation: state.imageGeneration });
                   if (request !== imageCopyRequest.current) return;
@@ -508,7 +511,7 @@ export default function Popup() {
                   clearTimeout(imageCopyTimer.current);
                   imageCopyTimer.current = setTimeout(() => setImageCopied(false), 1500);
                 } catch (error) {
-                  if (request === imageCopyRequest.current) setSaveError(String(error));
+                  if (request === imageCopyRequest.current) setImageCopyError(String(error));
                 }
               }}>
               {imageCopied ? <IconCheck size={16} /> : <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
@@ -615,6 +618,7 @@ export default function Popup() {
               </button>
             ))}
           {result.note && <p className="note">{stripObj(result.note)}</p>}
+          {imageCopyError && <p className="note">{t.popup_copy_image}: {imageCopyError}</p>}
           {saveError && <p className="note">{t.popup_message_1(saveError)}</p>}
         </>
       )}
