@@ -44,3 +44,6 @@ MOBILE_POLISH = "off"
 MOBILE_TRANSLATION_PROVIDER = "desktop-google"
 MOBILE_TRANSLATION_DAILY_CHARS = "10000"
 
+
+[triggers]
+crons = ["0 3 * * *"]

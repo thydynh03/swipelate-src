@@ -105,3 +105,10 @@ test("retention stops after its bounded batch budget", async () => {
   await worker.scheduled({}, { DB });
   assert.deepEqual(sqlite.prepare("SELECT id FROM visitors").all().map(x => x.id), ["new"]);
 });
+
+test("mobile cleanup prunes old and empty buckets in the separate database", async () => {
+  const primary = database(), mobile = database();
+  mobile.sqlite.exec("INSERT INTO mobile_translation_usage VALUES ('2000-01-01','old',5),('9999-01-01','empty',0),('9999-01-01','active',5)");
+  await worker.scheduled({}, { DB: primary.DB, MOBILE_DB: mobile.DB });
+  assert.deepEqual(mobile.sqlite.prepare("SELECT bucket FROM mobile_translation_usage").all().map(x => x.bucket), ["active"]);
+});

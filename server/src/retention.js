@@ -12,3 +12,9 @@ export async function cleanupPolishLogs(env, now = Date.now()) {
     if (result.meta.changes < 100) break;
   }
 }
+
+export async function cleanupMobileUsage(env, now = Date.now()) {
+  const database = env.MOBILE_DB ?? env.DB;
+  await database.prepare("DELETE FROM mobile_translation_usage WHERE day < ? OR chars = 0")
+    .bind(new Date(now).toISOString().slice(0, 10)).run();
+}

@@ -13,7 +13,7 @@ import { publicPlans, listPlans, savePlan, extrasAudit, signOutDevices } from ".
 import { health } from "./ai-health.js";
 import { contact } from "./contact.js";
 import * as features from "./features.js";
-import { cleanupPolishLogs } from "./retention.js";
+import { cleanupMobileUsage, cleanupPolishLogs } from "./retention.js";
 import { sendExpiryReminders } from "./expiry-reminder.js";
 
 const KINDS = new Set(["app", "web"]);
@@ -117,6 +117,11 @@ const ROUTES = {
 
 export default {
   async scheduled(_event, env) {
+    try {
+      await cleanupMobileUsage(env);
+    } catch {
+      console.log("Mobile quota cleanup failed");
+    }
     try {
       await env.DB.prepare("DELETE FROM visitors WHERE at < ?").bind(Date.now() - 30 * 86400000).run();
     } catch {

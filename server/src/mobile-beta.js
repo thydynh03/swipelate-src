@@ -12,6 +12,7 @@ const paths = new Set([
 ]);
 
 export default {
+  scheduled: app.scheduled,
   fetch(request, env) {
     if (!paths.has(new URL(request.url).pathname)) {
       return json({ error: "Không tìm thấy." }, 404);
