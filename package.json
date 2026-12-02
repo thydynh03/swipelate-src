@@ -5,6 +5,7 @@
   "version": "0.1.43",
   "type": "module",
   "scripts": {
+    "test:scripts": "node --experimental-strip-types --test scripts/*.test.mjs scripts/*.test.mts",
     "test:sanitizer": "node --experimental-strip-types --test scripts/sanitize-clipboard.test.mts",
     "dev": "vite",
     "build": "tsc && vite build",
