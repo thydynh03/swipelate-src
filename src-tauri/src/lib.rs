@@ -163,7 +163,8 @@ pub static PAUSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool
 fn toggle_pause(app: &AppHandle) {
     let paused = !PAUSED.fetch_xor(true, std::sync::atomic::Ordering::SeqCst);
     if paused {
-        capture::stop(app);
+        app.state::<AppState>().gesture.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        capture::capture_cancel(app.clone());
         popup::dismiss(app);
     }
     log(format!("pause shortcut: {}", if paused { "paused" } else { "resumed" }));

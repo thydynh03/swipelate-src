@@ -130,7 +130,7 @@ fn on_selection_gesture(app: &AppHandle, x: i32, y: i32) {
     let instant;
     {
         let settings = state.settings.read();
-        if !settings.auto_trigger || crate::PAUSED.load(std::sync::atomic::Ordering::SeqCst) {
+        if !settings.auto_trigger {
             return;
         }
         instant = settings.instant_translate;
@@ -155,7 +155,8 @@ fn on_selection_gesture(app: &AppHandle, x: i32, y: i32) {
         match platform::selection_via_accessibility() {
             Some(selection) => {
                 log(format!("gesture: accessibility {} chars, rect={}", selection.text.chars().count(), selection.rect.is_some()));
-                if instant {
+                if state.gesture.load(Ordering::SeqCst) != gesture_id { return; }
+                if instant && !crate::PAUSED.load(Ordering::SeqCst) {
                     // Straight to the translation, placed like the shortcut does.
                     log("gesture: translating at once");
                     let pointer = platform::Rect { left: x, top: y - 10, right: x, bottom: y + 12 };
@@ -168,6 +169,7 @@ fn on_selection_gesture(app: &AppHandle, x: i32, y: i32) {
             // says "text", so dragging windows or files stays quiet.
             None if text_cursor => {
                 log("gesture: no accessibility text, text cursor -> copy on click");
+                if state.gesture.load(Ordering::SeqCst) != gesture_id { return; }
                 popup::show_icon(&app, Pending::NeedCopy, x, y, None);
             }
             None => {}
