@@ -8,7 +8,7 @@ import 'mobile_ux_test.dart' show TestApi;
 void main() {
   for (final skip in [true, false]) {
     testWidgets('onboarding skip=$skip persists across launch', (tester) async {
-      SharedPreferences.setMockInitialValues({});
+      SharedPreferences.setMockInitialValues({'ui_locale': 'vi'});
       final prefs = await SharedPreferences.getInstance();
       await tester.pumpWidget(SwipelateApp(preferences: prefs, api: TestApi()));
       await tester.pumpAndSettle();

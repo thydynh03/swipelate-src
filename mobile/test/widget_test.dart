@@ -16,7 +16,10 @@ void main() {
     tester,
   ) async {
     FlutterSecureStorage.setMockInitialValues({});
-    SharedPreferences.setMockInitialValues({'onboarding_completed_v1': true});
+    SharedPreferences.setMockInitialValues({
+      'ui_locale': 'vi',
+      'onboarding_completed_v1': true,
+    });
     final preferences = await SharedPreferences.getInstance();
     final dispatcher = tester.binding.platformDispatcher;
     dispatcher.platformBrightnessTestValue = Brightness.light;
@@ -71,7 +74,10 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     FlutterSecureStorage.setMockInitialValues({});
-    SharedPreferences.setMockInitialValues({'onboarding_completed_v1': true});
+    SharedPreferences.setMockInitialValues({
+      'ui_locale': 'vi',
+      'onboarding_completed_v1': true,
+    });
     final preferences = await SharedPreferences.getInstance();
     final client = MockClient((request) async {
       final body = request.url.path == '/v1/mobile/languages'
@@ -118,7 +124,10 @@ void main() {
   test(
     'Reader cache survives reconstruction and preserves empty OCR results',
     () async {
-      SharedPreferences.setMockInitialValues({'onboarding_completed_v1': true});
+      SharedPreferences.setMockInitialValues({
+        'ui_locale': 'vi',
+        'onboarding_completed_v1': true,
+      });
       final preferences = await SharedPreferences.getInstance();
       final cache = ReaderCache(preferences);
       await cache.putAll({

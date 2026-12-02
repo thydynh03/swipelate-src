@@ -1,3 +1,4 @@
+import '../l10n/localization.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -90,7 +91,7 @@ class _HomeScreenState extends State<HomeScreen> {
         title: const BrandWordmark(),
         actions: [
           IconButton(
-            tooltip: 'Cài đặt',
+            tooltip: context.l10n.settings,
             onPressed: () => showModalBottomSheet<void>(
               context: context,
               isScrollControlled: true,
@@ -141,15 +142,18 @@ class _HomeScreenState extends State<HomeScreen> {
           _tab = tab;
           _readerOpened = _readerOpened || tab == 1;
         }),
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.translate), label: 'Dịch'),
+        destinations: [
+          NavigationDestination(
+            icon: Icon(Icons.translate),
+            label: context.l10n.translate,
+          ),
           NavigationDestination(
             icon: Icon(Icons.auto_stories_outlined),
-            label: 'Đọc web',
+            label: context.l10n.reader,
           ),
           NavigationDestination(
             icon: Icon(Icons.edit_note),
-            label: 'Trau chuốt',
+            label: context.l10n.polish,
           ),
         ],
       ),

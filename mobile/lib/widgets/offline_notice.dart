@@ -1,3 +1,4 @@
+import '../l10n/localization.dart';
 import 'package:flutter/material.dart';
 
 import '../theme/tokens.dart';
@@ -12,7 +13,7 @@ class OfflineNotice extends StatelessWidget {
     child: Padding(
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
       child: Text(
-        'Dịch trực tuyến không khả dụng. Bản dịch này dùng gói ngoại tuyến trên máy.',
+        context.l10n.offlineNotice,
         style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
       ),
     ),

@@ -96,7 +96,7 @@
         result.regions.forEach((region,index) => {
           const marker = item('button','sl-marker');
           marker.type = 'button';
-          marker.setAttribute('aria-label', 'Bản dịch ' + (index + 1));
+          marker.setAttribute('aria-label', window.swipelateReaderTranslationLabel + ' ' + (index + 1));
           marker.textContent = index + 1;
           marker.style.left = (region.x + region.w / 2) * 100 + '%';
           marker.style.top = (region.y + region.h / 2) * 100 + '%';

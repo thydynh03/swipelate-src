@@ -46,7 +46,7 @@ open class MainActivity : FlutterActivity() {
                     "replaceText" -> {
                         val text = call.argument<String>("text")
                         if (!canReplace || text == null) {
-                            result.error("readonly", "Ứng dụng nguồn không cho phép thay thế.", null)
+                            result.error("readonly", null, null)
                         } else {
                             setResult(RESULT_OK, Intent().putExtra(Intent.EXTRA_PROCESS_TEXT, text))
                             result.success(null)
@@ -68,7 +68,7 @@ open class MainActivity : FlutterActivity() {
                         startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
                             type = "text/plain"
                             putExtra(Intent.EXTRA_TEXT, text)
-                        }, "Chia sẻ bản dịch"))
+                        }, call.argument<String>("chooserTitle") ?: getString(R.string.share_translation)))
                         result.success(null)
                     }
                     "speakText" -> speak(call.argument<String>("text") ?: "",
@@ -101,7 +101,7 @@ open class MainActivity : FlutterActivity() {
                         intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
                     }
                     if (uri?.scheme != "content") {
-                        deliver(mapOf("error" to "Ứng dụng nguồn chưa gửi ảnh hợp lệ."))
+                        deliver(mapOf("error" to "invalid_image"))
                         return
                     }
                     worker.execute { receiveImage(uri, generation) }
@@ -115,9 +115,9 @@ open class MainActivity : FlutterActivity() {
     private fun deliverText(value: CharSequence?) {
         val text = value?.toString()?.trim()
         when {
-            text.isNullOrEmpty() -> deliver(mapOf("error" to "Chưa nhận được văn bản."))
+            text.isNullOrEmpty() -> deliver(mapOf("error" to "no_text"))
             text.codePointCount(0, text.length) > 5000 ->
-                deliver(mapOf("error" to "Hãy chia sẻ đoạn văn bản tối đa 5.000 ký tự."))
+                deliver(mapOf("error" to "text_too_long"))
             else -> deliver(mapOf("text" to text))
         }
     }
@@ -144,7 +144,7 @@ open class MainActivity : FlutterActivity() {
             mapOf("image" to destination.absolutePath)
         } catch (_: Exception) {
             file?.delete()
-            mapOf("error" to "Không mở được ảnh. Hãy thử ảnh nhỏ hơn 18 MB.")
+            mapOf("error" to "image_too_large")
         }
         runOnUiThread {
             if (isDestroyed || generation != shareGeneration) file?.delete() else deliver(payload)
@@ -162,15 +162,15 @@ open class MainActivity : FlutterActivity() {
 
     private fun speak(text: String, language: String, result: MethodChannel.Result) {
         if (speechResult != null) {
-            result.error("busy", "Đang chuẩn bị giọng đọc. Hãy thử lại.", null)
+            result.error("busy", null, null)
             return
         }
         fun play() {
             val status = tts?.setLanguage(Locale.forLanguageTag(language))
             if (status == null || status < TextToSpeech.LANG_AVAILABLE) {
-                result.error("language", "Thiết bị chưa có giọng đọc cho ngôn ngữ này.", null)
+                result.error("language", null, null)
             } else if (tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "translation") == TextToSpeech.ERROR) {
-                result.error("speech", "Không phát được giọng đọc.", null)
+                result.error("speech", null, null)
             } else result.success(null)
         }
         if (speechReady) { play(); return }
@@ -184,14 +184,14 @@ open class MainActivity : FlutterActivity() {
                 else {
                     tts?.shutdown()
                     tts = null
-                    result.error("speech", "Thiết bị chưa có dịch vụ đọc văn bản.", null)
+                    result.error("speech", null, null)
                 }
             }
         }
     }
 
     override fun onDestroy() {
-        speechResult?.error("closed", "Đã đóng trình đọc.", null)
+        speechResult?.error("closed", null, null)
         speechResult = null
         tts?.stop()
         tts?.shutdown()

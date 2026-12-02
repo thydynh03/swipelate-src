@@ -1,3 +1,4 @@
+import '../l10n/localization.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -65,7 +66,7 @@ class _PhotoSheetState extends State<PhotoSheet> {
         _image = frame.image;
         final png = await _image!.toByteData(format: ui.ImageByteFormat.png);
         if (!mounted) return;
-        if (png == null) throw const ApiError('Không mở được ảnh.');
+        if (png == null) throw ApiError(context.l10n.imageOpenError);
         setState(() => _bytes = png.buffer.asUint8List());
         await _read();
       } finally {
@@ -75,7 +76,7 @@ class _PhotoSheetState extends State<PhotoSheet> {
       if (mounted) {
         setState(() {
           _busy = false;
-          _error = 'Không mở được ảnh này.';
+          _error = context.l10n.imageUnsupported;
         });
       }
     }
@@ -138,15 +139,12 @@ class _PhotoSheetState extends State<PhotoSheet> {
         _edit.text = regions.map((r) => r.text).join('\n');
         _needsRead = false;
         if (regions.isEmpty) {
-          _error = 'Chưa nhận ra chữ. Thử chọn lại vùng hoặc đổi nhóm chữ.';
+          _error = context.l10n.noRecognizedText;
         }
       });
     } on Exception {
       if (mounted) {
-        setState(
-          () =>
-              _error = 'Nhận diện chưa hoàn tất. Hãy chọn lại vùng và thử lại.',
-        );
+        setState(() => _error = context.l10n.recognitionError);
       }
     } finally {
       if (file != null) await file.parent.delete(recursive: true);
@@ -170,9 +168,7 @@ class _PhotoSheetState extends State<PhotoSheet> {
     });
     try {
       if (_edit.text.runes.length > maxTranslationChars) {
-        throw const ApiError(
-          'Vùng này vượt 5.000 ký tự. Hãy chọn vùng nhỏ hơn.',
-        );
+        throw ApiError(context.l10n.regionTooLong);
       }
       final results = await widget.api.translate(
         [_edit.text.trim()],
@@ -185,7 +181,7 @@ class _PhotoSheetState extends State<PhotoSheet> {
         setState(
           () => _error = e is ApiError
               ? e.message
-              : 'Chưa dịch được. Hãy thử lại.',
+              : context.l10n.photoTranslationError,
         );
       }
     } finally {
@@ -212,26 +208,24 @@ class _PhotoSheetState extends State<PhotoSheet> {
             children: [
               Expanded(
                 child: Text(
-                  'Chữ trong ảnh',
+                  context.l10n.imageText,
                   style: Theme.of(context).textTheme.titleLarge,
                 ),
               ),
               IconButton(
-                tooltip: 'Đóng',
+                tooltip: context.l10n.close,
                 onPressed: () => Navigator.pop(context),
                 icon: const Icon(Icons.close),
               ),
             ],
           ),
-          const Text(
-            'Kéo khung trên ảnh để chọn vùng chữ, hoặc chọn vùng đã nhận diện.',
-          ),
+          Text(context.l10n.cropHint),
           Wrap(
             spacing: AppSpacing.compact,
             children: [
               for (final script in OcrScript.values)
                 ChoiceChip(
-                  label: Text(script.label),
+                  label: Text(script.label(context.l10n)),
                   selected: _script == script,
                   onSelected: _busy || _bytes == null
                       ? null
@@ -244,8 +238,8 @@ class _PhotoSheetState extends State<PhotoSheet> {
             ],
           ),
           if (_busy)
-            const AppStatus(
-              message: 'Đang xử lý ảnh…',
+            AppStatus(
+              message: context.l10n.processingImage,
               kind: AppStatusKind.loading,
             ),
           if (_bytes != null)
@@ -266,14 +260,14 @@ class _PhotoSheetState extends State<PhotoSheet> {
             spacing: AppSpacing.sm,
             children: [
               AppAction(
-                label: 'Chọn lại vùng',
+                label: context.l10n.reselectRegion,
                 icon: Icons.crop_free,
                 onPressed: _busy || _bytes == null
                     ? null
                     : () => _select(const Rect.fromLTWH(0, 0, 1, 1)),
               ),
               AppAction(
-                label: 'Đọc vùng đã chọn',
+                label: context.l10n.readSelectedRegion,
                 icon: Icons.document_scanner_outlined,
                 onPressed: _busy || _bytes == null ? null : _read,
               ),
@@ -293,7 +287,7 @@ class _PhotoSheetState extends State<PhotoSheet> {
                           _error = null;
                           _edit.text = region.text;
                         }),
-                  child: Text('Vùng chữ ${i + 1}'),
+                  child: Text(context.l10n.textRegion(i + 1)),
                 ),
             ],
           ),
@@ -302,13 +296,13 @@ class _PhotoSheetState extends State<PhotoSheet> {
           const SizedBox(height: AppSpacing.md),
           AppTextInput(
             controller: _edit,
-            label: 'Sửa chữ trước khi dịch',
+            label: context.l10n.editRecognizedText,
             minLines: 2,
             onChanged: (_) => setState(() => _result = null),
           ),
           const SizedBox(height: AppSpacing.md),
           AppAction(
-            label: 'Dịch chữ đã chọn',
+            label: context.l10n.translateSelectedText,
             icon: Icons.translate,
             primary: true,
             onPressed: _busy || _needsRead || _edit.text.trim().isEmpty
@@ -320,7 +314,7 @@ class _PhotoSheetState extends State<PhotoSheet> {
             TranslationResult(result: _result!),
             TextButton(
               onPressed: () => Navigator.pop(context, _edit.text),
-              child: const Text('Dùng văn bản trong tab Dịch'),
+              child: Text(context.l10n.useTextInTranslate),
             ),
           ],
         ],

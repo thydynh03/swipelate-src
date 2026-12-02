@@ -1,3 +1,4 @@
+import '../l10n/localization.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -61,13 +62,13 @@ class AppTextInput extends StatelessWidget {
     super.key,
     required this.controller,
     this.onChanged,
-    this.label = 'Văn bản cần dịch',
+    this.label,
     this.minLines = 3,
     this.limit = 5000,
   });
   final TextEditingController controller;
   final ValueChanged<String>? onChanged;
-  final String label;
+  final String? label;
   final int minLines, limit;
 
   @override
@@ -78,11 +79,14 @@ class AppTextInput extends StatelessWidget {
     inputFormatters: [TranslationLengthFormatter(limit)],
     onChanged: onChanged,
     decoration: InputDecoration(
-      labelText: label,
-      hintText: 'Nhập hoặc dán văn bản',
+      labelText: label ?? context.l10n.textToTranslate,
+      hintText: context.l10n.textInputHint,
       alignLabelWithHint: true,
       counterText: '${controller.text.runes.length} / $limit',
-      semanticCounterText: '${controller.text.runes.length} trên $limit ký tự',
+      semanticCounterText: context.l10n.characterCount(
+        controller.text.runes.length,
+        limit,
+      ),
     ),
   );
 }
@@ -124,7 +128,7 @@ class AppStatus extends StatelessWidget {
             TextButton.icon(
               onPressed: onRetry,
               icon: const Icon(Icons.refresh),
-              label: const Text('Thử lại'),
+              label: Text(context.l10n.retry),
             ),
         ],
       ),

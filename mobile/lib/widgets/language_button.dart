@@ -1,6 +1,8 @@
+import '../l10n/localization.dart';
 import 'package:flutter/material.dart';
 
 import '../theme/tokens.dart';
+import '../services.dart';
 
 class LanguageButton extends StatelessWidget {
   const LanguageButton({
@@ -9,37 +11,43 @@ class LanguageButton extends StatelessWidget {
     required this.options,
     required this.onChanged,
     this.recent = const [],
-    this.label = 'Ngôn ngữ',
+    this.label,
   });
   final String value;
   final Map<String, String> options;
   final ValueChanged<String> onChanged;
   final List<String> recent;
-  final String label;
+  final String? label;
 
   @override
-  Widget build(BuildContext context) => OutlinedButton(
-    onPressed: () async {
-      final selected = await showModalBottomSheet<String>(
-        context: context,
-        isScrollControlled: true,
-        useSafeArea: true,
-        builder: (_) =>
-            _LanguageList(options: options, value: value, recent: recent),
-      );
-      if (selected != null) onChanged(selected);
-    },
-    child: Semantics(
-      label: '$label: ${options[value] ?? value}',
-      excludeSemantics: true,
-      child: Row(
-        children: [
-          Expanded(child: Text(options[value] ?? value)),
-          const Icon(Icons.keyboard_arrow_down, size: 17),
-        ],
+  Widget build(BuildContext context) {
+    final options = {
+      for (final entry in this.options.entries)
+        entry.key: localizedLanguages(context.l10n)[entry.key] ?? entry.value,
+    };
+    return OutlinedButton(
+      onPressed: () async {
+        final selected = await showModalBottomSheet<String>(
+          context: context,
+          isScrollControlled: true,
+          useSafeArea: true,
+          builder: (_) =>
+              _LanguageList(options: options, value: value, recent: recent),
+        );
+        if (selected != null) onChanged(selected);
+      },
+      child: Semantics(
+        label: '${label ?? context.l10n.language}: ${options[value] ?? value}',
+        excludeSemantics: true,
+        child: Row(
+          children: [
+            Expanded(child: Text(options[value] ?? value)),
+            const Icon(Icons.keyboard_arrow_down, size: 17),
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _LanguageList extends StatefulWidget {
@@ -82,8 +90,8 @@ class _LanguageListState extends State<_LanguageList> {
             Padding(
               padding: const EdgeInsets.all(AppSpacing.lg),
               child: TextField(
-                decoration: const InputDecoration(
-                  labelText: 'Tìm ngôn ngữ',
+                decoration: InputDecoration(
+                  labelText: context.l10n.searchLanguages,
                   prefixIcon: Icon(Icons.search),
                 ),
                 onChanged: (value) =>
@@ -91,9 +99,9 @@ class _LanguageListState extends State<_LanguageList> {
               ),
             ),
             if (options.isEmpty)
-              const Padding(
+              Padding(
                 padding: EdgeInsets.all(AppSpacing.lg),
-                child: Text('Không tìm thấy ngôn ngữ.'),
+                child: Text(context.l10n.noLanguages),
               ),
             Expanded(
               child: ListView.builder(
@@ -105,7 +113,7 @@ class _LanguageListState extends State<_LanguageList> {
                     minTileHeight: AppSpacing.touchTarget,
                     selected: item.key == widget.value,
                     subtitle: widget.recent.contains(item.key)
-                        ? const Text('Dùng gần đây')
+                        ? Text(context.l10n.recentlyUsed)
                         : null,
                     trailing: item.key == widget.value
                         ? const Icon(Icons.check)
@@ -143,22 +151,22 @@ class LanguageBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final from = LanguageButton(
       value: source,
-      options: {'auto': 'Tự nhận diện', ...options},
-      label: 'Ngôn ngữ nguồn',
+      options: {'auto': context.l10n.autoDetect, ...options},
+      label: context.l10n.sourceLanguage,
       recent: recent,
       onChanged: onSource,
     );
     final to = LanguageButton(
       value: target,
-      options: {'auto': 'Việt / Anh', ...options},
-      label: 'Ngôn ngữ đích',
+      options: {'auto': context.l10n.vietnameseEnglish, ...options},
+      label: context.l10n.targetLanguage,
       recent: recent,
       onChanged: onTarget,
     );
     final swap = IconButton(
       tooltip: onSwap == null
-          ? 'Dịch để nhận diện ngôn ngữ trước khi đổi chiều'
-          : 'Đổi chiều ngôn ngữ',
+          ? context.l10n.swapNeedsDetection
+          : context.l10n.swapLanguages,
       onPressed: onSwap,
       icon: const Icon(Icons.swap_horiz),
     );

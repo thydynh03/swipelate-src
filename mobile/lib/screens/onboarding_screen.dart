@@ -1,3 +1,4 @@
+import '../l10n/localization.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -40,7 +41,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       if (mounted) {
         setState(() {
           _saving = false;
-          _error = 'Chưa lưu được lựa chọn. Hãy thử lại.';
+          _error = context.l10n.savePreferenceError;
         });
       }
     }
@@ -54,21 +55,21 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   @override
   Widget build(BuildContext context) {
-    const steps = [
+    final steps = [
       (
         Icons.translate,
-        'Hiểu ngay, ở mọi nơi',
-        'Dịch văn bản, đọc trang web và nhận diện chữ trong ảnh với Swipelate.',
+        context.l10n.onboardingTitle,
+        context.l10n.onboardingDescription,
       ),
       (
         Icons.touch_app_outlined,
-        'Chọn chữ là dịch',
-        'Trong ứng dụng khác, bôi đen văn bản rồi chọn Swipelate trong menu. Bạn cũng có thể chia sẻ văn bản hoặc ảnh tới Swipelate.',
+        context.l10n.onboardingSelectTitle,
+        context.l10n.onboardingSelectDescription,
       ),
       (
         Icons.download_for_offline_outlined,
-        'Sẵn sàng khi mất mạng',
-        'Mở Cài đặt để tải gói Anh – Việt khoảng 30 MB khi có mạng. App tự dùng gói đã tải khi dịch trực tuyến không khả dụng.',
+        context.l10n.onboardingOfflineTitle,
+        context.l10n.onboardingOfflineDescription,
       ),
     ];
     return Scaffold(
@@ -77,7 +78,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         actions: [
           TextButton(
             onPressed: _saving ? null : _finish,
-            child: const Text('Bỏ qua'),
+            child: Text(context.l10n.skip),
           ),
         ],
       ),
@@ -126,7 +127,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   Semantics(
                     liveRegion: true,
                     child: Text(
-                      'Bước ${_page + 1} / 3',
+                      context.l10n.onboardingStep(_page + 1),
                       textAlign: TextAlign.center,
                     ),
                   ),
@@ -138,7 +139,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     ),
                   const SizedBox(height: AppSpacing.md),
                   AppAction(
-                    label: _page == 2 ? 'Bắt đầu' : 'Tiếp tục',
+                    label: _page == 2
+                        ? context.l10n.getStarted
+                        : context.l10n.continueAction,
                     icon: _page == 2 ? Icons.check : Icons.arrow_forward,
                     primary: true,
                     onPressed: _saving

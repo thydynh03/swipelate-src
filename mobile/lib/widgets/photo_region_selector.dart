@@ -1,3 +1,4 @@
+import '../l10n/localization.dart';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -36,8 +37,7 @@ class _PhotoRegionSelectorState extends State<PhotoRegionSelector> {
           (point.dy / size.height).clamp(0, 1),
         );
         return Semantics(
-          label:
-              'Kéo trên ảnh để chọn vùng chữ. Có thể dùng nút vùng chữ bên dưới.',
+          label: context.l10n.cropSemantics,
           child: GestureDetector(
             key: const ValueKey('photo-crop'),
             onPanStart: widget.onChanged == null

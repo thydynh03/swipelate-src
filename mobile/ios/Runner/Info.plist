@@ -22,8 +22,10 @@
 	<string>????</string>
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Take a photo to recognize and translate text.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Chọn một ảnh để nhận diện và dịch chữ.</string>
+	<string>Choose an image to recognize and translate text.</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UILaunchStoryboardName</key>
