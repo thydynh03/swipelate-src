@@ -6,9 +6,11 @@
 (() => {
   const API = (window.QT_STATS_URL || "").replace(/\/$/, "");
   const KEY = "swipelate-admin";
+  const VIEW_KEY = "swipelate-admin-view";
   const $ = (id) => document.getElementById(id);
   const fmt = (n) => Number(n || 0).toLocaleString("vi-VN");
   const when = (ms) => (ms ? new Date(ms).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" }) : "–");
+  const money = (v) => `${Number(v || 0).toLocaleString("vi-VN")} ₫`;
   // <input type="datetime-local"> works in local time.
   const toLocalInput = (ms) => (ms ? new Date(ms - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16) : "");
   const fromLocalInput = (value) => (value ? new Date(value).getTime() : 0);
@@ -39,6 +41,111 @@
     );
   }
 
+  function setTableLoading(containerId, msg = "Đang tải dữ liệu…") {
+    const box = $(containerId);
+    if (box) box.replaceChildren(el("p", { class: "state" }, msg));
+  }
+
+  function setTableError(containerId, msg) {
+    const box = $(containerId);
+    if (box) box.replaceChildren(el("p", { class: "state is-error", role: "alert" }, msg));
+  }
+
+  // Reusable client-side table pagination + search/filter controller
+  const pagedControllers = new Map();
+  function renderPagedTable({ containerId, pagerId, head, items, emptyText, filterFn, renderRow, defaultLimit = 25 }) {
+    const container = $(containerId);
+    const pager = $(pagerId);
+    if (!container) return;
+
+    let state = pagedControllers.get(containerId);
+    if (!state) {
+      state = { page: 1, limit: defaultLimit };
+      pagedControllers.set(containerId, state);
+    }
+    state.items = items;
+    state.head = head;
+    state.emptyText = emptyText;
+    state.filterFn = filterFn;
+    state.renderRow = renderRow;
+
+    const filtered = state.filterFn ? state.items.filter(state.filterFn) : state.items;
+    const total = filtered.length;
+    const pages = Math.max(1, Math.ceil(total / state.limit));
+    if (state.page > pages) state.page = pages;
+    if (state.page < 1) state.page = 1;
+
+    const start = (state.page - 1) * state.limit;
+    const slice = filtered.slice(start, start + state.limit);
+    const rows = slice.map(state.renderRow);
+
+    container.replaceChildren(
+      rows.length ? tableOf(state.head, rows) : el("p", { class: "state" }, state.emptyText || "Chưa có dữ liệu."),
+    );
+
+    if (pager) {
+      const select = el(
+        "select",
+        {
+          "aria-label": "Số dòng mỗi trang",
+          onchange: (e) => {
+            state.limit = Number(e.target.value) || 25;
+            state.page = 1;
+            renderPagedTable({ containerId, pagerId, head: state.head, items: state.items, emptyText: state.emptyText, filterFn: state.filterFn, renderRow: state.renderRow, defaultLimit });
+          },
+        },
+        ...[25, 50, 100].map((n) => {
+          const opt = el("option", { value: String(n) }, String(n));
+          if (n === state.limit) opt.selected = true;
+          return opt;
+        }),
+      );
+      const from = total ? start + 1 : 0;
+      const to = Math.min(start + state.limit, total);
+      const info = el("span", { class: "pager-info" }, total ? `${fmt(from)}–${fmt(to)} / ${fmt(total)} dòng` : "0 dòng");
+      const prevBtn = el(
+        "button",
+        {
+          class: "ghost-btn",
+          type: "button",
+          onclick: () => {
+            if (state.page > 1) {
+              state.page -= 1;
+              renderPagedTable({ containerId, pagerId, head: state.head, items: state.items, emptyText: state.emptyText, filterFn: state.filterFn, renderRow: state.renderRow, defaultLimit });
+            }
+          },
+        },
+        "Trước",
+      );
+      prevBtn.disabled = state.page <= 1;
+      const nextBtn = el(
+        "button",
+        {
+          class: "ghost-btn",
+          type: "button",
+          onclick: () => {
+            if (state.page < pages) {
+              state.page += 1;
+              renderPagedTable({ containerId, pagerId, head: state.head, items: state.items, emptyText: state.emptyText, filterFn: state.filterFn, renderRow: state.renderRow, defaultLimit });
+            }
+          },
+        },
+        "Sau",
+      );
+      nextBtn.disabled = state.page >= pages;
+
+      pager.replaceChildren(
+        el("label", { class: "pager-size" }, el("span", {}, "Hiển thị"), select),
+        el("div", { class: "pager-nav" }, info, prevBtn, nextBtn),
+      );
+    }
+  }
+
+  function resetPagedPage(containerId) {
+    const st = pagedControllers.get(containerId);
+    if (st) st.page = 1;
+  }
+
   async function api(path, options = {}) {
     const response = await fetch(API + path, {
       ...options,
@@ -54,7 +161,133 @@
     return data;
   }
 
+  // ------------------------------------------------------------ Navigation & Hash Routing
+  const ROUTES = {
+    overview: { groupKey: "adm-grp-overview", groupVi: "Tổng quan", titleKey: "adm-nav-overview", titleVi: "Tổng quan" },
+    users: { groupKey: "adm-grp-users", groupVi: "Người dùng & Pro", titleKey: "adm-nav-users", titleVi: "Tài khoản" },
+    payments: { groupKey: "adm-grp-users", groupVi: "Người dùng & Pro", titleKey: "adm-nav-payments", titleVi: "Thanh toán" },
+    plans: { groupKey: "adm-grp-users", groupVi: "Người dùng & Pro", titleKey: "adm-nav-plans", titleVi: "Gói & giá" },
+    promos: { groupKey: "adm-grp-users", groupVi: "Người dùng & Pro", titleKey: "adm-nav-promos", titleVi: "Khuyến mãi" },
+    visitors: { groupKey: "adm-grp-ops", groupVi: "Vận hành", titleKey: "adm-nav-visitors", titleVi: "Thiết bị / Khách truy cập" },
+    logs: { groupKey: "adm-grp-ops", groupVi: "Vận hành", titleKey: "adm-nav-logs", titleVi: "Nhật ký" },
+    inbox: { groupKey: "adm-grp-ops", groupVi: "Vận hành", titleKey: "adm-nav-inbox", titleVi: "Hộp thư liên hệ" },
+    "ai-health": { groupKey: "adm-grp-ops", groupVi: "Vận hành", titleKey: "adm-nav-ai", titleVi: "Trạng thái AI" },
+    features: { groupKey: "adm-grp-sys", groupVi: "Hệ thống", titleKey: "adm-nav-features", titleVi: "Tính năng" },
+    channels: { groupKey: "adm-grp-sys", groupVi: "Hệ thống", titleKey: "adm-nav-channels", titleVi: "Kênh cập nhật" },
+    audit: { groupKey: "adm-grp-sys", groupVi: "Hệ thống", titleKey: "adm-nav-audit", titleVi: "Lịch sử quản trị" },
+  };
+
+  let currentRoute = "overview";
+
+  function labelFor(key, fallback) {
+    const val = window.SwipelateI18n?.t?.(key);
+    return val && val !== key ? val : fallback;
+  }
+
+  function routeFromHash() {
+    const raw = (location.hash || "").replace(/^#\/?/, "").split(/[?#]/)[0].trim();
+    if (raw && Object.hasOwn(ROUTES, raw)) return raw;
+    try {
+      const saved = localStorage.getItem(VIEW_KEY);
+      if (saved && Object.hasOwn(ROUTES, saved)) return saved;
+    } catch {}
+    return "overview";
+  }
+
+  function updateBreadcrumb(route) {
+    const meta = ROUTES[route] || ROUTES.overview;
+    const grpEl = $("breadcrumb-group");
+    const pageEl = $("breadcrumb-page");
+    const sepEl = $("breadcrumb-sep");
+    const isOverview = route === "overview";
+    if (grpEl) {
+      grpEl.hidden = isOverview;
+      grpEl.textContent = labelFor(meta.groupKey, meta.groupVi);
+    }
+    if (sepEl) sepEl.hidden = isOverview;
+    if (pageEl) pageEl.textContent = labelFor(meta.titleKey, meta.titleVi);
+  }
+
+  function closeMobileSidebar() {
+    $("app-shell")?.classList.remove("sidebar-open");
+    if ($("sidebar-backdrop")) $("sidebar-backdrop").hidden = true;
+    $("sidebar-toggle")?.setAttribute("aria-expanded", "false");
+  }
+
+  function openMobileSidebar() {
+    $("app-shell")?.classList.add("sidebar-open");
+    if ($("sidebar-backdrop")) $("sidebar-backdrop").hidden = false;
+    $("sidebar-toggle")?.setAttribute("aria-expanded", "true");
+  }
+
+  function applyRoute(route, { replace = false } = {}) {
+    const target = Object.hasOwn(ROUTES, route) ? route : "overview";
+    currentRoute = target;
+    try {
+      localStorage.setItem(VIEW_KEY, target);
+    } catch {}
+
+    const targetHash = `#/${target}`;
+    if (location.hash !== targetHash) {
+      if (replace && history.replaceState) history.replaceState(null, "", targetHash);
+      else location.hash = targetHash;
+    }
+
+    document.querySelectorAll(".admin-view[data-view]").forEach((section) => {
+      section.hidden = section.dataset.view !== target;
+    });
+
+    document.querySelectorAll("#sidebar-nav .nav-item[data-route]").forEach((link) => {
+      if (link.dataset.route === target) link.setAttribute("aria-current", "page");
+      else link.removeAttribute("aria-current");
+    });
+
+    updateBreadcrumb(target);
+    closeMobileSidebar();
+
+    if (target === "visitors") {
+      requestAnimationFrame(() => window.statsRedraw?.());
+    }
+  }
+
+  function navigateTo(route) {
+    applyRoute(route, { replace: false });
+    window.scrollTo(0, 0);
+  }
+
+  window.addEventListener("hashchange", () => {
+    if (!$("dash")?.hidden) applyRoute(routeFromHash(), { replace: true });
+  });
+
+  window.addEventListener("swipelate-lang-changed", () => {
+    updateBreadcrumb(currentRoute);
+  });
+
+  $("sidebar-toggle")?.addEventListener("click", () => {
+    if ($("app-shell")?.classList.contains("sidebar-open")) closeMobileSidebar();
+    else openMobileSidebar();
+  });
+  $("sidebar-close")?.addEventListener("click", closeMobileSidebar);
+  $("sidebar-backdrop")?.addEventListener("click", closeMobileSidebar);
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && $("app-shell")?.classList.contains("sidebar-open")) closeMobileSidebar();
+  });
+
+  // ------------------------------------------------------------ Shell Gate / Sign Out
+  function setChromeAuthed(authed) {
+    $("app-shell")?.classList.toggle("is-authed", authed);
+    if ($("admin-sidebar")) $("admin-sidebar").hidden = !authed;
+    document.querySelectorAll(".topbar-dash-only").forEach((node) => {
+      node.hidden = !authed;
+    });
+    document.querySelectorAll(".topbar-gate-only").forEach((node) => {
+      node.hidden = authed;
+    });
+    if (!authed) closeMobileSidebar();
+  }
+
   function showGate(message = "") {
+    setChromeAuthed(false);
     $("dash").hidden = true;
     $("gate").hidden = false;
     $("gate-error").textContent = message;
@@ -76,6 +309,187 @@
     signOut,
     refreshOverview: () => (token ? loadOverview() : Promise.resolve()),
     refreshUsers: () => (token ? loadUsers() : Promise.resolve()),
+  };
+
+  // ------------------------------------------------------------ Overview Aggregation State
+  const ovState = {
+    overview: null,
+    downloads: null,
+    strangers: null,
+    payments: null,
+    revenue: null,
+    pendingPayments: 0,
+    aiHealth: null,
+    audit: null,
+    inboxMessages: [],
+    logs: [],
+  };
+
+  function renderOverviewPanels() {
+    const o = ovState.overview;
+    if (o) {
+      if ($("kpi-users-val")) $("kpi-users-val").textContent = fmt(o.users);
+      if ($("kpi-users-meta")) $("kpi-users-meta").textContent = `+${fmt(o.users_recent)} trong 30 ngày`;
+      if ($("kpi-pro-val")) $("kpi-pro-val").textContent = fmt(o.pro);
+      if ($("kpi-pro-meta")) $("kpi-pro-meta").textContent = `${fmt(o.redeemers)} người dùng mã`;
+      if ($("kpi-inbox-val")) $("kpi-inbox-val").textContent = fmt(o.contact_new);
+      if ($("kpi-inbox-meta")) $("kpi-inbox-meta").textContent = o.contact_new > 0 ? "cần xem xét" : "không có tin mới";
+
+      const badge = $("nav-inbox-badge");
+      if (badge) {
+        badge.textContent = fmt(o.contact_new);
+        badge.hidden = !o.contact_new;
+      }
+
+      const monthRow = Array.isArray(ovState.revenue) ? ovState.revenue.find((r) => r.month === o.month) : null;
+      const monthRev = monthRow ? monthRow.revenue_vnd : 0;
+      if ($("kpi-rev-val")) $("kpi-rev-val").textContent = money(monthRev);
+      if ($("kpi-rev-meta")) $("kpi-rev-meta").textContent = `Tổng ${money(o.revenue_vnd)} · ${fmt(o.payments)} đơn`;
+    }
+
+    if (ovState.downloads) {
+      if ($("kpi-dl-val")) $("kpi-dl-val").textContent = ovState.downloads.totalText;
+      if ($("kpi-dl-meta")) $("kpi-dl-meta").textContent = ovState.downloads.metaText;
+    }
+
+    // Needs attention
+    const attentionEl = $("overview-attention");
+    if (attentionEl) {
+      const items = [];
+      if (o && o.contact_new > 0) {
+        items.push({
+          sev: "warn",
+          href: "#/inbox",
+          title: `${fmt(o.contact_new)} tin nhắn liên hệ chưa xử lý`,
+          meta: "Hộp thư liên hệ",
+        });
+      }
+      if (ovState.aiHealth) {
+        if (!ovState.aiHealth.secret_set) {
+          items.push({
+            sev: "err",
+            href: "#/ai-health",
+            title: "Chưa cấu hình secret Anthropic cho Trau chuốt Pro",
+            meta: "Trạng thái AI",
+          });
+        } else if (ovState.aiHealth.last_result && ovState.aiHealth.last_result.category !== "ok") {
+          const cat = ovState.aiHealth.last_result.category;
+          items.push({
+            sev: cat === "auth_failed" ? "err" : "warn",
+            href: "#/ai-health",
+            title: `Cảnh báo AI gần nhất: ${cat}`,
+            meta: `Ghi nhận lúc ${when(ovState.aiHealth.last_result.at)}`,
+          });
+        }
+      }
+      if (ovState.pendingPayments > 0) {
+        items.push({
+          sev: "warn",
+          href: "#/payments",
+          title: `${fmt(ovState.pendingPayments)} giao dịch đang chờ thanh toán`,
+          meta: "Thanh toán",
+        });
+      }
+      if (ovState.strangers && ovState.strangers > 0) {
+        items.push({
+          sev: "warn",
+          href: "#/visitors",
+          title: `${fmt(ovState.strangers)} thiết bị lạ truy cập trong 30 ngày`,
+          meta: "Thiết bị / Khách truy cập",
+        });
+      }
+
+      if (!items.length && o) {
+        attentionEl.replaceChildren(
+          el(
+            "div",
+            { class: "feed-item sev-ok" },
+            el(
+              "div",
+              { class: "feed-main" },
+              el("span", { class: "feed-title" }, "Hệ thống ổn định"),
+              el("span", { class: "feed-meta" }, "Không có mục cần xử lý ngay."),
+            ),
+          ),
+        );
+      } else if (items.length) {
+        attentionEl.replaceChildren(
+          ...items.map((it) =>
+            el(
+              "a",
+              { class: `feed-item sev-${it.sev}`, href: it.href },
+              el("div", { class: "feed-main" }, el("span", { class: "feed-title" }, it.title), el("span", { class: "feed-meta" }, it.meta)),
+            ),
+          ),
+        );
+      }
+    }
+
+    // Recent activity
+    const activityEl = $("overview-activity");
+    if (activityEl) {
+      const feed = [];
+      for (const p of ovState.payments || []) {
+        const ts = p.paid_at || p.created_at || 0;
+        feed.push({
+          at: ts,
+          href: "#/payments",
+          title: `Thanh toán ${p.plan || ""} · ${p.email || ""}`,
+          meta: `${p.currency === "VND" ? money(p.amount) : `${p.amount} ${p.currency}`} · ${p.status} · ${when(ts)}`,
+        });
+      }
+      for (const a of ovState.audit || []) {
+        feed.push({
+          at: a.at || 0,
+          href: "#/audit",
+          title: `Quản trị: ${a.action} (ID ${a.user_id})`,
+          meta: `${a.reason || ""} · ${when(a.at)}`,
+        });
+      }
+      for (const m of ovState.inboxMessages || []) {
+        feed.push({
+          at: m.at || 0,
+          href: "#/inbox",
+          title: `Liên hệ: ${m.email || m.name || "Ẩn danh"}`,
+          meta: `${(m.message || "").slice(0, 70)} · ${when(m.at)}`,
+        });
+      }
+      for (const l of ovState.logs || []) {
+        feed.push({
+          at: l.at || 0,
+          href: "#/logs",
+          title: `Trau chuốt: ${l.email}`,
+          meta: `${fmt(l.input_tokens)}/${fmt(l.output_tokens)} token · ${when(l.at)}`,
+        });
+      }
+      feed.sort((a, b) => b.at - a.at);
+      const top = feed.slice(0, 8);
+      activityEl.replaceChildren(
+        top.length
+          ? el(
+              "div",
+              { class: "panel-list" },
+              ...top.map((it) =>
+                el(
+                  "a",
+                  { class: "feed-item", href: it.href },
+                  el("div", { class: "feed-main" }, el("span", { class: "feed-title" }, it.title), el("span", { class: "feed-meta" }, it.meta)),
+                ),
+              ),
+            )
+          : el("p", { class: "state" }, "Chưa có hoạt động gần đây."),
+      );
+    }
+  }
+
+  window.SwipelateAdmin.navigate = navigateTo;
+  window.SwipelateAdmin.setStatsSummary = (summary) => {
+    ovState.downloads = summary;
+    renderOverviewPanels();
+  };
+  window.SwipelateAdmin.reportProState = (patch) => {
+    Object.assign(ovState, patch);
+    renderOverviewPanels();
   };
 
   $("gate-form").addEventListener("submit", async (event) => {
@@ -106,6 +520,10 @@
   // ------------------------------------------------------------ overview
   async function loadOverview() {
     const o = await api("/admin/overview");
+    ovState.overview = o;
+    const kpis = $("overview-kpis");
+    if (kpis) kpis.setAttribute("aria-busy", "false");
+
     const tiles = $("pro-tiles");
     const set = (k, v) => (tiles.querySelector(`[data-k="${k}"]`).textContent = v);
     set("users", fmt(o.users));
@@ -117,12 +535,24 @@
     set("cost", `$${o.month_cost_usd.toFixed(4)}`);
     set("cost-meta", `${fmt(o.month_input_tokens)} token vào · ${fmt(o.month_output_tokens)} token ra`);
     $("inbox-note").textContent = `${fmt(o.contact_new)} tin chưa xử lý · giữ 180 ngày`;
-    const rows = [...o.daily].reverse().map((d) => el("tr", {}, el("td", {}, d.day), el("td", { class: "num" }, fmt(d.calls)), el("td", { class: "num" }, fmt(d.users))));
-    $("pro-daily").replaceChildren(rows.length ? tableOf([["Ngày"], ["Lượt", 1], ["Người dùng", 1]], rows) : el("p", { class: "state" }, "Chưa có lượt nào."));
+
+    const dailyItems = [...o.daily].reverse();
+    renderPagedTable({
+      containerId: "pro-daily",
+      pagerId: "pro-daily-pager",
+      head: [["Ngày"], ["Lượt", 1], ["Người dùng", 1]],
+      items: dailyItems,
+      emptyText: "Chưa có lượt nào.",
+      renderRow: (d) => el("tr", {}, el("td", {}, d.day), el("td", { class: "num" }, fmt(d.calls)), el("td", { class: "num" }, fmt(d.users))),
+    });
+    renderOverviewPanels();
   }
 
   // ------------------------------------------------------------ promo codes
   const form = $("promo-form");
+  let cachedPromos = [];
+  let cachedPromosNow = Date.now();
+  let cachedRedemptions = [];
 
   function fillForm(p) {
     form.code.value = p.code;
@@ -143,39 +573,94 @@
     return ["Đang dùng được", "on"];
   }
 
-  async function loadPromos() {
-    const { promos, now } = await api("/admin/promos");
-    const total = promos.reduce((sum, p) => sum + p.redeemers, 0);
-    $("promo-summary").textContent = `${promos.length} mã · ${fmt(total)} lượt dùng`;
-    const rows = promos.map((p) => {
-      const [label, cls] = promoState(p, now);
-      const count = el("button", { class: "link-btn", type: "button", onclick: (e) => (e.stopPropagation(), loadRedemptions(p.code)) }, fmt(p.redeemers));
-      return el(
-        "tr",
-        { class: "clickable", onclick: () => fillForm(p), title: "Bấm để sửa" },
-        el("td", {}, el("b", {}, p.code), p.note ? el("div", { class: "state" }, p.note) : ""),
-        el("td", { class: "num" }, p.days),
-        el("td", {}, when(p.starts_at)),
-        el("td", {}, when(p.expires_at)),
-        el("td", { class: "num" }, p.max_uses ? `${fmt(p.used)} / ${fmt(p.max_uses)}` : fmt(p.used)),
-        el("td", { class: "num" }, count),
-        el("td", {}, when(p.last_at)),
-        el("td", {}, el("span", { class: `badge ${cls}` }, label)),
-      );
+  function renderPromosTable() {
+    const q = ($("promo-search")?.value || "").trim().toLowerCase();
+    const st = $("promo-status-filter")?.value || "";
+    renderPagedTable({
+      containerId: "promo-table",
+      pagerId: "promo-pager",
+      head: [["Mã"], ["Ngày Pro", 1], ["Bắt đầu"], ["Hết hạn"], ["Đã dùng", 1], ["Người dùng", 1], ["Lần cuối"], ["Trạng thái"]],
+      items: cachedPromos,
+      emptyText: "Không có mã khuyến mãi phù hợp.",
+      filterFn: (p) => {
+        const [, cls] = promoState(p, cachedPromosNow);
+        if (st && cls !== st) return false;
+        if (q) {
+          const hay = `${p.code} ${p.note || ""}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      },
+      renderRow: (p) => {
+        const [label, cls] = promoState(p, cachedPromosNow);
+        const count = el("button", { class: "link-btn", type: "button", onclick: (e) => (e.stopPropagation(), loadRedemptions(p.code)) }, fmt(p.redeemers));
+        return el(
+          "tr",
+          { class: "clickable", onclick: () => fillForm(p), title: "Bấm để sửa" },
+          el("td", {}, el("b", {}, p.code), p.note ? el("div", { class: "meta" }, p.note) : ""),
+          el("td", { class: "num" }, p.days),
+          el("td", {}, when(p.starts_at)),
+          el("td", {}, when(p.expires_at)),
+          el("td", { class: "num" }, p.max_uses ? `${fmt(p.used)} / ${fmt(p.max_uses)}` : fmt(p.used)),
+          el("td", { class: "num" }, count),
+          el("td", {}, when(p.last_at)),
+          el("td", {}, el("span", { class: `badge ${cls}` }, label)),
+        );
+      },
     });
-    $("promo-table").replaceChildren(
-      tableOf([["Mã"], ["Ngày Pro", 1], ["Bắt đầu"], ["Hết hạn"], ["Đã dùng", 1], ["Người dùng", 1], ["Lần cuối"], ["Trạng thái"]], rows),
-    );
+  }
+
+  async function loadPromos() {
+    setTableLoading("promo-table");
+    try {
+      const { promos, now } = await api("/admin/promos");
+      cachedPromos = promos;
+      cachedPromosNow = now;
+      const total = promos.reduce((sum, p) => sum + p.redeemers, 0);
+      $("promo-summary").textContent = `${promos.length} mã · ${fmt(total)} lượt dùng`;
+      renderPromosTable();
+    } catch (error) {
+      setTableError("promo-table", error.message);
+      throw error;
+    }
+  }
+
+  function renderRedemptionsTable() {
+    const q = ($("redeem-search")?.value || "").trim().toLowerCase();
+    renderPagedTable({
+      containerId: "redeem-table",
+      pagerId: "redeem-pager",
+      head: [["Email"], ["Dùng lúc"], ["Pro tới"]],
+      items: cachedRedemptions,
+      emptyText: "Chưa ai dùng mã này.",
+      filterFn: (r) => !q || String(r.email || "").toLowerCase().includes(q),
+      renderRow: (r) => el("tr", {}, el("td", {}, r.email), el("td", {}, when(r.at)), el("td", {}, when(r.pro_until))),
+    });
   }
 
   async function loadRedemptions(code) {
-    const { redemptions } = await api(`/admin/redemptions?code=${encodeURIComponent(code)}`);
     $("redeem-card").hidden = false;
+    setTableLoading("redeem-table");
+    const { redemptions } = await api(`/admin/redemptions?code=${encodeURIComponent(code)}`);
+    cachedRedemptions = redemptions;
+    resetPagedPage("redeem-table");
     $("redeem-title").textContent = `Người đã dùng mã ${code} (${fmt(redemptions.length)})`;
-    const rows = redemptions.map((r) => el("tr", {}, el("td", {}, r.email), el("td", {}, when(r.at)), el("td", {}, when(r.pro_until))));
-    $("redeem-table").replaceChildren(rows.length ? tableOf([["Email"], ["Dùng lúc"], ["Pro tới"]], rows) : el("p", { class: "state" }, "Chưa ai dùng mã này."));
+    renderRedemptionsTable();
     $("redeem-card").scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
+
+  $("promo-search")?.addEventListener("input", () => {
+    resetPagedPage("promo-table");
+    renderPromosTable();
+  });
+  $("promo-status-filter")?.addEventListener("change", () => {
+    resetPagedPage("promo-table");
+    renderPromosTable();
+  });
+  $("redeem-search")?.addEventListener("input", () => {
+    resetPagedPage("redeem-table");
+    renderRedemptionsTable();
+  });
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -200,18 +685,23 @@
     }
   });
 
-  // ------------------------------------------------------------ contact inbox
+  // ------------------------------------------------------------ contact inbox (cursor-paged)
   const TOPIC = { bug: "Báo lỗi", question: "Câu hỏi", billing: "Tài khoản, thanh toán", license: "Giấy phép", other: "Khác" };
-  let inboxOldest = 0;
+  let inboxCursors = [0];
+  let inboxPageIndex = 0;
+  let cachedInboxMessages = [];
 
-  async function loadInbox(more = false) {
-    if (!more) inboxOldest = 0;
-    const params = new URLSearchParams({ limit: "50", status: $("inbox-filter").value });
-    if (inboxOldest) params.set("before", String(inboxOldest));
-    const { messages } = await api(`/admin/contact?${params}`);
-    const items = messages.map((m) => {
+  function renderInboxTable() {
+    const q = ($("inbox-search")?.value || "").trim().toLowerCase();
+    const list = q
+      ? cachedInboxMessages.filter((m) =>
+          `${m.name || ""} ${m.email || ""} ${m.message || ""} ${TOPIC[m.topic] || m.topic || ""}`.toLowerCase().includes(q),
+        )
+      : cachedInboxMessages;
+
+    const rows = list.map((m) => {
       const done = m.status === "done";
-      const toggle = el("button", { class: "ghost-btn", type: "button" }, done ? "Đánh dấu chưa xử lý" : "Đánh dấu đã xử lý");
+      const toggle = el("button", { class: "btn-mini", type: "button" }, done ? "Mở lại" : "Đã xử lý");
       toggle.addEventListener("click", async () => {
         toggle.disabled = true;
         try {
@@ -219,59 +709,153 @@
           await Promise.allSettled([loadInbox(), loadOverview()]);
         } catch (error) {
           toggle.textContent = error.message;
+          toggle.disabled = false;
         }
       });
       const who = [m.name, m.email].filter(Boolean).join(" · ") || "Không để lại email";
-      const meta = `${when(m.at)} · ${TOPIC[m.topic] || m.topic} · ${who}${m.version ? ` · app ${m.version}` : ""} · ${m.lang}`;
       const reply = m.email
-        ? el("a", { class: "link-btn", href: `mailto:${encodeURIComponent(m.email)}?subject=${encodeURIComponent("Swipelate: trả lời liên hệ")}` }, "Trả lời qua email")
+        ? el("a", { class: "link-btn", href: `mailto:${encodeURIComponent(m.email)}?subject=${encodeURIComponent("Swipelate: trả lời liên hệ")}` }, "Trả lời")
         : "";
       return el(
-        "article",
-        { class: "log" },
-        el("div", { class: "log-meta" }, el("span", { class: `badge ${done ? "off" : "on"}` }, done ? "Đã xử lý" : "Mới"), " ", meta),
-        el("p", {}, m.message),
-        el("div", { class: "row-actions" }, toggle, reply),
+        "tr",
+        {},
+        el("td", {}, el("span", { class: `badge ${done ? "off" : "warn"}` }, done ? "Đã xử lý" : "Mới")),
+        el("td", {}, when(m.at)),
+        el("td", {}, TOPIC[m.topic] || m.topic || "–"),
+        el("td", {}, who, m.version ? el("div", { class: "meta" }, `app ${m.version} · ${m.lang || ""}`) : ""),
+        el("td", { class: "cell-msg" }, m.message),
+        el("td", {}, el("div", { class: "row-actions" }, toggle, reply)),
       );
     });
-    if (more) $("inbox").append(...items);
-    else $("inbox").replaceChildren(...(items.length ? items : [el("p", { class: "state" }, "Không có tin nào.")]));
-    if (messages.length) inboxOldest = messages[messages.length - 1].id;
-    $("inbox-more").hidden = messages.length < 50;
+
+    $("inbox").replaceChildren(
+      rows.length
+        ? tableOf([["Trạng thái"], ["Thời gian"], ["Chủ đề"], ["Người gửi"], ["Nội dung"], ["Thao tác"]], rows)
+        : el("p", { class: "state" }, "Không có tin nào."),
+    );
   }
 
-  $("inbox-filter").addEventListener("change", () => loadInbox().catch((error) => $("inbox").replaceChildren(el("p", { class: "state" }, error.message))));
-  $("inbox-more").addEventListener("click", () => loadInbox(true).catch(() => {}));
+  async function loadInbox(reset = false) {
+    if (reset) {
+      inboxCursors = [0];
+      inboxPageIndex = 0;
+    }
+    const limit = Number($("inbox-limit")?.value) || 50;
+    const before = inboxCursors[inboxPageIndex] || 0;
+    setTableLoading("inbox");
+    try {
+      const params = new URLSearchParams({ limit: String(limit), status: $("inbox-filter").value });
+      if (before) params.set("before", String(before));
+      const { messages } = await api(`/admin/contact?${params}`);
+      cachedInboxMessages = messages;
+      if (inboxPageIndex === 0) {
+        ovState.inboxMessages = messages.slice(0, 8);
+        renderOverviewPanels();
+      }
+      renderInboxTable();
 
-  // ------------------------------------------------------------ AI log
-  let oldest = 0;
+      const hasMore = messages.length >= limit;
+      if (hasMore && messages.length) {
+        inboxCursors[inboxPageIndex + 1] = messages[messages.length - 1].id;
+      } else {
+        inboxCursors.length = inboxPageIndex + 1;
+      }
+      if ($("inbox-page")) $("inbox-page").textContent = `Trang ${inboxPageIndex + 1} · ${fmt(messages.length)} dòng`;
+      if ($("inbox-prev")) $("inbox-prev").disabled = inboxPageIndex <= 0;
+      if ($("inbox-next")) $("inbox-next").disabled = !hasMore;
+    } catch (error) {
+      setTableError("inbox", error.message);
+      throw error;
+    }
+  }
+
+  $("inbox-filter")?.addEventListener("change", () => loadInbox(true).catch(() => {}));
+  $("inbox-limit")?.addEventListener("change", () => loadInbox(true).catch(() => {}));
+  $("inbox-search")?.addEventListener("input", renderInboxTable);
+  $("inbox-prev")?.addEventListener("click", () => {
+    if (inboxPageIndex > 0) {
+      inboxPageIndex -= 1;
+      loadInbox(false).catch(() => {});
+    }
+  });
+  $("inbox-next")?.addEventListener("click", () => {
+    if (inboxCursors[inboxPageIndex + 1]) {
+      inboxPageIndex += 1;
+      loadInbox(false).catch(() => {});
+    }
+  });
+
+  // ------------------------------------------------------------ AI log (cursor-paged)
+  let logsCursors = [0];
+  let logsPageIndex = 0;
   let query = "";
 
-  async function loadLogs(more = false) {
-    if (!more) oldest = 0;
-    const params = new URLSearchParams({ limit: "50", q: query });
-    if (oldest) params.set("before", String(oldest));
-    const { logs, log_days } = await api(`/admin/polish-logs?${params}`);
-    $("logs-note").textContent = `Các lần Trau chuốt qua máy chủ (giữ ${log_days} ngày): tài khoản, thời gian và số token; từ 0.1.43 không lưu nội dung mới, log cũ có thể còn nội dung đến khi hết hạn`;
-    const items = logs.map((l) =>
-      el(
-        "article",
-        { class: "log" },
-        el("div", { class: "log-meta" }, `${when(l.at)} · ${l.email} · ${fmt(l.input_tokens)}/${fmt(l.output_tokens)} token`),
-      ),
-    );
-    if (more) $("logs").append(...items);
-    else $("logs").replaceChildren(...(items.length ? items : [el("p", { class: "state" }, query ? "Không tìm thấy." : "Chưa có lượt nào.")]));
-    if (logs.length) oldest = logs[logs.length - 1].id;
-    $("logs-more").hidden = logs.length < 50;
+  async function loadLogs(reset = false) {
+    if (reset) {
+      logsCursors = [0];
+      logsPageIndex = 0;
+    }
+    const limit = Number($("logs-limit")?.value) || 50;
+    const before = logsCursors[logsPageIndex] || 0;
+    setTableLoading("logs");
+    try {
+      const params = new URLSearchParams({ limit: String(limit), q: query });
+      if (before) params.set("before", String(before));
+      const { logs, log_days } = await api(`/admin/polish-logs?${params}`);
+      $("logs-note").textContent = `Các lần Trau chuốt qua máy chủ (giữ ${log_days} ngày): tài khoản, thời gian và số token; từ 0.1.43 không lưu nội dung mới, log cũ có thể còn nội dung đến khi hết hạn`;
+      if (logsPageIndex === 0 && !query) {
+        ovState.logs = logs.slice(0, 8);
+        renderOverviewPanels();
+      }
+      const rows = logs.map((l) =>
+        el(
+          "tr",
+          {},
+          el("td", {}, when(l.at)),
+          el("td", {}, l.email),
+          el("td", { class: "num" }, fmt(l.input_tokens)),
+          el("td", { class: "num" }, fmt(l.output_tokens)),
+          el("td", { class: "num" }, fmt((l.input_tokens || 0) + (l.output_tokens || 0))),
+        ),
+      );
+      $("logs").replaceChildren(
+        rows.length
+          ? tableOf([["Thời gian"], ["Email"], ["Token vào", 1], ["Token ra", 1], ["Tổng token", 1]], rows)
+          : el("p", { class: "state" }, query ? "Không tìm thấy." : "Chưa có lượt nào."),
+      );
+      const hasMore = logs.length >= limit;
+      if (hasMore && logs.length) {
+        logsCursors[logsPageIndex + 1] = logs[logs.length - 1].id;
+      } else {
+        logsCursors.length = logsPageIndex + 1;
+      }
+      if ($("logs-page")) $("logs-page").textContent = `Trang ${logsPageIndex + 1} · ${fmt(logs.length)} dòng`;
+      if ($("logs-prev")) $("logs-prev").disabled = logsPageIndex <= 0;
+      if ($("logs-next")) $("logs-next").disabled = !hasMore;
+    } catch (error) {
+      setTableError("logs", error.message);
+      throw error;
+    }
   }
 
   $("logs-search").addEventListener("submit", (event) => {
     event.preventDefault();
     query = event.target.q.value.trim();
-    loadLogs().catch((error) => $("logs").replaceChildren(el("p", { class: "state" }, error.message)));
+    loadLogs(true).catch(() => {});
   });
-  $("logs-more").addEventListener("click", () => loadLogs(true).catch(() => {}));
+  $("logs-limit")?.addEventListener("change", () => loadLogs(true).catch(() => {}));
+  $("logs-prev")?.addEventListener("click", () => {
+    if (logsPageIndex > 0) {
+      logsPageIndex -= 1;
+      loadLogs(false).catch(() => {});
+    }
+  });
+  $("logs-next")?.addEventListener("click", () => {
+    if (logsCursors[logsPageIndex + 1]) {
+      logsPageIndex += 1;
+      loadLogs(false).catch(() => {});
+    }
+  });
   $("admin-signout").addEventListener("click", signOut);
 
   // ------------------------------------------------------------ feature switches
@@ -355,11 +939,34 @@
     return model && model[1] !== "K" ? model[1] : "";
   }
 
-  async function loadUsers() {
-    const { users } = await api("/admin/users");
+  // ------------------------------------------------------------ Registered accounts (client-paged)
+  let cachedAccounts = [];
+
+  function accountPlanStatus(u, now) {
+    if (u.pro_until > now) return "pro";
+    if (u.pro_until) return "expired";
+    return "free";
+  }
+
+  function renderAccountsTable() {
     const now = Date.now();
-    $("users-title").textContent = `Tài khoản đã đăng ký (${fmt(users.length)})`;
-    const rows = users.map((u) =>
+    const q = ($("accounts-search")?.value || "").trim().toLowerCase();
+    const status = $("accounts-status")?.value || "";
+    const filtered = cachedAccounts.filter((u) => {
+      if (status && accountPlanStatus(u, now) !== status) return false;
+      if (q && !String(u.email || "").toLowerCase().includes(q)) return false;
+      return true;
+    });
+
+    const st = pagedControllers.get("accounts-table") || { page: 1, limit: 25 };
+    pagedControllers.set("accounts-table", st);
+    const total = filtered.length;
+    const pages = Math.max(1, Math.ceil(total / st.limit));
+    if (st.page > pages) st.page = pages;
+    const start = (st.page - 1) * st.limit;
+    const slice = filtered.slice(start, start + st.limit);
+
+    const rows = slice.map((u) =>
       el(
         "tr",
         {},
@@ -372,63 +979,156 @@
     $("accounts-table").replaceChildren(
       rows.length
         ? tableOf([["Email"], ["Đăng ký lúc"], ["Gói"], ["Lượt dùng thử còn", true]], rows)
-        : el("p", { class: "state" }, "Chưa có tài khoản nào."),
+        : el("p", { class: "state" }, cachedAccounts.length ? "Không tìm thấy tài khoản phù hợp." : "Chưa có tài khoản nào."),
     );
+
+    const pager = $("accounts-pager");
+    if (pager) {
+      const select = el(
+        "select",
+        {
+          "aria-label": "Số dòng mỗi trang",
+          onchange: (e) => {
+            st.limit = Number(e.target.value) || 25;
+            st.page = 1;
+            renderAccountsTable();
+          },
+        },
+        ...[25, 50, 100].map((n) => {
+          const opt = el("option", { value: String(n) }, String(n));
+          if (n === st.limit) opt.selected = true;
+          return opt;
+        }),
+      );
+      const from = total ? start + 1 : 0;
+      const to = Math.min(start + st.limit, total);
+      const prevBtn = el("button", { class: "ghost-btn", type: "button", onclick: () => { if (st.page > 1) { st.page -= 1; renderAccountsTable(); } } }, "Trước");
+      prevBtn.disabled = st.page <= 1;
+      const nextBtn = el("button", { class: "ghost-btn", type: "button", onclick: () => { if (st.page < pages) { st.page += 1; renderAccountsTable(); } } }, "Sau");
+      nextBtn.disabled = st.page >= pages;
+      pager.replaceChildren(
+        el("label", { class: "pager-size" }, el("span", {}, "Hiển thị"), select),
+        el("div", { class: "pager-nav" }, el("span", { class: "pager-info" }, total ? `${fmt(from)}–${fmt(to)} / ${fmt(total)} dòng` : "0 dòng"), prevBtn, nextBtn),
+      );
+    }
+  }
+
+  async function loadUsers() {
+    setTableLoading("accounts-table");
+    try {
+      const { users } = await api("/admin/users");
+      cachedAccounts = users;
+      $("users-title").textContent = `Tài khoản đã đăng ký (${fmt(users.length)})`;
+      renderAccountsTable();
+    } catch (error) {
+      setTableError("accounts-table", error.message);
+      throw error;
+    }
+  }
+
+  $("accounts-search")?.addEventListener("input", () => {
+    resetPagedPage("accounts-table");
+    renderAccountsTable();
+  });
+  $("accounts-status")?.addEventListener("change", () => {
+    resetPagedPage("accounts-table");
+    renderAccountsTable();
+  });
+
+  // ------------------------------------------------------------ Visitors (client-paged)
+  let cachedVisitors = [];
+  let cachedVisitorsMine = new Set();
+  let cachedVisitorsIsMine = () => false;
+
+  function renderVisitorsTable() {
+    const others = $("visitors-others").checked;
+    const q = ($("visitors-search")?.value || "").trim().toLowerCase();
+    renderPagedTable({
+      containerId: "visitors-table",
+      pagerId: "visitors-pager",
+      head: [["Lúc"], ["Tên máy (app < 0.1.43) / mẫu máy"], ["Thiết bị"], ["IP"], ["Vị trí"], ["Nhà mạng"], ["Mã máy"], [""]],
+      items: cachedVisitors,
+      emptyText: "Chưa có lượt nào.",
+      filterFn: (v) => {
+        if (others && cachedVisitorsIsMine(v)) return false;
+        if (q) {
+          const hay = `${deviceName(v)} ${device(v)} ${v.ip || ""} ${v.city || ""} ${v.country || ""} ${v.isp || ""} ${v.id || ""}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      },
+      renderRow: (v) =>
+        el(
+          "tr",
+          cachedVisitorsIsMine(v) ? { title: "Máy của bạn" } : { class: "other-ip", title: "Máy lạ" },
+          el("td", {}, when(v.at)),
+          el("td", {}, deviceName(v) || "?"),
+          el("td", {}, device(v)),
+          el("td", {}, v.ip || "?"),
+          el("td", {}, [v.city, v.country].filter(Boolean).join(", ") || "?"),
+          el("td", {}, v.isp || ""),
+          el("td", { title: v.ua || "" }, v.id.slice(0, 8)),
+          el(
+            "td",
+            {},
+            el("button", { class: "btn-mini", type: "button", onclick: () => toggleMine(v.id, !cachedVisitorsMine.has(v.id)) }, cachedVisitorsMine.has(v.id) ? "Bỏ đánh dấu" : "Máy tôi"),
+          ),
+        ),
+    });
   }
 
   async function loadVisitors() {
-    const kind = $("visitors-filter").value;
-    await uploadLocalMarks().catch(() => {});
-    const { visitors, me } = await api(`/admin/visitors?kind=${kind}&limit=500`);
-    const mine = new Set(visitors.filter((v) => v.mine).map((v) => v.id));
-    // Until a machine is marked, the one on this page's IP counts as the owner's.
-    const isMine = (v) => mine.has(v.id) || (!mine.size && v.ip === me);
-    const others = $("visitors-others").checked;
-    const list = others ? visitors.filter((v) => !isMine(v)) : visitors;
-    const strangers = new Set(visitors.filter((v) => !isMine(v)).map((v) => v.id)).size;
-    $("visitors-note").textContent = `${fmt(visitors.length)} lượt · ${fmt(strangers)} máy lạ · ${fmt(mine.size)} máy của bạn · IP hiện tại: ${me || "?"}`;
-    const rows = list.map((v) =>
-      el(
-        "tr",
-        isMine(v) ? { title: "Máy của bạn" } : { class: "other-ip", title: "Máy lạ" },
-        el("td", {}, when(v.at)),
-        el("td", {}, deviceName(v) || "?"),
-        el("td", {}, device(v)),
-        el("td", {}, v.ip || "?"),
-        el("td", {}, [v.city, v.country].filter(Boolean).join(", ") || "?"),
-        el("td", {}, v.isp || ""),
-        el("td", { title: v.ua || "" }, v.id.slice(0, 8)),
-        el(
-          "td",
-          {},
-          el("button", { class: "btn-mini", type: "button", onclick: () => toggleMine(v.id, !mine.has(v.id)) }, mine.has(v.id) ? "Bỏ đánh dấu" : "Máy tôi"),
-        ),
-      ),
-    );
-    $("visitors-table").replaceChildren(
-      rows.length
-        ? tableOf([["Lúc"], ["Tên máy (app < 0.1.43) / mẫu máy"], ["Thiết bị"], ["IP"], ["Vị trí"], ["Nhà mạng"], ["Mã máy"], [""]], rows)
-        : el("p", { class: "state" }, "Chưa có lượt nào."),
-    );
+    setTableLoading("visitors-table");
+    try {
+      const kind = $("visitors-filter").value;
+      await uploadLocalMarks().catch(() => {});
+      const { visitors, me } = await api(`/admin/visitors?kind=${kind}&limit=500`);
+      const mine = new Set(visitors.filter((v) => v.mine).map((v) => v.id));
+      // Until a machine is marked, the one on this page's IP counts as the owner's.
+      const isMine = (v) => mine.has(v.id) || (!mine.size && v.ip === me);
+      const strangers = new Set(visitors.filter((v) => !isMine(v)).map((v) => v.id)).size;
+      $("visitors-note").textContent = `${fmt(visitors.length)} lượt · ${fmt(strangers)} máy lạ · ${fmt(mine.size)} máy của bạn · IP hiện tại: ${me || "?"}`;
+
+      cachedVisitors = visitors;
+      cachedVisitorsMine = mine;
+      cachedVisitorsIsMine = isMine;
+      ovState.strangers = strangers;
+      renderOverviewPanels();
+      renderVisitorsTable();
+    } catch (error) {
+      setTableError("visitors-table", error.message);
+      throw error;
+    }
   }
 
-  $("visitors-filter")?.addEventListener("change", () => loadVisitors().catch(() => {}));
-  $("visitors-others")?.addEventListener("change", () => loadVisitors().catch(() => {}));
+  $("visitors-filter")?.addEventListener("change", () => {
+    resetPagedPage("visitors-table");
+    loadVisitors().catch(() => {});
+  });
+  $("visitors-others")?.addEventListener("change", () => {
+    resetPagedPage("visitors-table");
+    renderVisitorsTable();
+  });
+  $("visitors-search")?.addEventListener("input", () => {
+    resetPagedPage("visitors-table");
+    renderVisitorsTable();
+  });
 
   async function openDashboard() {
     $("gate").hidden = true;
+    setChromeAuthed(true);
     $("dash").hidden = false;
+    applyRoute(routeFromHash(), { replace: !location.hash });
     window.statsLoad?.();
-    const results = await Promise.allSettled([loadOverview(), loadFeatures(), loadPromos(), loadInbox(), loadLogs(), loadVisitors(), loadUsers()]);
+    const results = await Promise.allSettled([loadOverview(), loadFeatures(), loadPromos(), loadInbox(true), loadLogs(true), loadVisitors(), loadUsers()]);
     const failed = results.find((r) => r.status === "rejected");
     if (failed && token) $("promo-state").textContent = failed.reason.message;
   }
 
-  $("refresh")?.addEventListener("click", () => token && Promise.allSettled([loadOverview(), loadFeatures(), loadPromos(), loadInbox(), loadLogs(), loadVisitors(), loadUsers()]));
+  $("refresh")?.addEventListener("click", () => token && Promise.allSettled([loadOverview(), loadFeatures(), loadPromos(), loadInbox(true), loadLogs(true), loadVisitors(), loadUsers()]));
 
   if (!API) {
-    $("gate").hidden = false;
-    $("gate-error").textContent = "Chưa cấu hình địa chỉ máy chủ (assets/stats-config.js).";
+    showGate("Chưa cấu hình địa chỉ máy chủ (assets/stats-config.js).");
   } else if (token) openDashboard();
   else showGate();
 })();

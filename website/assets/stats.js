@@ -62,7 +62,21 @@
   const hideTip = () => (tip.hidden = true);
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
+  const tableState = new WeakMap();
   function table(container, head, rows) {
+    let st = tableState.get(container);
+    if (!st) {
+      st = { page: 1, limit: 25 };
+      tableState.set(container, st);
+    }
+    const total = rows.length;
+    const pages = Math.max(1, Math.ceil(total / st.limit));
+    if (st.page > pages) st.page = pages;
+    if (st.page < 1) st.page = 1;
+
+    const start = (st.page - 1) * st.limit;
+    const slice = rows.slice(start, start + st.limit);
+
     const t = document.createElement("table");
     const tr = t.createTHead().insertRow();
     head.forEach(([label, num]) => {
@@ -72,7 +86,7 @@
       tr.append(th);
     });
     const body = t.createTBody();
-    rows.forEach((cells) => {
+    slice.forEach((cells) => {
       const r = body.insertRow();
       cells.forEach((value, i) => {
         const td = r.insertCell();
@@ -80,7 +94,76 @@
         if (head[i][1]) td.className = "n";
       });
     });
-    container.replaceChildren(t);
+
+    const isEn = window.SwipelateI18n?.getActiveLang?.() === "en";
+    if (!total) {
+      const p = document.createElement("p");
+      p.className = "state";
+      p.textContent = isEn ? "No data yet." : "Chưa có dữ liệu.";
+      container.replaceChildren(p);
+      return;
+    }
+
+    const pager = document.createElement("div");
+    pager.className = "table-pager";
+    pager.style.padding = "8px 12px";
+
+    const select = document.createElement("select");
+    select.setAttribute("aria-label", isEn ? "Rows per page" : "Số dòng mỗi trang");
+    for (const n of [25, 50, 100]) {
+      const opt = document.createElement("option");
+      opt.value = String(n);
+      opt.textContent = String(n);
+      if (n === st.limit) opt.selected = true;
+      select.append(opt);
+    }
+    select.addEventListener("change", () => {
+      st.limit = Number(select.value) || 25;
+      st.page = 1;
+      table(container, head, rows);
+    });
+    const sizeLabel = document.createElement("label");
+    sizeLabel.className = "pager-size";
+    const sizeSpan = document.createElement("span");
+    sizeSpan.textContent = isEn ? "Show" : "Hiển thị";
+    sizeLabel.append(sizeSpan, select);
+
+    const from = start + 1;
+    const to = Math.min(start + st.limit, total);
+    const info = document.createElement("span");
+    info.className = "pager-info";
+    info.textContent = isEn ? `${from}–${to} / ${fmt(total)} rows` : `${from}–${to} / ${fmt(total)} dòng`;
+
+    const prev = document.createElement("button");
+    prev.type = "button";
+    prev.className = "ghost-btn";
+    prev.textContent = isEn ? "Prev" : "Trước";
+    prev.disabled = st.page <= 1;
+    prev.addEventListener("click", () => {
+      if (st.page > 1) {
+        st.page -= 1;
+        table(container, head, rows);
+      }
+    });
+
+    const next = document.createElement("button");
+    next.type = "button";
+    next.className = "ghost-btn";
+    next.textContent = isEn ? "Next" : "Sau";
+    next.disabled = st.page >= pages;
+    next.addEventListener("click", () => {
+      if (st.page < pages) {
+        st.page += 1;
+        table(container, head, rows);
+      }
+    });
+
+    const nav = document.createElement("div");
+    nav.className = "pager-nav";
+    nav.append(info, prev, next);
+    pager.append(sizeLabel, nav);
+
+    container.replaceChildren(t, pager);
   }
 
   document.querySelectorAll("[data-table]").forEach((button) => {
@@ -271,6 +354,10 @@
     setText(tiles, "mac", fmt(mac));
     setText(tiles, "mac-meta", `${pct(mac, total)} tổng lượt tải`);
     tiles.setAttribute("aria-busy", "false");
+    window.SwipelateAdmin?.setStatsSummary?.({
+      totalText: fmt(total),
+      metaText: latest ? `${latest.tag} · ${latest.date}` : `${items.length} phiên bản`,
+    });
 
     if (!items.length) {
       $("dl-chart").replaceChildren();
@@ -409,4 +496,5 @@
   $("refresh").addEventListener("click", load);
   // assets/admin.js calls this once the admin PIN is accepted.
   window.statsLoad = load;
+  window.statsRedraw = () => Object.values(redraws).forEach((draw) => draw());
 })();
