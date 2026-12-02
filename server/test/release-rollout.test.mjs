@@ -27,7 +27,7 @@ function mock(t, fail=false) {
  t.mock.method(globalThis,"fetch",async(url, options)=>{
   calls.push({url,options});
   if(options.method === "PATCH") return Response.json(fail?{}:{id:Number(url.split("/").at(-1)),prerelease:false},{status:fail?403:200});
-  if(url.endsWith("?per_page=30")) return Response.json([release("v0.1.43"),release("v0.1.42")]);
+  if(url.endsWith("?per_page=100")) return Response.json([release("v0.1.43"),release("v0.1.42")]);
   return Response.json(release(url.endsWith("/latest")?"v0.1.42":decodeURIComponent(url.split("/").at(-1))));
  });
  return calls;
@@ -125,35 +125,64 @@ test("concurrent identical requests apply and publish once",async t=>{
  assert.equal(x.sqlite.prepare("SELECT count(*) n FROM release_rollout_audit").get().n,1);
 });
 
-test("release download total spans every page, includes prereleases and excludes non-installers/drafts", async t => {
- const now = Date.now() + 60000;
- t.mock.method(Date, "now", () => now);
+test("release download total spans every page, uses token, caches in caches.default and excludes legacy QuickTranslate/non-installers/drafts", async t => {
  const x = await setup();
  const calls = [];
  let failPage = false;
- t.mock.method(globalThis, "fetch", async url => {
-  calls.push(url);
-  if (url.endsWith("/latest")) return Response.json(release("v0.1.42"));
-  const r = {...release("v0.1.43"), assets: [
-   {name:"Swipelate-Setup-x64.exe", size:100, download_count:7},
-   {name:"Swipelate-macOS-AppleSilicon.dmg", size:100, download_count:3},
-   {name:"SHA256SUMS.txt", size:100, download_count:900},
-   {name:"portable.exe", size:100, download_count:900},
-   {name:"broken-Setup.exe", size:100, download_count:-1},
-  ]};
-  if (url.includes("page=2")) return failPage ? new Response("private upstream error", {status:500})
-   : Response.json([r, {...r, draft:true}]);
-  return Response.json(Array.from({length:30}, () => r));
- });
- const data = await (await x.call("/admin/releases")).json();
- assert.equal(data.downloads_total, 310);
- assert.equal(data.releases.length, 30);
- assert.ok(calls.some(url => url.endsWith("&page=2")));
- assert.ok(data.releases.every(r => r.prerelease));
- // A partial inventory must not masquerade as an all-time total.
- failPage = true;
- t.mock.method(Date, "now", () => now + 30001);
- const failed = await (await x.call("/admin/releases")).json();
- assert.equal(failed.error, "GitHub unavailable");
- assert.equal(failed.downloads_total, undefined);
+ const store = new Map();
+ const prevCaches = globalThis.caches;
+ globalThis.caches = {
+  default: {
+   match: async req => store.get(req.url)?.clone(),
+   put: async (req, res) => { store.set(req.url, res.clone()); },
+   delete: async req => store.delete(req.url),
+  },
+ };
+ try {
+  t.mock.method(globalThis, "fetch", async (url, options = {}) => {
+   calls.push({url, headers: options.headers || {}, method: options.method || "GET"});
+   if (options.method === "PATCH") return Response.json({id: Number(url.split("/").at(-1)), prerelease: false});
+   if (url.endsWith("/latest")) return Response.json(release("v0.1.42"));
+   if (url.includes("/tags/")) return Response.json(release(decodeURIComponent(url.split("/").at(-1))));
+   const r = {...release("v0.1.43"), assets: [
+    {name:"Swipelate-Setup-x64.exe", size:100, download_count:7},
+    {name:"Swipelate-macOS-AppleSilicon.dmg", size:100, download_count:3},
+    {name:"QuickTranslate-Setup-x64.exe", size:100, download_count:500},
+    {name:"QuickTranslate-macOS-AppleSilicon.dmg", size:100, download_count:400},
+    {name:"SHA256SUMS.txt", size:100, download_count:900},
+    {name:"portable.exe", size:100, download_count:900},
+    {name:"broken-Setup.exe", size:100, download_count:-1},
+   ]};
+   if (url.includes("page=2")) return failPage ? new Response("private upstream error", {status:500})
+    : Response.json([r, {...r, draft:true}]);
+   return Response.json(Array.from({length:100}, () => r));
+  });
+  const extra = {GITHUB_RELEASE_TOKEN: "ghp-test-inventory-token"};
+  const data = await (await x.call("/admin/releases", null, extra)).json();
+  assert.equal(data.downloads_total, 1010);
+  assert.equal(data.downloads.reduce((s, d) => s + d.win + d.mac, 0), 1010);
+  assert.equal(data.releases.length, 30);
+  assert.ok(calls.some(c => c.url.includes("per_page=100") && c.url.endsWith("&page=2")));
+  assert.ok(calls.every(c => c.headers.Authorization === "Bearer ghp-test-inventory-token"));
+  assert.ok(data.releases.every(r => r.prerelease));
+
+  // Second call hits Cloudflare caches.default without calling GitHub again.
+  const callsBeforeHit = calls.length;
+  const cachedData = await (await x.call("/admin/releases", null, extra)).json();
+  assert.equal(cachedData.downloads_total, 1010);
+  assert.equal(calls.length, callsBeforeHit);
+
+  // Saving a rollout invalidates caches.default.
+  assert.equal((await x.call("/admin/release-rollout", body("v0.1.43"), extra)).status, 200);
+  assert.equal(store.size, 0);
+
+  // A partial inventory must not masquerade as an all-time total.
+  failPage = true;
+  const failed = await (await x.call("/admin/releases", null, extra)).json();
+  assert.equal(failed.error, "GitHub unavailable");
+  assert.equal(failed.downloads_total, undefined);
+ } finally {
+  if (prevCaches === undefined) delete globalThis.caches;
+  else globalThis.caches = prevCaches;
+ }
 });

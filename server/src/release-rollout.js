@@ -5,17 +5,20 @@ import { validTag } from "./device-release.js";
 
 const ROOT = "https://api.github.com/repos/thydynh03/swipelate/releases";
 const required = ["Swipelate-Setup-x64.exe", "Swipelate-macOS-AppleSilicon.dmg", "SHA256SUMS.txt"];
+const PAGE_SIZE = 100;
+const CACHE_TTL = 600;
 const STALE_PENDING_MS = 120000;
 const inflight = new Set();
-let cache;
+const inventoryCacheKey = (request) => new Request(`${new URL(request.url).origin}/__release-inventory/v1`);
 const reply = (body, status = 200) => {
  const r = json(body, status); r.headers.set("cache-control", "no-store"); return r;
 };
 async function github(path, token, body) {
+ const auth = typeof token === "string" ? token.trim() : "";
  const r = await fetch(ROOT + path, {
    method: body ? "PATCH" : "GET", redirect: "error", signal: AbortSignal.timeout(15000),
    headers: {"User-Agent": "Swipelate-release-admin", Accept: "application/vnd.github+json",
-     "X-GitHub-Api-Version": "2022-11-28", ...(token ? {Authorization: `Bearer ${token}`} : {}),
+     "X-GitHub-Api-Version": "2022-11-28", ...(auth ? {Authorization: `Bearer ${auth}`} : {}),
      ...(body ? {"Content-Type": "application/json"} : {})},
    ...(body ? {body: JSON.stringify(body)} : {})
  });
@@ -29,34 +32,67 @@ function summary(r, latest) {
    latest: r.id === latest?.id, assets, signature: assets.includes("SHA256SUMS.txt.sig"),
    ready: required.every(a => assets.includes(a))};
 }
-async function releaseInventory() {
+async function releaseInventory(token) {
  const releases = [];
  for (let page = 1; page <= 1000; page++) {
-   const batch = await github("?per_page=30" + (page === 1 ? "" : `&page=${page}`));
+   const batch = await github(`?per_page=${PAGE_SIZE}` + (page === 1 ? "" : `&page=${page}`), token);
    if (!Array.isArray(batch)) throw new Error("Invalid GitHub releases");
    releases.push(...batch.filter(r => !r.draft));
-   if (batch.length < 30) return releases;
+   if (batch.length < PAGE_SIZE) return releases;
  }
  throw new Error("GitHub pagination limit");
 }
-function downloadTotal(releases) {
- return releases.reduce((total, r) => total + (r.assets || []).reduce((sum, a) =>
-   sum + (/(?:setup.*\.exe|\.dmg)$/i.test(a.name) && Number.isSafeInteger(a.download_count) && a.download_count >= 0
-     ? a.download_count : 0), 0), 0);
+const legacyAsset = (name) => /^QuickTranslate-/i.test(String(name || ""));
+const isWinInstaller = (name) => !legacyAsset(name) && /(?:setup.*\.exe|\.msi)$/i.test(String(name || ""));
+const isMacInstaller = (name) => !legacyAsset(name) && /\.dmg$/i.test(String(name || ""));
+const validCount = (asset) => Number.isSafeInteger(asset?.download_count) && asset.download_count >= 0 ? asset.download_count : 0;
+function downloadBreakdown(releases) {
+ return releases
+   .map(r => {
+     let win = 0, mac = 0;
+     for (const a of r.assets || []) {
+       if (isWinInstaller(a.name)) win += validCount(a);
+       else if (isMacInstaller(a.name)) mac += validCount(a);
+     }
+     return {tag_name: r.tag_name, published_at: r.published_at, html_url: r.html_url || "", win, mac};
+   })
+   .sort((a, b) => new Date(a.published_at) - new Date(b.published_at));
 }
-export const list = adminOnly(async (_request, env) => {
+function downloadTotal(breakdown) {
+ return breakdown.reduce((total, r) => total + r.win + r.mac, 0);
+}
+export const list = adminOnly(async (request, env) => {
  let stable = null, editable = true, audit = [];
  try {
    stable = (await env.DB.prepare("SELECT tag FROM release_rollout WHERE id=1").first())?.tag || null;
    audit = (await env.DB.prepare("SELECT a.*, COALESCE(r.status,'pending') AS status FROM release_rollout_audit a LEFT JOIN release_rollout_result r USING(request_id) ORDER BY a.id DESC LIMIT 50").all()).results;
  } catch(e) { if (!missingTable(e)) throw e; editable = false; }
+ const key = inventoryCacheKey(request);
+ const edgeCache = globalThis.caches?.default;
  try {
-   if (!cache || cache.until < Date.now()) {
-     const [releases, latest] = await Promise.all([releaseInventory(), github("/latest")]);
-     cache = {until: Date.now() + 30000, downloads_total: downloadTotal(releases),
-       releases: releases.filter(r => validTag(r.tag_name)).slice(0, 30).map(r => summary(r, latest))};
+   let cached = null;
+   try {
+     const hit = await edgeCache?.match(key);
+     if (hit) cached = await hit.json();
+   } catch { /* Cache outages must not block admin release listing. */ }
+   if (!cached) {
+     const [releases, latest] = await Promise.all([
+       releaseInventory(env.GITHUB_RELEASE_TOKEN),
+       github("/latest", env.GITHUB_RELEASE_TOKEN),
+     ]);
+     const downloads = downloadBreakdown(releases);
+     cached = {
+       downloads_total: downloadTotal(downloads),
+       downloads,
+       releases: releases.filter(r => validTag(r.tag_name)).slice(0, 30).map(r => summary(r, latest)),
+     };
+     try {
+       await edgeCache?.put(key, new Response(JSON.stringify(cached), {
+         headers: {"Content-Type": "application/json", "Cache-Control": `public, max-age=${CACHE_TTL}`},
+       }));
+     } catch { /* Best-effort cache write. */ }
    }
-   return reply({stable, editable, github_enabled: !!env.GITHUB_RELEASE_TOKEN, releases: cache.releases, downloads_total: cache.downloads_total, audit});
+   return reply({stable, editable, github_enabled: !!env.GITHUB_RELEASE_TOKEN, releases: cached.releases, downloads_total: cached.downloads_total, downloads: cached.downloads, audit});
  } catch { return reply({stable, editable, github_enabled: !!env.GITHUB_RELEASE_TOKEN, releases: [], audit, error: "GitHub unavailable"}); }
 });
 function older(a, b) {
@@ -66,7 +102,7 @@ function older(a, b) {
  if (x.length !== y.length) return x.length > y.length;
  return x.length === 4 && x[3] < y[3];
 }
-async function finishRollout(env, requestId, tag, expectGithub, preloadedRelease = null) {
+async function finishRollout(request, env, requestId, tag, expectGithub, preloadedRelease = null) {
  inflight.add(requestId);
  try {
   let status = expectGithub ? "failed" : "manual";
@@ -84,7 +120,7 @@ async function finishRollout(env, requestId, tag, expectGithub, preloadedRelease
   await env.DB.prepare("INSERT OR IGNORE INTO release_rollout_result(request_id,status,at) VALUES(?,?,?)")
    .bind(requestId, status, Date.now()).run();
   const recorded = await env.DB.prepare("SELECT status FROM release_rollout_result WHERE request_id=?").bind(requestId).first();
-  cache = null;
+  try { await globalThis.caches?.default?.delete(inventoryCacheKey(request)); } catch { /* Best-effort invalidation. */ }
   return recorded?.status || status;
  } finally {
   inflight.delete(requestId);
@@ -103,20 +139,20 @@ export const save = adminOnly(async (request, env) => {
        return reply({error: "Request ID conflict"}, 409);
      if (previous.status !== "pending" || inflight.has(b.request_id))
        return reply({ok: true, tag: b.tag, github_status: previous.status});
-     const status = await finishRollout(env, b.request_id, b.tag, !!previous.github);
+     const status = await finishRollout(request, env, b.request_id, b.tag, !!previous.github);
      return reply({ok: true, tag: b.tag, github_status: status});
    }
    if (b.action === "rollback") {
      const current = (await env.DB.prepare("SELECT tag FROM release_rollout WHERE id=1").first())?.tag;
      let baseline = current;
      if (!baseline) {
-       try { baseline = (await github("/latest"))?.tag_name; }
+       try { baseline = (await github("/latest", env.GITHUB_RELEASE_TOKEN))?.tag_name; }
        catch { return reply({error: "GitHub unavailable"}, 502); }
      }
      if (!validTag(baseline) || !older(b.tag, baseline)) return reply({error: "Rollback requires an older release"}, 400);
    }
    let release;
-   try { release = await github("/tags/" + encodeURIComponent(b.tag)); }
+   try { release = await github("/tags/" + encodeURIComponent(b.tag), env.GITHUB_RELEASE_TOKEN); }
    catch { return reply({error: "GitHub unavailable"}, 502); }
    if (release.draft || release.tag_name !== b.tag || !Number.isSafeInteger(release.id) || !summary(release).ready)
      return reply({error: "Release or required assets missing"}, 400);
@@ -142,7 +178,7 @@ export const save = adminOnly(async (request, env) => {
        return reply({error: "Request ID conflict"}, 409);
      return reply({ok: true, tag: b.tag, github_status: "pending"});
    }
-   const status = await finishRollout(env, b.request_id, b.tag, !!env.GITHUB_RELEASE_TOKEN, release);
+   const status = await finishRollout(request, env, b.request_id, b.tag, !!env.GITHUB_RELEASE_TOKEN, release);
    return reply({ok: true, tag: b.tag, github_status: status});
  } catch(e) {
    if (missingTable(e)) return reply({error: "Apply server/release-rollout.sql first"}, 503);

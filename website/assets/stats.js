@@ -17,7 +17,7 @@
 
   // The old "QuickTranslate-*" copies get one hit per release from bots, not people.
   const legacy = (name) => /^QuickTranslate-/i.test(name);
-  const isWindows = (name) => !legacy(name) && /\.(exe|msi)$/i.test(name);
+  const isWindows = (name) => !legacy(name) && /(?:setup.*\.exe|\.msi)$/i.test(name);
   const isMac = (name) => !legacy(name) && /\.dmg$/i.test(name);
 
   const redraws = {};
@@ -367,8 +367,8 @@
       tag: r.tag_name,
       date: dateVi(r.published_at),
       url: r.html_url,
-      win: r.assets.filter((a) => isWindows(a.name)).reduce((s, a) => s + a.download_count, 0),
-      mac: r.assets.filter((a) => isMac(a.name)).reduce((s, a) => s + a.download_count, 0),
+      win: Number.isSafeInteger(r.win) ? r.win : (r.assets || []).filter((a) => isWindows(a.name)).reduce((s, a) => s + a.download_count, 0),
+      mac: Number.isSafeInteger(r.mac) ? r.mac : (r.assets || []).filter((a) => isMac(a.name)).reduce((s, a) => s + a.download_count, 0),
     }));
 
     const win = items.reduce((s, d) => s + d.win, 0);
@@ -407,7 +407,7 @@
     );
   }
 
-  async function loadDownloads() {
+  async function loadDownloads(releasesPromise) {
     const tiles = $("dl-tiles");
     tiles.setAttribute("aria-busy", "true");
     tiles.querySelectorAll("[data-k]").forEach((el) => (el.textContent = ""));
@@ -415,6 +415,16 @@
     $("dl-state").hidden = true;
     cachedPublished = null;
     cachedDownloadsError = null;
+
+    if (releasesPromise) {
+      const workerData = await releasesPromise;
+      if (workerData?.error) throw new Error(T("Không tải được phiên bản. Bấm Làm mới để thử lại."));
+      if (Array.isArray(workerData?.downloads)) {
+        cachedPublished = [...workerData.downloads].sort((a, b) => new Date(a.published_at) - new Date(b.published_at));
+        renderDownloads();
+        return;
+      }
+    }
 
     const releases = [];
     for (let page = 1; ; page++) {
@@ -466,7 +476,14 @@
     tiles.setAttribute("aria-busy", "false");
   }
 
-  async function loadAcquisitions() {
+  async function fetchAdminJson(path) {
+    const response = await fetch(`${STATS}${path}`, { cache: "no-store", headers: window.SwipelateAdmin?.headers() ?? {} });
+    if (response.status === 401) window.SwipelateAdmin?.signOut();
+    if (!response.ok) throw new Error("Analytics unavailable");
+    return response.json();
+  }
+
+  async function loadAcquisitions(releasesPromise) {
     const tiles = $("acquisition-tiles");
     tiles.setAttribute("aria-busy", "true");
     for (const id of ["store-total", "store-30", "github-total"]) acquisitionValue(id, "–");
@@ -475,13 +492,10 @@
       renderAcquisitions();
       return;
     }
-    const get = async path => {
-      const response = await fetch(`${STATS}${path}`, { cache: "no-store", headers: window.SwipelateAdmin?.headers() ?? {} });
-      if (response.status === 401) window.SwipelateAdmin?.signOut();
-      if (!response.ok) throw new Error("Analytics unavailable");
-      return response.json();
-    };
-    const [store, github] = await Promise.allSettled([get("/admin/store-stats"), get("/admin/releases")]);
+    const [store, github] = await Promise.allSettled([
+      fetchAdminJson("/admin/store-stats"),
+      releasesPromise || fetchAdminJson("/admin/releases"),
+    ]);
     cachedAcq = { store, github };
     renderAcquisitions();
   }
@@ -600,7 +614,12 @@
     const button = $("refresh");
     button.disabled = true;
     try {
-      const results = await Promise.allSettled([loadDownloads(), loadUsers(), loadAcquisitions()]);
+      const releasesPromise = STATS ? fetchAdminJson("/admin/releases") : null;
+      const results = await Promise.allSettled([
+        loadDownloads(releasesPromise),
+        loadUsers(),
+        loadAcquisitions(releasesPromise),
+      ]);
       if (results[0].status === "fulfilled") {
         lastUpdatedAt = new Date();
         renderUpdatedAt();
