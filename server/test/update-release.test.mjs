@@ -43,7 +43,7 @@ test("public release uses server token, projects metadata and caches for five mi
   assert.equal(calls[0].url, root + "/latest");
   assert.equal(calls[0].options.headers.Authorization, "Bearer server-only-token");
   assert.ok(calls[0].options.headers["User-Agent"]);
-  assert.equal(calls[0].options.redirect, "error");
+  assert.equal(calls[0].options.redirect, "manual");
   await call("ignored=cache-buster&tag=latest");
   assert.equal(calls.length, 1);
   assert.equal(puts[0].url, "https://worker.test/update/release?tag=latest");
