@@ -22,7 +22,20 @@ void main() {
     dispatcher.platformBrightnessTestValue = Brightness.light;
     addTearDown(dispatcher.clearPlatformBrightnessTestValue);
     final api = SwipelateApi(
-      client: MockClient((_) async => http.Response('{"languages":[]}', 200)),
+      client: MockClient(
+        (request) async => http.Response(
+          jsonEncode(
+            request.url.path.endsWith('translate')
+                ? {
+                    'translations': [
+                      {'text': 'Draft', 'source': 'en', 'target': 'vi'},
+                    ],
+                  }
+                : {'languages': []},
+          ),
+          200,
+        ),
+      ),
     );
     await tester.pumpWidget(SwipelateApp(preferences: preferences, api: api));
     await tester.pumpAndSettle();
@@ -88,9 +101,15 @@ void main() {
     );
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'The order has arrived.');
-    await tester.tap(find.text('Dịch với Google'));
+    await tester.pump(const Duration(milliseconds: 500));
     await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Đơn hàng đã đến.'),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('Đơn hàng đã đến.'), findsOneWidget);
+    await tester.ensureVisible(find.text('Soạn phản hồi'));
     await tester.tap(find.text('Soạn phản hồi'));
     await tester.pumpAndSettle();
     expect(find.text('Gửi mã đăng nhập'), findsOneWidget);

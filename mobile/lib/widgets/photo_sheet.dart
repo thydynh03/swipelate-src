@@ -171,11 +171,11 @@ class _PhotoSheetState extends State<PhotoSheet> {
                           Positioned(
                             left: (region.x * width).clamp(
                               0,
-                              math.max(0.0, width - 32),
+                              math.max(0.0, width - AppSpacing.touchTarget),
                             ),
                             top: (region.y * height).clamp(
                               0,
-                              math.max(0.0, height - 28),
+                              math.max(0.0, height - AppSpacing.touchTarget),
                             ),
                             child: IconButton.filledTonal(
                               style: IconButton.styleFrom(
@@ -185,7 +185,10 @@ class _PhotoSheetState extends State<PhotoSheet> {
                                 foregroundColor: _selected == i
                                     ? Theme.of(context).colorScheme.onPrimary
                                     : Theme.of(context).colorScheme.onSurface,
-                                minimumSize: const Size(34, 34),
+                                minimumSize: const Size(
+                                  AppSpacing.touchTarget,
+                                  AppSpacing.touchTarget,
+                                ),
                               ),
                               tooltip: 'Vùng chữ ${i + 1}',
                               onPressed: () => setState(() {

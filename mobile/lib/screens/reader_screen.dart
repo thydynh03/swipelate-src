@@ -420,7 +420,7 @@ class _ReaderViewState extends State<ReaderView> {
                 child: TextField(
                   controller: _address,
                   decoration: const InputDecoration(
-                    hintText: 'Dán liên kết chương truyện',
+                    labelText: 'Liên kết chương truyện (https://)',
                     prefixIcon: Icon(Icons.link),
                   ),
                   keyboardType: TextInputType.url,
@@ -547,7 +547,7 @@ class _ReaderViewState extends State<ReaderView> {
                 ),
                 const SizedBox(height: AppSpacing.md),
                 const Text(
-                  'Mở một chương truyện rồi bật Dịch khi cuộn. Bản dịch đi cùng đoạn văn và lời thoại.',
+                  'Dịch khi cuộn hiện hỗ trợ chương mẫu và các trang đã được kiểm thử. Với trang khác, hãy chọn chữ hoặc chia sẻ ảnh chụp để dịch.',
                 ),
                 const SizedBox(height: AppSpacing.xxxl),
                 OutlinedButton.icon(

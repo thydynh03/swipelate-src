@@ -12,6 +12,7 @@ import '../theme/tokens.dart';
 import '../widgets/copy_result.dart';
 import '../widgets/language_button.dart';
 import '../widgets/translation_attribution.dart';
+import '../widgets/app_components.dart';
 
 const _sessionKey = 'swipelate_pro_session';
 const _tones = {
@@ -59,6 +60,23 @@ class _WritingViewState extends State<WritingView> {
   String _language = 'en', _tone = 'polite';
   int _meaningGeneration = 0;
   int? _remaining;
+  bool? _available;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.active) {
+      _initialized = true;
+      unawaited(_working(_checkAvailability));
+    }
+  }
+
+  Future<void> _checkAvailability() async {
+    final available = await widget.api.mobilePolishAvailable();
+    if (!mounted) return;
+    setState(() => _available = available);
+    if (available) await _restore();
+  }
 
   @override
   void didUpdateWidget(covariant WritingView oldWidget) {
@@ -72,7 +90,7 @@ class _WritingViewState extends State<WritingView> {
     if (widget.active && !_initialized) {
       _initialized = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) unawaited(_working(_restore));
+        if (mounted) unawaited(_working(_checkAvailability));
       });
     }
   }
@@ -318,7 +336,15 @@ class _WritingViewState extends State<WritingView> {
       const SizedBox(height: AppSpacing.sm),
       const Text('Sửa câu và kiểm tra lại nghĩa trước khi trả lời khách.'),
       const SizedBox(height: AppSpacing.xxl),
-      if (_account != null)
+      if (_available != true)
+        AppStatus(
+          message: _available == false
+              ? 'Trau chuốt trên điện thoại chưa được bật. Bạn vẫn có thể dùng tab Dịch; chưa cần đăng nhập.'
+              : 'Đang kiểm tra dịch vụ trau chuốt…',
+          kind: _busy ? AppStatusKind.loading : AppStatusKind.empty,
+          onRetry: _busy ? null : () => _working(_checkAvailability),
+        )
+      else if (_account != null)
         ..._editor(context)
       else if (_token != null)
         FilledButton(

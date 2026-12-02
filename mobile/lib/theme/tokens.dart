@@ -196,7 +196,15 @@ ThemeData swipelateTheme({Brightness brightness = Brightness.light}) {
       ),
     ),
     textButtonTheme: TextButtonThemeData(
-      style: TextButton.styleFrom(textStyle: AppTypography.label),
+      style: TextButton.styleFrom(
+        textStyle: AppTypography.label,
+        minimumSize: const Size(AppSpacing.touchTarget, AppSpacing.touchTarget),
+      ),
+    ),
+    iconButtonTheme: IconButtonThemeData(
+      style: IconButton.styleFrom(
+        minimumSize: const Size(AppSpacing.touchTarget, AppSpacing.touchTarget),
+      ),
     ),
     chipTheme: base.chipTheme.copyWith(
       backgroundColor: canvas,

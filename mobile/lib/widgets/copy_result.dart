@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'app_components.dart';
 
 Future<void> copyResult(BuildContext context, String text) async {
-  await Clipboard.setData(ClipboardData(text: text));
-  if (context.mounted) {
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('Đã sao chép')));
+  try {
+    await Clipboard.setData(ClipboardData(text: text));
+    if (context.mounted) showAppToast(context, 'Đã sao chép');
+  } on Exception {
+    if (context.mounted) {
+      showAppToast(context, 'Chưa sao chép được. Hãy thử lại.');
+    }
   }
 }

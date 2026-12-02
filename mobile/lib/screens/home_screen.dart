@@ -87,28 +87,18 @@ class _HomeScreenState extends State<HomeScreen> {
     final shared = _shared;
     return Scaffold(
       appBar: AppBar(
-        title: shared == null
-            ? const BrandWordmark()
-            : const Text('Dịch với Swipelate'),
+        title: const BrandWordmark(),
         actions: [
-          if (shared == null)
-            IconButton(
-              tooltip: 'Cài đặt',
-              onPressed: () => showModalBottomSheet<void>(
-                context: context,
-                builder: (_) => OfflineSettings(api: widget.api),
-              ),
-              icon: const Icon(Icons.settings_outlined),
-            )
-          else
-            IconButton(
-              tooltip: 'Đóng và quay lại',
-              onPressed: () async {
-                setState(() => _shared = null);
-                await bridge.invokeMethod<void>('closeShared');
-              },
-              icon: const Icon(Icons.close),
+          IconButton(
+            tooltip: 'Cài đặt',
+            onPressed: () => showModalBottomSheet<void>(
+              context: context,
+              isScrollControlled: true,
+              useSafeArea: true,
+              builder: (_) => OfflineSettings(api: widget.api),
             ),
+            icon: const Icon(Icons.settings_outlined),
+          ),
           const SizedBox(width: AppSpacing.sm),
         ],
       ),
@@ -145,29 +135,24 @@ class _HomeScreenState extends State<HomeScreen> {
           ],
         ),
       ),
-      bottomNavigationBar: shared == null
-          ? NavigationBar(
-              selectedIndex: _tab,
-              onDestinationSelected: (tab) => setState(() {
-                _tab = tab;
-                _readerOpened = _readerOpened || tab == 1;
-              }),
-              destinations: const [
-                NavigationDestination(
-                  icon: Icon(Icons.translate),
-                  label: 'Dịch',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.auto_stories_outlined),
-                  label: 'Đọc web',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.edit_note),
-                  label: 'Trau chuốt',
-                ),
-              ],
-            )
-          : null,
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _tab,
+        onDestinationSelected: (tab) => setState(() {
+          _tab = tab;
+          _readerOpened = _readerOpened || tab == 1;
+        }),
+        destinations: const [
+          NavigationDestination(icon: Icon(Icons.translate), label: 'Dịch'),
+          NavigationDestination(
+            icon: Icon(Icons.auto_stories_outlined),
+            label: 'Đọc web',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.edit_note),
+            label: 'Trau chuốt',
+          ),
+        ],
+      ),
     );
   }
 }

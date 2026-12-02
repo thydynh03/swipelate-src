@@ -22,6 +22,7 @@ void main() {
         final paths = <String>[];
         final api = SwipelateApi(
           client: MockClient((request) async {
+            if (request.method == 'OPTIONS') return http.Response('', 200);
             paths.add(request.url.path);
             return http.Response(
               jsonEncode(
