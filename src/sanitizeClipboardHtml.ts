@@ -19,6 +19,22 @@ export function sanitizeClipboardHtml(html: string): string {
   if (html.length > 256_000) return "";
   const input = document.createElement("template");
   input.innerHTML = html;
+  // Parse a bounded subset of class rules without attaching source CSS to a
+  // document. Unsupported selectors and resource-bearing values are discarded.
+  const rules: { selector: string; style: CSSStyleDeclaration; specificity: number }[] = [];
+  for (const style of input.content.querySelectorAll("style")) {
+    for (const match of (style.textContent ?? "").matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      if (rules.length >= 200) break;
+      for (const selector of match[1].split(",").map(value => value.trim())) {
+        if (!/^(?:[a-z][a-z0-9-]*)?(?:\.[a-z_][a-z0-9_-]*)+$/i.test(selector)) continue;
+        const declaration = document.createElement("span").style;
+        declaration.cssText = match[2];
+        rules.push({ selector, style: declaration,
+          specificity: (selector.match(/\./g)?.length ?? 0) * 100 + (selector.startsWith(".") ? 0 : 1) });
+        if (rules.length >= 200) break;
+      }
+    }
+  }
   const output = document.createElement("div");
   function copy(node: Node, parent: Node, depth: number) {
     if (depth > 100) return;
@@ -33,7 +49,16 @@ export function sanitizeClipboardHtml(html: string): string {
     if (tags.has(tag)) {
       const clean = document.createElement(tag);
       for (const [property, allowed] of Object.entries(styles)) {
-        const value = node.style.getPropertyValue(property).trim();
+        let value = "";
+        let priority = -1;
+        for (const rule of rules) {
+          if (!node.matches(rule.selector)) continue;
+          const candidate = rule.style.getPropertyValue(property).trim();
+          const rank = rule.specificity + (rule.style.getPropertyPriority(property) ? 1_000_000 : 0);
+          if (candidate && rank >= priority) { value = candidate; priority = rank; }
+        }
+        const inline = node.style.getPropertyValue(property).trim();
+        if (inline && (priority < 1_000_000 || node.style.getPropertyPriority(property))) value = inline;
         if (value.length > 256 || !allowed.test(value)) continue;
         // Absolute units prevent inherited relative sizes from compounding.
         // 72pt = 96 CSS pixels. Zero, oversized and relative sizes are dropped.
