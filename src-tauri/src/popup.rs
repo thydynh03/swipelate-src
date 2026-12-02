@@ -509,12 +509,14 @@ pub fn polish_selection(app: &AppHandle) {
 }
 
 fn prepare_polish(popup: &mut PopupState, anchor: Option<Rect>) -> (u64, Rect) {
-    popup.lookup_targets.clear();
-    popup.mode = Mode::Card;
-    popup.pending = None;
+    // Only a fresh selection (which supplies an anchor) starts a new stack;
+    // switching to the Polish tab inside an open popup keeps the Back trail intact.
     if let Some(anchor) = anchor {
+        popup.lookup_targets.clear();
         popup.anchor = anchor;
     }
+    popup.mode = Mode::Card;
+    popup.pending = None;
     popup.next_result();
     (popup.generation, popup.anchor)
 }
@@ -795,16 +797,22 @@ mod tests {
     }
 
     #[test]
-    fn prepare_polish_clears_stale_lookup_targets() {
+    fn prepare_polish_clears_lookup_only_for_fresh_selection() {
         let mut popup = PopupState {
             target: 77,
             lookup_targets: vec![11, 22],
             ..Default::default()
         };
+        // Opening polish view from inside an existing popup preserves the Back target stack.
         prepare_polish(&mut popup, None);
-        assert!(popup.lookup_targets.is_empty());
+        assert_eq!(popup.lookup_targets, vec![11, 22]);
         assert_eq!(popup.target, 77);
         assert_eq!(popup.mode, Mode::Card);
+
+        // Fresh polish selection (with anchor) resets stale lookup targets.
+        let anchor = Rect { left: 0, top: 0, right: 100, bottom: 20 };
+        prepare_polish(&mut popup, Some(anchor));
+        assert!(popup.lookup_targets.is_empty());
     }
 
     #[test]

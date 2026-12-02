@@ -443,6 +443,16 @@ fn unique_download_paths(dir: &Path, asset: &str) -> (PathBuf, PathBuf) {
     (part, final_path)
 }
 
+fn prune_stale_installers(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if p.is_file() {
+            let _ = std::fs::remove_file(&p);
+        }
+    }
+}
+
 async fn download(app: &AppHandle, url: &str, path: &Path) -> anyhow::Result<String> {
     let url = validate_github_url(url)
         .ok_or_else(|| anyhow::anyhow!("{}", crate::i18n::text("Liên kết tải bộ cài không hợp lệ", "Untrusted installer download URL")))?;
@@ -511,6 +521,7 @@ pub async fn install(app: &AppHandle) -> anyhow::Result<()> {
 
     let dir: PathBuf = std::env::temp_dir().join("swipelate-update");
     tokio::fs::create_dir_all(&dir).await?;
+    prune_stale_installers(&dir);
     let (part_path, path) = unique_download_paths(&dir, ASSET);
     let actual = match download(app, &url, &part_path).await {
         Ok(digest) => digest,

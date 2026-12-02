@@ -835,6 +835,7 @@ fn listen(app: AppHandle, session: u64, screen: Rect) {
     let models = crate::engine::offline::models_dir(&app);
     let alive = || SESSION.load(Ordering::SeqCst) == session;
     let mut listening = Listening::new(Instant::now());
+    let mut last_trans_cfg: Option<(String, String, String, bool, String, String)> = None;
     let mut heard = String::new();
     let mut changed = Instant::now();
     let mut shown: Option<Vec<Translated>> = None;
@@ -843,6 +844,20 @@ fn listen(app: AppHandle, session: u64, screen: Rect) {
         std::thread::sleep(LISTEN_TICK);
         if !alive() { break; }
         let settings = settings_now();
+        let trans_cfg = (
+            settings.engine.clone(),
+            settings.primary_lang.clone(),
+            settings.secondary_lang.clone(),
+            settings.fallback_offline,
+            settings.openai_base.clone(),
+            settings.openai_model.clone(),
+        );
+        if last_trans_cfg.as_ref() != Some(&trans_cfg) {
+            if last_trans_cfg.is_some() {
+                listening.cache.clear();
+            }
+            last_trans_cfg = Some(trans_cfg);
+        }
         // Only the translation is wanted: the captions listen from outside the screen.
         let hide = settings.listen_hide_captions && !DOWNLOADING.load(Ordering::SeqCst);
         if let Some(error) = platform::live_captions_error(session) {

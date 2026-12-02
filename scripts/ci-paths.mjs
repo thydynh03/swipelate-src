@@ -10,7 +10,7 @@ export function classify(paths) {
     else if (path.startsWith('server/') || path.startsWith('website/')) {
       // Server regression tests also inspect the website's admin bridge.
       jobs.server = jobs.website = true;
-    } else if (path.startsWith('extension/')) continue;
+    } else if (path.startsWith('extension/')) jobs.website = true;
     else if (path.startsWith('src/') || path.startsWith('src-tauri/')) jobs.desktop = true;
     else return Object.fromEntries(Object.keys(jobs).map(key => [key, true]));
   }

@@ -54,6 +54,7 @@ Matches legacy `src-tauri/src/vocab.rs` (`same()`) and `website/assets/learn.js`
 Constants:
 - `DAY_MS = 86_400_000`
 - `MIN_EASE = 1.3`
+- `MAX_EASE = 5.0`
 - `DEFAULT_EASE = 2.5`
 - `NEW_PER_DAY = 20` (default user preference)
 - `MASTERED_IVL_DAYS = 21` (interval >= 21 days counts as mastered)
@@ -65,7 +66,7 @@ Given current `srs` (defaulting to `{ reps: 0, ivl: 0, ease: 2.5, lapses: 0 }`),
 | `0` | Quên / Again | `0` | `0` | `max(1.3, ease - 0.2)` | `now + 60_000` | `lapses + 1` |
 | `1` | Khó / Hard | `reps + 1` | `round1(max(1, ivl * 1.2))` | `max(1.3, ease - 0.15)` | `now + round(ivl * DAY_MS)` | `lapses` |
 | `2` | Nhớ / Good | `reps + 1` | `reps === 0 ? 1 : reps === 1 ? 3 : round1(ivl * ease)` | `ease` | `now + round(ivl * DAY_MS)` | `lapses` |
-| `3` | Dễ / Easy | `reps + 1` | `reps === 0 ? 4 : round1(max(ivl * ease * 1.3, 4))` | `ease + 0.15` | `now + round(ivl * DAY_MS)` | `lapses` |
+| `3` | Dễ / Easy | `reps + 1` | `reps === 0 ? 4 : round1(max(ivl * ease * 1.3, 4))` | `min(5.0, ease + 0.15)` | `now + round(ivl * DAY_MS)` | `lapses` |
 
 Always set `algo = "sm2"` and `last_reviewed_at = now`.
 

@@ -206,7 +206,7 @@ pub fn sm2_next(srs: Option<&SrsState>, grade: u8, now: u64) -> SrsState {
         }
         _ => {
             ivl = if reps == 0 { 4.0 } else { round1((ivl * ease * 1.3).max(4.0)) };
-            ease = round2(ease + 0.15);
+            ease = round2((ease + 0.15).min(5.0));
         }
     }
 
@@ -842,8 +842,7 @@ pub async fn vocab_sync(app: AppHandle, window: tauri::WebviewWindow) -> Result<
             .filter(|s| s.updated_at >= meta.last_sync_at || meta.last_sync_at == 0)
             .cloned()
             .collect();
-        recent_stats.sort_by(|a, b| b.day.cmp(&a.day));
-        recent_stats.truncate(90);
+        recent_stats.sort_by(|a, b| a.day.cmp(&b.day));
         (dirty, recent_stats, meta.last_sync_at)
     };
 
@@ -854,14 +853,15 @@ pub async fn vocab_sync(app: AppHandle, window: tauri::WebviewWindow) -> Result<
     let mut all_remote_stats: Vec<DailyStat> = Vec::new();
     let mut sent_keys: HashSet<String> = HashSet::new();
 
-    // Send dirty cards in chunks of SYNC_BATCH_SIZE (or one empty pull if none dirty).
-    let chunks: Vec<&[Card]> = if dirty_cards.is_empty() {
-        vec![&[]]
-    } else {
-        dirty_cards.chunks(SYNC_BATCH_SIZE).collect()
-    };
+    // Send dirty cards in chunks of SYNC_BATCH_SIZE and stats in chunks of 90
+    // so every pending day is synced before advancing `last_sync_at`.
+    let card_chunks: Vec<&[Card]> = dirty_cards.chunks(SYNC_BATCH_SIZE).collect();
+    let stat_chunks: Vec<&[DailyStat]> = stats_to_send.chunks(90).collect();
+    let total_batches = card_chunks.len().max(stat_chunks.len()).max(1);
 
-    for (idx, chunk) in chunks.iter().enumerate() {
+    for idx in 0..total_batches {
+        let chunk = card_chunks.get(idx).copied().unwrap_or(&[]);
+        let stats_chunk = stat_chunks.get(idx).copied().unwrap_or(&[]);
         let cards_json: Vec<_> = chunk
             .iter()
             .map(|c| {
@@ -883,7 +883,7 @@ pub async fn vocab_sync(app: AppHandle, window: tauri::WebviewWindow) -> Result<
         let payload = json!({
             "since": since,
             "cards": cards_json,
-            "stats": if idx == 0 { serde_json::to_value(&stats_to_send).unwrap_or_else(|_| json!([])) } else { json!([]) },
+            "stats": serde_json::to_value(stats_chunk).unwrap_or_else(|_| json!([])),
         });
         let raw = pro::vocab_sync(&token, payload, &ui).await.map_err(|e| e.to_string())?;
         let resp: SyncResponse = serde_json::from_value(raw).map_err(|e| e.to_string())?;

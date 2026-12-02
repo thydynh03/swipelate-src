@@ -426,6 +426,7 @@ export default function Clipboard() {
     return (
       <div
         key={item.id}
+        id={`clip-opt-${item.id}`}
         role="option"
         aria-selected={position === index}
         className={position === index ? "board-item active" : "board-item"}
@@ -472,6 +473,10 @@ export default function Clipboard() {
           ref={search}
           autoFocus
           spellCheck={false}
+          role="combobox"
+          aria-expanded={shown.length > 0}
+          aria-controls="clipboard-listbox"
+          aria-activedescendant={current ? `clip-opt-${current.id}` : undefined}
           aria-label={t.clipboard_search_ph}
           placeholder={t.clipboard_search_ph}
           value={query}
@@ -489,7 +494,7 @@ export default function Clipboard() {
           <div className="board-empty">{items.length === 0 ? t.clipboard_empty : t.clipboard_no_matches}</div>
         ) : (
           <>
-            <div className="board-list" ref={list} role="listbox" aria-label={t.clipboard_recent}>
+            <div id="clipboard-listbox" className="board-list" ref={list} role="listbox" aria-label={t.clipboard_recent}>
               {recent.length > 0 && <div className="board-section" role="presentation">{t.clipboard_recent}</div>}
               {recent.map((item, position) => row(item, position))}
               {pinned.length > 0 && <div className="board-section" role="presentation">{t.clipboard_pinned}</div>}

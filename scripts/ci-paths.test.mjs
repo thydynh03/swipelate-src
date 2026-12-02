@@ -12,7 +12,8 @@ test('isolated changes only select their consumers', () => {
   assert.deepEqual(classify(['mobile/lib/main.dart']), { ...none, mobile: true });
   assert.deepEqual(classify(['server/src/index.js']), { ...none, server: true, website: true });
   assert.deepEqual(classify(['website/stats.html']), { ...none, server: true, website: true });
-  assert.deepEqual(classify(['extension/content.js', 'docs/plan.md', 'README.md']), none);
+  assert.deepEqual(classify(['docs/plan.md', 'README.md']), none);
+  assert.deepEqual(classify(['extension/content.js']), { ...none, website: true });
 });
 test('mixed changes union every needed job regardless of order', () => {
   const paths = ['mobile/lib/main.dart', 'server/schema.sql', 'src/App.tsx', 'docs/plan.md'];

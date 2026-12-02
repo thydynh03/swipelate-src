@@ -71,7 +71,7 @@ export function sm2Next(srs: SrsState | null | undefined, grade: SrsGrade, now: 
     ease = round2(ease);
   } else {
     ivl = reps === 0 ? 4 : round1(Math.max(ivl * ease * 1.3, 4));
-    ease = round2(ease + 0.15);
+    ease = round2(Math.min(5.0, ease + 0.15));
   }
 
   return {

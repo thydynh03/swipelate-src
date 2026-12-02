@@ -63,7 +63,8 @@ test("invalid grace dates are hidden and valid Pro dates remain visible", async 
   globalThis.invokeMock = async () => ({ plan: "pro", pro_until: "2026-12-20T12:00:00Z", remaining: 1, monthly_limit: 2 });
   const pro = await mount(Account, props);
   assert.match(pro.container.textContent, /account_until/);
-  assert.match(pro.container.textContent, /12\/20\/2026/);
+  const expectedDate = new Date("2026-12-20T12:00:00Z").toLocaleDateString("en-US");
+  assert.ok(pro.container.textContent.includes(expectedDate), `expected ${expectedDate}`);
   await pro.close();
 });
 

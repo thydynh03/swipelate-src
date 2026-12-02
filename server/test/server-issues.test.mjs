@@ -199,7 +199,13 @@ test("Claude and Resend requests carry AbortSignal timeouts and contact strips n
  sqlite.exec("UPDATE features SET pro_only=1 WHERE name='polish'");
 
  const seenSignals = [];
+ const seenTimeouts = [];
  let sentMailBody = null;
+ const origTimeout = AbortSignal.timeout.bind(AbortSignal);
+ t.mock.method(AbortSignal, "timeout", (ms) => {
+  seenTimeouts.push(ms);
+  return origTimeout(ms);
+ });
  t.mock.method(globalThis, "fetch", async (url, init) => {
   seenSignals.push({ url: String(url), hasSignal: init?.signal instanceof AbortSignal });
   if (String(url).includes("anthropic")) throw new DOMException("Timed out", "TimeoutError");
@@ -218,6 +224,7 @@ test("Claude and Resend requests carry AbortSignal timeouts and contact strips n
  assert.equal(polishRes.status, 503);
  assert.equal(sqlite.prepare("SELECT trial_left FROM users WHERE id=77").get().trial_left, 5);
  assert.ok(seenSignals.some(s => s.url.includes("anthropic") && s.hasSignal));
+ assert.ok(seenTimeouts.includes(25000), "Claude request must pass 25s AbortSignal.timeout");
 
  const contactRes = await contact(new Request("https://test.local/contact", {
   method: "POST",
@@ -226,6 +233,7 @@ test("Claude and Resend requests carry AbortSignal timeouts and contact strips n
  }), { DB, CONTACT_NOTIFY: "owner@swipelate.com", RESEND_KEY: "re_test" });
  assert.equal(contactRes.status, 200);
  assert.ok(seenSignals.some(s => s.url.includes("resend") && s.hasSignal));
+ assert.ok(seenTimeouts.includes(10000), "Resend request must pass 10s AbortSignal.timeout");
  assert.ok(sentMailBody && !/[\r\n]/.test(sentMailBody.subject));
  assert.match(sentMailBody.subject, /Alice Bcc: evil@example\.com/);
 });

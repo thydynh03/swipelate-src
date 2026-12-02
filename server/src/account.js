@@ -142,8 +142,20 @@ export async function verify(request, env) {
 
   const token = randomToken();
   const device = String(body?.device ?? "").slice(0, 80);
-  const [created, , dropped] = await env.DB.batch([
-    env.DB.prepare("INSERT OR IGNORE INTO users (email, trial_left, created_at) VALUES (?, 0, ?)").bind(email, now),
+  // Claim trial eligibility before inserting the new user so concurrent sign-ins
+  // across Gmail aliases race cleanly on trial_claims and select one winner.
+  const existing = await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(email).first();
+  let initialTrial = 0;
+  if (!existing) {
+    try {
+      initialTrial = await claimNewTrial(env, email, clientNetwork(request), now);
+    } catch {
+      console.log("trial claim failed");
+      initialTrial = 0;
+    }
+  }
+  const [, , dropped] = await env.DB.batch([
+    env.DB.prepare("INSERT OR IGNORE INTO users (email, trial_left, created_at) VALUES (?, ?, ?)").bind(email, initialTrial, now),
     env.DB.prepare(
       "INSERT INTO sessions (token_hash, user_id, device, created_at, last_seen) SELECT ?, id, ?, ?, ? FROM users WHERE email = ?",
     ).bind(await sha256(token), device, now, now, email),
@@ -153,18 +165,6 @@ export async function verify(request, env) {
         "(SELECT token_hash FROM sessions WHERE user_id = (SELECT id FROM users WHERE email = ?1) ORDER BY last_seen DESC, created_at DESC LIMIT ?2)",
     ).bind(email, MAX_DEVICES),
   ]);
-  if (created.meta?.changes === 1) {
-    let trialLeft = 0;
-    try {
-      trialLeft = await claimNewTrial(env, email, clientNetwork(request), now);
-    } catch {
-      console.log("trial claim failed");
-      trialLeft = 0;
-    }
-    if (trialLeft > 0) {
-      await env.DB.prepare("UPDATE users SET trial_left = ? WHERE email = ?").bind(trialLeft, email).run();
-    }
-  }
   return json({ token, signed_out: dropped.meta.changes ?? 0 });
 }
 

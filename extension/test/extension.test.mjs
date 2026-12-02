@@ -82,11 +82,18 @@ test("resets asked, subtitle box, and pending timer on yt-navigate-start so retu
   assert.equal(clicks, 1);
   assert.equal(timeouts.size, 1);
 
+  // Render a visible cue before navigation so we verify the existing box gets hidden.
+  await window.fetch("https://www.youtube.com/api/timedtext?v=AAA&lang=en");
+  await new Promise((r) => setTimeout(r, 15));
+  tick();
+  const visibleBox = window.document.querySelector("#qt-subtitle");
+  assert.ok(visibleBox, "subtitle box rendered before navigation");
+  assert.equal(visibleBox.style.display, "block");
+
   window.document.dispatchEvent(new window.Event("yt-navigate-start"));
   assert.equal(timeouts.size, 0);
   tick();
-  const box = window.document.querySelector("#qt-subtitle");
-  if (box) assert.equal(box.style.display, "none");
+  assert.equal(visibleBox.style.display, "none", "existing box hidden after navigation");
 
   btn.setAttribute("aria-pressed", "false");
   requestCaptions();

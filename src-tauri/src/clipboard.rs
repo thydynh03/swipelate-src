@@ -532,6 +532,10 @@ fn restore_clipboard(saved: Saved) {
 /// does not come back, `text` stays on the clipboard for the user to paste
 /// and the answer is false.
 pub fn replace_in(target: isize, text: &str) -> bool {
+    if platform::clipboard_concealed() {
+        // Never overwrite a concealed secret (password manager item) without a restorable snapshot.
+        return false;
+    }
     let saved = save_clipboard();
     let text = text.to_string();
     if own(|| arboard::Clipboard::new().and_then(|mut c| c.set_text(text))).is_err() {

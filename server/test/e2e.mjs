@@ -94,9 +94,10 @@ check("code reached the mail log", !!code);
 
 const wrong = code === "000000" ? "111111" : "000000";
 let last;
-for (let i = 0; i < 5; i++) last = await call("POST", "/auth/verify", { email, code: wrong });
+for (let i = 0; i < 5; i++) last = await call("POST", "/auth/verify", { email, code: wrong }, undefined, "198.51.100.7");
 check("5 wrong codes lock the code", last.status === 429, last.data?.error);
-check("right code refused after lock", (await call("POST", "/auth/verify", { email, code })).status === 429);
+// Probe from another network so the per-network limiter cannot be what refuses it.
+check("right code refused after lock", (await call("POST", "/auth/verify", { email, code }, undefined, "198.51.100.8")).status === 429);
 
 // A fresh code works once.
 const email2 = `u${Date.now()}@example.com`;
