@@ -71,3 +71,5 @@
 - 2026-12-02 admin redesign: editor rewrites changed six originally LF files to CRLF. Compare raw git blobs before reviewing large diffs; restore LF before merge. The narrow topbar also overflowed for long breadcrumbs; reserve control width and clip the breadcrumb flex item.
 
 - 2026-12-02: Admin drawer close was exposed on desktop by the later icon button display rule. Keep drawer visibility rules after base button styles; constrain grid children and controls with min-width: 0 and width: 100%. Rendered EN regression checks must include generated summaries, errors, and accessible attributes; translate cached label maps at render time.
+
+- 2026-12-02 release rollout: interrupted edits contained Vietnamese replaced by literal question marks. Use UTF-8 file patches and inspect rendered VI/EN strings. Keep an uncertain request ID and payload unchanged for retries, freeze the reason field, and prevent cancel/reselection during submission. D1 and GitHub cannot share a transaction; persist intent and explicit synchronization status, and reconcile interrupted pending requests before another rollout.
