@@ -110,9 +110,8 @@ fn sanitize_chars(text: &str) -> String {
 /// first-line indentation of multi-line text and interior layout; single-line text is fully trimmed.
 fn trim_boundary(text: &str) -> String {
     let mut lines: Vec<&str> = text.split('\n').collect();
-    while lines.first().is_some_and(|l| l.trim().is_empty()) {
-        lines.remove(0);
-    }
+    let first = lines.iter().position(|line| !line.trim().is_empty()).unwrap_or(lines.len());
+    lines.drain(..first);
     while lines.last().is_some_and(|l| l.trim().is_empty()) {
         lines.pop();
     }
