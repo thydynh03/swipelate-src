@@ -1,5 +1,5 @@
 mod text;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::io::Write;
 use std::sync::atomic::AtomicU64;
 
@@ -34,10 +34,68 @@ mod vocab;
 
 use settings::Settings;
 
+const TRANSLATION_CACHE_CAP: usize = 500;
+
+/// Fixed-capacity LRU cache so long-running sessions never grow RAM without bound.
+pub struct BoundedCache<V> {
+    cap: usize,
+    map: HashMap<String, V>,
+    order: VecDeque<String>,
+}
+
+impl<V> BoundedCache<V> {
+    pub fn new(cap: usize) -> Self {
+        Self { cap: cap.max(1), map: HashMap::new(), order: VecDeque::new() }
+    }
+
+    pub fn get(&mut self, key: &str) -> Option<&V> {
+        if !self.map.contains_key(key) {
+            return None;
+        }
+        if let Some(pos) = self.order.iter().position(|k| k == key) {
+            if let Some(k) = self.order.remove(pos) {
+                self.order.push_back(k);
+            }
+        }
+        self.map.get(key)
+    }
+
+    pub fn insert(&mut self, key: String, value: V) {
+        if self.map.contains_key(&key) {
+            self.map.insert(key.clone(), value);
+            if let Some(pos) = self.order.iter().position(|k| k == &key) {
+                self.order.remove(pos);
+            }
+            self.order.push_back(key);
+            return;
+        }
+        while self.map.len() >= self.cap {
+            if let Some(oldest) = self.order.pop_front() {
+                self.map.remove(&oldest);
+            } else {
+                self.map.clear();
+                break;
+            }
+        }
+        self.order.push_back(key.clone());
+        self.map.insert(key, value);
+    }
+
+    pub fn clear(&mut self) {
+        self.map.clear();
+        self.order.clear();
+    }
+
+    #[cfg(test)]
+    pub fn len(&self) -> usize {
+        self.map.len()
+    }
+}
+
 pub struct AppState {
     pub settings: RwLock<Settings>,
     pub popup: Mutex<popup::PopupState>,
-    pub cache: Mutex<HashMap<String, engine::Translation>>,
+    pub cache: Mutex<BoundedCache<engine::Translation>>,
     /// Counts mouse presses; a pending gesture is dropped when it changes.
     pub gesture: AtomicU64,
 }
@@ -83,6 +141,30 @@ mod privacy_tests {
         assert_eq!(std::fs::read(&path).unwrap(), b"safe metadata");
         std::fs::remove_file(path).unwrap();
         std::fs::remove_file(marker).unwrap();
+    }
+
+    #[test]
+    fn bounded_cache_caps_size_and_evicts_least_recently_used() {
+        let mut cache = super::BoundedCache::new(3);
+        cache.insert("a".into(), 1);
+        cache.insert("b".into(), 2);
+        cache.insert("c".into(), 3);
+        // Touch "a" so "b" becomes the least recently used entry.
+        assert_eq!(cache.get("a"), Some(&1));
+        cache.insert("d".into(), 4);
+        assert_eq!(cache.len(), 3);
+        assert_eq!(cache.get("b"), None);
+        assert_eq!(cache.get("a"), Some(&1));
+        assert_eq!(cache.get("c"), Some(&3));
+        assert_eq!(cache.get("d"), Some(&4));
+
+        let mut big = super::BoundedCache::new(super::TRANSLATION_CACHE_CAP);
+        for i in 0..(super::TRANSLATION_CACHE_CAP + 100) {
+            big.insert(format!("k{i}"), i);
+        }
+        assert_eq!(big.len(), super::TRANSLATION_CACHE_CAP);
+        big.clear();
+        assert_eq!(big.len(), 0);
     }
 }
 
@@ -326,6 +408,7 @@ fn save_settings(app: AppHandle, window: tauri::WebviewWindow, mut settings: Set
     *current = settings;
     drop(current);
     app.state::<AppState>().cache.lock().clear();
+    engine::writing::clear_cache();
     let failed = register_hotkeys(&app);
     sync_tray(&app);
     let _ = app.emit("settings-changed", ());
@@ -629,7 +712,7 @@ pub fn run() {
             app.manage(AppState {
                 settings: RwLock::new(loaded),
                 popup: Mutex::new(popup::PopupState::default()),
-                cache: Mutex::new(HashMap::new()),
+                cache: Mutex::new(BoundedCache::new(TRANSLATION_CACHE_CAP)),
                 gesture: AtomicU64::new(0),
             });
             log("started");

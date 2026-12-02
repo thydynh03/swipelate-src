@@ -236,6 +236,36 @@ fn cache() -> &'static Mutex<HashMap<String, Polished>> {
     CACHE.get_or_init(Default::default)
 }
 
+/// Drops all cached polish answers (called when settings change).
+pub fn clear_cache() {
+    cache().lock().clear();
+}
+
+fn cache_key(
+    settings: &Settings,
+    text: &str,
+    source: Option<&str>,
+    previous: Option<&str>,
+    tone: &str,
+    to_lang: &str,
+    order: &[&str],
+) -> String {
+    json!([
+        text,
+        source,
+        previous,
+        tone,
+        to_lang,
+        settings.primary_lang,
+        settings.app_language,
+        order,
+        settings.writing_model,
+        settings.openai_base.trim().trim_end_matches('/'),
+        settings.openai_model,
+    ])
+    .to_string()
+}
+
 /// Polishes `text`, written in `to_lang`. `source` is what the user meant, in
 /// their own language, when `text` is a translation of it.
 /// With `previous`, asks for a wording different from it ("Write it another way").
@@ -252,7 +282,7 @@ pub async fn polish(
     let tone = if TONES.contains(&tone) { tone } else { "fix" };
     let order = engines(settings, tone);
     anyhow::ensure!(!order.is_empty(), NO_ENGINE);
-    let key = json!([text, source, previous, tone, to_lang, settings.primary_lang, settings.app_language, order, settings.writing_model, settings.openai_model]).to_string();
+    let key = cache_key(settings, text, source, previous, tone, to_lang, &order);
     if let Some(hit) = cache().lock().get(&key) {
         return Ok(hit.clone());
     }
@@ -314,6 +344,28 @@ mod tests {
         assert_eq!(text, "Could you send me the report?");
         assert_eq!(changes, vec![Change { from: "send to me".into(), to: "send me".into(), why: "no \"to\"".into() }]);
         assert_eq!(warning, None);
+    }
+
+    #[test]
+    fn cache_key_includes_openai_base_and_clear_cache_empties_entries() {
+        let mut s1 = Settings {
+            openai_base: "http://localhost:11434/v1".into(),
+            openai_model: "gemma3".into(),
+            ..Default::default()
+        };
+        let mut s2 = s1.clone();
+        s2.openai_base = "http://127.0.0.1:1234/v1".into();
+        let k1 = cache_key(&s1, "Hello", None, None, "fix", "en", &["openai"]);
+        let k2 = cache_key(&s2, "Hello", None, None, "fix", "en", &["openai"]);
+        assert_ne!(k1, k2);
+
+        s1.openai_base = "http://localhost:11434/v1/".into();
+        assert_eq!(k1, cache_key(&s1, "Hello", None, None, "fix", "en", &["openai"]));
+
+        cache().lock().insert(k1.clone(), Polished { text: "Hi".into(), ..Default::default() });
+        assert!(cache().lock().contains_key(&k1));
+        clear_cache();
+        assert!(!cache().lock().contains_key(&k1));
     }
 
     #[test]
