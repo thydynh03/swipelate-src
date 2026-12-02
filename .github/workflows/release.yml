@@ -197,14 +197,9 @@ jobs:
           if [ -z "$GH_TOKEN" ]; then
             echo "::error::Secret RELEASE_TOKEN is missing (docs/private-source.md)"; exit 1
           fi
-          release_flags=()
-          if [[ "$TAG" == *-* ]]; then
-            release_flags=(--prerelease --latest=false)
-          fi
+          release_flags=(--prerelease --latest=false)
           if gh release view "$TAG" >/dev/null 2>&1; then
-            if [[ "$TAG" == *-* ]]; then
-              gh release edit "$TAG" --prerelease --latest=false
-            fi
+            gh release edit "$TAG" --prerelease --latest=false
             gh release upload "$TAG" out/* --clobber
           else
             # The tag is created on the public repository's main (README only), so the
