@@ -20,12 +20,14 @@ class TranslateView extends StatefulWidget {
     required this.shared,
     required this.onReply,
     required this.preferences,
+    this.imagePicker,
   });
   final SwipelateApi api;
   final Map<String, String> languages;
   final Json? shared;
   final ValueChanged<String> onReply;
   final SharedPreferences preferences;
+  final ImagePicker? imagePicker;
   @override
   State<TranslateView> createState() => _TranslateViewState();
 }
@@ -34,7 +36,7 @@ class _TranslateViewState extends State<TranslateView>
     with WidgetsBindingObserver {
   final _input = TextEditingController();
   TextEditingValue _lastEdit = TextEditingValue.empty;
-  final _picker = ImagePicker();
+  late final _picker = widget.imagePicker ?? ImagePicker();
   late final _session = TranslationSession(widget.api, widget.preferences);
   @override
   void initState() {
@@ -166,6 +168,20 @@ class _TranslateViewState extends State<TranslateView>
         maxHeight: 3600,
       );
       if (file != null && mounted) await _image(file.path);
+    } on PlatformException catch (error) {
+      if (mounted) {
+        showAppToast(
+          context,
+          source == ImageSource.camera &&
+                  {
+                    'camera_access_denied',
+                    'camera_access_denied_without_prompt',
+                    'camera_access_restricted',
+                  }.contains(error.code)
+              ? 'Chưa có quyền camera. Mở Cài đặt hệ thống > Swipelate > Quyền để cho phép camera, hoặc chọn ảnh từ thư viện.'
+              : 'Không mở được ảnh. Hãy chọn lại.',
+        );
+      }
     } on Exception {
       if (mounted) showAppToast(context, 'Không mở được ảnh. Hãy chọn lại.');
     }

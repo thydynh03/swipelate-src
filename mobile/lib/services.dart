@@ -66,6 +66,19 @@ class SwipelateApi {
           404,
         );
       }
+      // Classify status before decoding: proxies can return HTML or an empty body.
+      if (response.statusCode == 429) {
+        throw const ApiError(
+          'Đã hết hạn mức dịch trực tuyến 20.000 ký tự/ngày hoặc gửi quá nhiều yêu cầu. Hãy thử lại sau. Dùng gói offline Anh – Việt đã tải; nếu chưa có, mở Cài đặt để tải khi có mạng.',
+          429,
+        );
+      }
+      if (response.statusCode >= 500) {
+        throw ApiError(
+          'Máy chủ đang tạm ngưng. Hãy thử lại sau.',
+          response.statusCode,
+        );
+      }
       final decoded = jsonDecode(utf8.decode(response.bodyBytes)) as Json;
       if (response.statusCode >= 400) {
         throw ApiError(
@@ -77,7 +90,9 @@ class SwipelateApi {
     } on ApiError {
       rethrow;
     } on Exception {
-      throw const ApiError('Không kết nối được dịch vụ. Hãy thử lại.');
+      throw const ApiError(
+        'Không kết nối được dịch vụ. Kiểm tra kết nối mạng rồi thử lại.',
+      );
     }
   }
 
@@ -144,9 +159,12 @@ class SwipelateApi {
       }
       try {
         return await _offline(items, source, target);
-      } on ApiError {
+      } on ApiError catch (offlineError) {
         if (error.status == 404) throw error;
-        rethrow;
+        throw ApiError(
+          '${error.message}\n${offlineError.message}',
+          error.status,
+        );
       } on Exception {
         throw error;
       }
