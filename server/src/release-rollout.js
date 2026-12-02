@@ -1,0 +1,104 @@
+import { json, readJson, sha256 } from "./util.js";
+import { adminOnly } from "./admin.js";
+import { missingTable } from "./plans.js";
+import { validTag } from "./device-release.js";
+
+const ROOT = "https://api.github.com/repos/thydynh03/swipelate/releases";
+const required = ["Swipelate-Setup-x64.exe", "Swipelate-macOS-AppleSilicon.dmg", "SHA256SUMS.txt"];
+let cache;
+const reply = (body, status = 200) => {
+ const r = json(body, status); r.headers.set("cache-control", "no-store"); return r;
+};
+async function github(path, token, body) {
+ const r = await fetch(ROOT + path, {
+   method: body ? "PATCH" : "GET", redirect: "error", signal: AbortSignal.timeout(15000),
+   headers: {"User-Agent": "Swipelate-release-admin", Accept: "application/vnd.github+json",
+     "X-GitHub-Api-Version": "2022-11-28", ...(token ? {Authorization: `Bearer ${token}`} : {}),
+     ...(body ? {"Content-Type": "application/json"} : {})},
+   ...(body ? {body: JSON.stringify(body)} : {})
+ });
+ if (r.status === 404 && path === "/latest") return null;
+ if (!r.ok) throw new Error("GitHub unavailable");
+ return r.json();
+}
+function summary(r, latest) {
+ const assets = (r.assets || []).filter(a => a.size > 0).map(a => a.name);
+ return {tag: r.tag_name, date: r.published_at, prerelease: !!r.prerelease,
+   latest: r.id === latest?.id, assets, signature: assets.includes("SHA256SUMS.txt.sig"),
+   ready: required.every(a => assets.includes(a))};
+}
+export const list = adminOnly(async (_request, env) => {
+ let stable = null, editable = true, audit = [];
+ try {
+   stable = (await env.DB.prepare("SELECT tag FROM release_rollout WHERE id=1").first())?.tag || null;
+   audit = (await env.DB.prepare("SELECT a.*, COALESCE(r.status,'pending') AS status FROM release_rollout_audit a LEFT JOIN release_rollout_result r USING(request_id) ORDER BY a.id DESC LIMIT 50").all()).results;
+ } catch(e) { if (!missingTable(e)) throw e; editable = false; }
+ try {
+   if (!cache || cache.until < Date.now()) {
+     const [releases, latest] = await Promise.all([github("?per_page=30"), github("/latest")]);
+     cache = {until: Date.now() + 30000, releases: releases.filter(r => !r.draft && validTag(r.tag_name)).map(r => summary(r, latest))};
+   }
+   return reply({stable, editable, github_enabled: !!env.GITHUB_RELEASE_TOKEN, releases: cache.releases, audit});
+ } catch { return reply({stable, editable, github_enabled: !!env.GITHUB_RELEASE_TOKEN, releases: [], audit, error: "GitHub unavailable"}); }
+});
+function older(a, b) {
+ const parts = tag => tag.slice(1).split(/\.|-beta\./).map(BigInt);
+ const x = parts(a), y = parts(b);
+ for (let i = 0; i < 3; i++) { if (x[i] !== y[i]) return x[i] < y[i]; }
+ if (x.length !== y.length) return x.length > y.length;
+ return x.length === 4 && x[3] < y[3];
+}
+export const save = adminOnly(async (request, env) => {
+ const b = await readJson(request, 2048);
+ if (!validTag(b?.tag) || !["promote", "rollback"].includes(b?.action) ||
+   typeof b?.reason !== "string" || !b.reason.trim() || b.reason.trim().length > 500 ||
+   !/^[A-Za-z0-9_-]{16,100}$/.test(b?.request_id || "")) return reply({error: "Invalid tag, action, reason or request ID"}, 400);
+ const actor = await sha256(request.headers.get("authorization").slice(7).trim()), reason = b.reason.trim();
+ try {
+   const previous = await env.DB.prepare("SELECT a.*, COALESCE(r.status,'pending') AS status FROM release_rollout_audit a LEFT JOIN release_rollout_result r USING(request_id) WHERE a.request_id=?").bind(b.request_id).first();
+   if (previous) {
+     if (previous.actor !== actor || previous.action !== b.action || previous.after_value !== b.tag || previous.reason !== reason)
+       return reply({error: "Request ID conflict"}, 409);
+     return reply({ok: true, tag: b.tag, github_status: previous.status});
+   }
+   if (b.action === "rollback") {
+     const current = (await env.DB.prepare("SELECT tag FROM release_rollout WHERE id=1").first())?.tag;
+     let baseline = current;
+     if (!baseline) {
+       try { baseline = (await github("/latest"))?.tag_name; }
+       catch { return reply({error: "GitHub unavailable"}, 502); }
+     }
+     if (!validTag(baseline) || !older(b.tag, baseline)) return reply({error: "Rollback requires an older release"}, 400);
+   }
+   let release;
+   try { release = await github("/tags/" + encodeURIComponent(b.tag)); }
+   catch { return reply({error: "GitHub unavailable"}, 502); }
+   if (release.draft || release.tag_name !== b.tag || !Number.isSafeInteger(release.id) || !summary(release).ready)
+     return reply({error: "Release or required assets missing"}, 400);
+   const result = await env.DB.prepare(
+     "INSERT INTO release_rollout_audit(request_id,actor,action,reason,before_value,after_value,github,at) " +
+     "VALUES(?,?,?,?,COALESCE((SELECT tag FROM release_rollout WHERE id=1),''),?,?,?) ON CONFLICT(request_id) DO NOTHING"
+   ).bind(b.request_id, actor, b.action, reason, b.tag, env.GITHUB_RELEASE_TOKEN ? 1 : 0, Date.now()).run();
+   // Only the insertion winner may perform the external side effect.
+   if (!result.meta.changes) {
+     const row = await env.DB.prepare("SELECT * FROM release_rollout_audit WHERE request_id=?").bind(b.request_id).first();
+     if (row.actor !== actor || row.action !== b.action || row.after_value !== b.tag || row.reason !== reason)
+       return reply({error: "Request ID conflict"}, 409);
+     return reply({ok: true, tag: b.tag, github_status: "pending"});
+   }
+   let status = "manual";
+   if (env.GITHUB_RELEASE_TOKEN) {
+     try {
+       const updated = await github("/" + release.id, env.GITHUB_RELEASE_TOKEN, {prerelease: false, make_latest: "true"});
+       status = updated.id === release.id && updated.prerelease === false ? "synced" : "failed";
+     } catch { status = "failed"; }
+   }
+   await env.DB.prepare("INSERT INTO release_rollout_result(request_id,status,at) VALUES(?,?,?)").bind(b.request_id, status, Date.now()).run();
+   cache = null;
+   return reply({ok: true, tag: b.tag, github_status: status});
+ } catch(e) {
+   if (missingTable(e)) return reply({error: "Apply server/release-rollout.sql first"}, 503);
+   if (String(e.message).includes("rollout pending")) return reply({error: "Another rollout is pending"}, 409);
+   return reply({error: "Rollout storage unavailable; check audit before retrying"}, 503);
+ }
+});

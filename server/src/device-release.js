@@ -24,6 +24,10 @@ export async function channel(request, env) {
  if (!validId(id)) return reply({});
  try {
    const row = await env.DB.prepare("SELECT tag FROM device_release WHERE device_id = ?").bind(id).first();
+   if (validTag(row?.tag)) return reply({tag: row.tag});
+ } catch(e) { if (!missingTable(e)) return reply({}); }
+ try {
+   const row = await env.DB.prepare("SELECT tag FROM release_rollout WHERE id=1").first();
    return reply(validTag(row?.tag) ? {tag: row.tag} : {});
  } catch { return reply({}); }
 }

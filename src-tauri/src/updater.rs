@@ -83,6 +83,7 @@ fn valid_tag(tag: &str) -> bool {
         .is_some_and(|n| !n.is_empty() && n.bytes().all(|c| c.is_ascii_digit())))
 }
 
+/// Device overrides and global stable both arrive as a server-authorized tag.
 fn channel_tag(value: Option<&Value>) -> Option<String> {
     value?.get("tag")?.as_str().filter(|tag| valid_tag(tag)).map(str::to_string)
 }
@@ -533,6 +534,18 @@ mod tests {
         assert!(is_newer("0.1.43-beta.10", "0.1.43-beta.2"));
         assert!(!is_newer("0.1.43-beta.1", "0.1.43"));
         assert!(!is_newer("invalid", "0.1.43"));
+    }
+
+    #[test]
+    fn global_stable_uses_server_authorized_rollback() {
+        let response = serde_json::json!({"tag":"v0.1.42"});
+        let tag = channel_tag(Some(&response)).unwrap();
+        let release = serde_json::json!({"tag_name":tag,"assets":[{"name":ASSET,"browser_download_url":"https://d/setup"}]});
+        assert!(!info_from_release(&release, "0.1.43").available);
+        let selected = assigned_info(&release, "0.1.43", &tag).unwrap();
+        assert!(selected.assigned);
+        assert_eq!(selected.available, !ASSET.is_empty());
+        assert!(!assigned_info(&release, "0.1.42", &tag).unwrap().available);
     }
 
     #[test]

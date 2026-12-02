@@ -9,6 +9,7 @@ import { mobileLanguages, mobileTranslate } from "./mobile.js";
 import { checkout, webhook } from "./billing.js";
 import * as admin from "./admin.js";
 import * as deviceRelease from "./device-release.js";
+import * as releaseRollout from "./release-rollout.js";
 import * as proAdmin from "./pro-admin.js";
 import { publicPlans, listPlans, savePlan, extrasAudit, signOutDevices } from "./plans.js";
 import { health } from "./ai-health.js";
@@ -78,6 +79,8 @@ const isMobilePolishPath = (path) => path === "/v1/mobile/polish" || path.starts
 
 const ROUTES = {
   "GET /update/channel": deviceRelease.channel,
+  "GET /admin/releases": releaseRollout.list,
+  "POST /admin/release-rollout": releaseRollout.save,
   "GET /admin/device-release": deviceRelease.list,
   "POST /admin/device-release": deviceRelease.save,
   "POST /admin/pro/sign-out-devices": signOutDevices,
