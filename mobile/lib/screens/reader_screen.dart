@@ -13,6 +13,7 @@ import '../services.dart';
 import '../services/reader_cache.dart';
 import '../theme/tokens.dart';
 import '../widgets/translation_attribution.dart';
+import '../widgets/offline_notice.dart';
 
 const _storyPath = 'assets/story/index.html';
 const _panelPath = 'assets/story/panel.png';
@@ -84,6 +85,7 @@ class _ReaderViewState extends State<ReaderView> {
   int _pageProgress = 0;
   bool _configuring = false, _translating = false;
   final _translatedIds = <String>{};
+  bool _hasOffline = false;
   OcrScript _script = OcrScript.japanese;
 
   bool get _supported =>
@@ -113,6 +115,7 @@ class _ReaderViewState extends State<ReaderView> {
               _loaded = false;
               _pageProgress = 0;
               _translatedIds.clear();
+              _hasOffline = false;
               _chapter = null;
               _enabled = false;
               _error = null;
@@ -286,7 +289,10 @@ class _ReaderViewState extends State<ReaderView> {
         );
         for (final (index, translation) in translations.indexed) {
           final (key, item) = texts[index];
-          updates[key] = {'text': translation.text};
+          updates[key] = {
+            'text': translation.text,
+            'offline': translation.offline,
+          };
           results.add({...item, ...updates[key]!});
         }
       }
@@ -350,11 +356,12 @@ class _ReaderViewState extends State<ReaderView> {
         'window.swipelateReader?.render(${jsonEncode(results)})',
       );
       if (mounted && revision == _revision) {
-        setState(
-          () => _translatedIds.addAll(
+        setState(() {
+          _hasOffline |= results.any((r) => r['offline'] == true);
+          _translatedIds.addAll(
             results.map((r) => r['id']).whereType<String>(),
-          ),
-        );
+          );
+        });
       }
     }
   }
@@ -431,6 +438,7 @@ class _ReaderViewState extends State<ReaderView> {
             target: 'vi',
           );
           return {
+            'offline': translated.any((result) => result.offline),
             'regions': [
               for (final (index, region) in selected.indexed)
                 region.toJson(translated[index].text),
@@ -577,6 +585,7 @@ class _ReaderViewState extends State<ReaderView> {
             ),
           ),
         if (_enabled && _bilingual) const TranslationAttribution(),
+        if (_enabled && _bilingual && _hasOffline) const OfflineNotice(),
         if (_imageAttempts.failed.isNotEmpty)
           TextButton(
             onPressed: () async {

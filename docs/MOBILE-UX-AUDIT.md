@@ -61,3 +61,9 @@
 Ảnh 200% của ba tab và settings: `mobile-ux-c/final-{light,dark}-200-*.png`. [Kết quả trả về app nguồn](mobile-ux-c/final-process-result.png), [readonly](mobile-ux-c/final-light-quick-readonly.png), [copy](mobile-ux-c/final-light-copy-toast.png), [mở trong app giữ văn bản nguồn](mobile-ux-c/final-open-in-app.png). OCR ảnh thử nhận đúng hai vùng chữ; đã mở app từ sheet và xác nhận bản dịch. Ảnh không có tiền tố `final-` là bằng chứng trung gian giữ từ phiên trước, có thể chưa chứa các sửa cuối.
 
 Giới hạn: semantics/touch target được kiểm tra tự động; chưa nghe và duyệt bằng TalkBack thật, chưa xác nhận âm thanh TTS, iOS, landscape hay hiệu năng production. Không tải lại model, không gửi OTP và không thay engine/server.
+
+## Completed C4/C6 (2026-12-02)
+
+- C4: tone chips, labeled before/after comparison, copy and apply to draft. Initial requested language is honored. A late polish POST 404 switches to feature-off guidance, keeps the draft and permits availability retry without prompting another login.
+- C6: Anh-Viet pack size is explicitly approximate (30 MB), with download activity, ready state, delete confirmation and retry after failures. English is built into ML Kit; only the Vietnamese remote model is managed. Shared results, reader cache and writing back-translation display offline notices. Online translation remains the first attempt and resumes on the next successful request.
+- Validation: flutter analyze clean; flutter test 32 passed. C4 widgets cover tone payload, comparison, clipboard, apply and 404 recovery. C6 widgets/native-channel mocks cover 200% text in both themes, download/delete/cancel/retry, network fallback, recovery and cached reader notices; service tests cover quota/outage, missing packs and unsupported languages. No new emulator screenshots, real model downloads or live polish calls in this session.

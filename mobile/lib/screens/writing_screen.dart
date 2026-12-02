@@ -13,6 +13,7 @@ import '../widgets/copy_result.dart';
 import '../widgets/language_button.dart';
 import '../widgets/translation_attribution.dart';
 import '../widgets/app_components.dart';
+import '../widgets/offline_notice.dart';
 
 const _sessionKey = 'swipelate_pro_session';
 const _tones = {
@@ -60,6 +61,7 @@ class _WritingViewState extends State<WritingView> {
   String _language = 'en', _tone = 'polite';
   String _before = '';
   int _meaningGeneration = 0;
+  bool _meaningOffline = false;
   int? _remaining;
   bool? _available;
 
@@ -315,7 +317,10 @@ class _WritingViewState extends State<WritingView> {
         target: 'vi',
       );
       if (mounted && generation == _meaningGeneration) {
-        setState(() => _meaning = translated.single.text);
+        setState(() {
+          _meaning = translated.single.text;
+          _meaningOffline = translated.single.offline;
+        });
       }
     } on ApiError catch (error) {
       if (mounted && generation == _meaningGeneration) {
@@ -614,7 +619,10 @@ class _WritingViewState extends State<WritingView> {
       if (_meaning != null) ...[
         const SizedBox(height: AppSpacing.md),
         const Text('Nghĩa tiếng Việt', style: AppTypography.emphasis),
-        const TranslationAttribution(),
+        if (_meaningOffline)
+          const OfflineNotice()
+        else
+          const TranslationAttribution(),
         SelectableText(_meaning!),
       ],
       Wrap(
