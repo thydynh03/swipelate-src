@@ -1,0 +1,6 @@
+# Copy to key.properties locally. Never commit that file or a keystore.
+# Absolute path with forward slashes, or relative to mobile/android/.
+storeFile=C:/Users/YOUR_NAME/swipelate-keys/upload-keystore.jks
+storePassword=REPLACE_LOCALLY
+keyAlias=upload
+keyPassword=REPLACE_LOCALLY
