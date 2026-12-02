@@ -1,6 +1,16 @@
 // Lets the flashcard page open without a network once it has been visited.
-const CACHE = "qt-learn-v2";
-const FILES = ["learn.html", "assets/learn.js", "assets/learn.css", "assets/site.css?v=0.1.43", "assets/theme-i18n.js?v=0.1.43", "assets/icon.svg", "assets/icon-256.png", "learn.webmanifest"];
+const CACHE = "qt-learn-v3";
+const FILES = [
+  "learn.html",
+  "assets/learn.js?v=0.1.44",
+  "assets/learn.css?v=0.1.44",
+  "assets/site.css?v=0.1.44",
+  "assets/theme-i18n.js?v=0.1.44",
+  "assets/stats-config.js?v=0.1.44",
+  "assets/icon.svg",
+  "assets/icon-256.png",
+  "learn.webmanifest",
+];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(FILES)));
@@ -8,7 +18,15 @@ self.addEventListener("install", (event) => {
 });
 
 self.addEventListener("activate", (event) => {
-  event.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((key) => key.startsWith("qt-learn-") && key !== CACHE).map((key) => caches.delete(key)))));
+  event.waitUntil(
+    caches.keys().then((keys) =>
+      Promise.all(
+        keys
+          .filter((key) => key.startsWith("qt-learn-") && key !== CACHE)
+          .map((key) => caches.delete(key)),
+      ),
+    ),
+  );
   self.clients.claim();
 });
 

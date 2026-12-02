@@ -1,18 +1,84 @@
 // Flashcards for words saved in Swipelate. Cards arrive in the link (#d=…) from
-// the desktop app (src/deck.ts packs them) and live in this browser's localStorage.
+// the desktop app (src/deck.ts packs them) or via optional account sync, and live
+// in this browser's localStorage for full offline use.
 (() => {
   const KEY = "qt-deck-v1";
+  const AUTH_KEY = "qt-sync-auth";
+  const DEVICE_KEY = "qt-sync-device";
   const NEW_PER_DAY = 20;
+  const LIST_PAGE = 60;
   const DAY = 86400000;
+  const DEFAULT_API = "https://quick-translate-stats.request-desk.workers.dev";
   const $ = (id) => document.getElementById(id);
   const isEn = () => window.SwipelateI18n?.getActiveLang?.() === "en";
+  const apiBase = () => (window.QT_STATS_URL || DEFAULT_API).replace(/\/$/, "");
+  const round1 = (n) => Math.round(n * 10) / 10;
+  const round2 = (n) => Math.round(n * 100) / 100;
 
   // ------------------------------------------------------------ storage
-  const blank = () => ({ cards: {}, removed: [], days: [], reverse: false, fresh: { day: "", count: 0 } });
+  const blank = () => ({
+    cards: {},
+    removed: [],
+    tombstones: {},
+    days: [],
+    stats: {},
+    reverse: false,
+    fresh: { day: "", count: 0 },
+    lastSyncAt: 0,
+  });
+
   let db = blank();
   try {
-    db = { ...blank(), ...JSON.parse(localStorage.getItem(KEY) || "{}") };
+    const raw = JSON.parse(localStorage.getItem(KEY) || "{}");
+    db = { ...blank(), ...raw };
+    if (!db.cards || typeof db.cards !== "object") db.cards = {};
+    if (!Array.isArray(db.removed)) db.removed = [];
+    if (!db.tombstones || typeof db.tombstones !== "object") db.tombstones = {};
+    if (!Array.isArray(db.days)) db.days = [];
+    if (!db.stats || typeof db.stats !== "object") db.stats = {};
+    if (!db.fresh || typeof db.fresh !== "object") db.fresh = { day: "", count: 0 };
   } catch {}
+
+  const keyOf = (c) => `${String(c.to || "").trim().toLowerCase()}|${String(c.front || "").trim().toLowerCase()}`;
+  const today = () => new Date().toLocaleDateString("sv");
+
+  // Normalize any pre-existing cards loaded from legacy localStorage
+  {
+    const normalized = {};
+    for (const card of Object.values(db.cards)) {
+      if (!card || typeof card.front !== "string" || !card.front.trim()) continue;
+      const k = keyOf(card);
+      const added = card.created_at || card.added || Date.now();
+      normalized[k] = {
+        front: card.front,
+        back: card.back || "",
+        detail: card.detail || "",
+        from: card.from || "",
+        to: card.to || "",
+        added,
+        created_at: added,
+        updated_at: card.updated_at || added,
+        deleted_at: card.deleted_at ?? null,
+        srs: normalizeSrs(card.srs),
+        dirty: Boolean(card.dirty),
+      };
+    }
+    db.cards = normalized;
+  }
+
+  function normalizeSrs(srs) {
+    if (!srs || typeof srs !== "object") return null;
+    return {
+      algo: "sm2",
+      reps: Number(srs.reps) || 0,
+      ivl: Number(srs.ivl) || 0,
+      ease: Number(srs.ease) || 2.5,
+      due: Number(srs.due) || 0,
+      lapses: Number(srs.lapses) || 0,
+      last_reviewed_at: Number(srs.last_reviewed_at) || 0,
+    };
+  }
+
   const save = () => {
     try {
       localStorage.setItem(KEY, JSON.stringify(db));
@@ -20,20 +86,65 @@
       toast(isEn() ? "Cannot save progress (storage blocked)." : "Không lưu được tiến độ (trình duyệt chặn bộ nhớ).");
     }
   };
-  const keyOf = (c) => `${c.to}|${c.front.trim().toLowerCase()}`;
-  const today = () => new Date().toLocaleDateString("sv");
+
+  function getAuth() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(AUTH_KEY) || "null");
+      if (parsed && typeof parsed.token === "string" && parsed.token.length >= 20) return parsed;
+    } catch {}
+    return null;
+  }
+
+  function setAuth(auth) {
+    try {
+      if (auth) localStorage.setItem(AUTH_KEY, JSON.stringify(auth));
+      else localStorage.removeItem(AUTH_KEY);
+    } catch {}
+  }
+
+  function getDeviceId() {
+    try {
+      let id = localStorage.getItem(DEVICE_KEY);
+      if (!id) {
+        id = crypto?.randomUUID ? crypto.randomUUID() : `web-${Math.random().toString(36).slice(2)}-${Date.now().toString(36)}`;
+        localStorage.setItem(DEVICE_KEY, id);
+      }
+      return id;
+    } catch {
+      return "web-pwa";
+    }
+  }
+
+  function shuffle(items) {
+    const arr = [...items];
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    return arr;
+  }
 
   /** Adds new cards and updates the text of known ones; review progress is kept. */
   function merge(rows) {
     let added = 0;
+    const now = Date.now();
     for (const [front, back, detail = "", from = "", to = ""] of rows) {
       if (!front) continue;
       const card = { front, back, detail, from, to };
       const key = keyOf(card);
-      if (db.removed.includes(key)) continue; // deleted on the phone; scanning again keeps it deleted
+      if (db.removed.includes(key) || db.tombstones[key]) continue;
       const old = db.cards[key];
       if (!old) added++;
-      db.cards[key] = { ...card, added: old?.added ?? Date.now(), srs: old?.srs ?? null };
+      const created = old?.created_at ?? old?.added ?? now;
+      db.cards[key] = {
+        ...card,
+        added: created,
+        created_at: created,
+        updated_at: now,
+        deleted_at: null,
+        srs: old?.srs ?? null,
+        dirty: true,
+      };
     }
     save();
     return added;
@@ -49,22 +160,80 @@
   }
 
   // ---------------------------------------------------- spaced repetition
-  /** Simplified SM-2. Returns the new state for grade 0 (forgot) … 3 (easy). */
+  /** Canonical SM-2 matching docs/flashcard-spec.md & shared/flashcard-vectors.json. */
   function next(srs, grade, now = Date.now()) {
-    const s = srs ?? { reps: 0, ivl: 0, ease: 2.5 };
-    let { reps, ivl, ease } = s;
-    if (grade === 0) return { reps: 0, ivl: 0, ease: Math.max(1.3, ease - 0.2), due: now + 60000 };
-    if (grade === 1) {
-      ivl = Math.max(1, ivl * 1.2);
-      ease = Math.max(1.3, ease - 0.15);
-    } else if (grade === 2) {
-      ivl = reps === 0 ? 1 : reps === 1 ? 3 : ivl * ease;
-    } else {
-      ivl = reps === 0 ? 4 : Math.max(ivl * ease * 1.3, 4);
-      ease += 0.15;
+    const reps = srs?.reps ?? 0;
+    let ivl = srs?.ivl ?? 0;
+    let ease = srs?.ease ?? 2.5;
+    const lapses = srs?.lapses ?? 0;
+
+    if (grade === 0) {
+      return {
+        algo: "sm2",
+        reps: 0,
+        ivl: 0,
+        ease: round2(Math.max(1.3, ease - 0.2)),
+        due: now + 60000,
+        lapses: lapses + 1,
+        last_reviewed_at: now,
+      };
     }
-    ivl = Math.round(ivl * 10) / 10;
-    return { reps: reps + 1, ivl, ease, due: now + ivl * DAY };
+    if (grade === 1) {
+      ivl = round1(Math.max(1, ivl * 1.2));
+      ease = round2(Math.max(1.3, ease - 0.15));
+    } else if (grade === 2) {
+      ivl = reps === 0 ? 1 : reps === 1 ? 3 : round1(ivl * ease);
+      ease = round2(ease);
+    } else {
+      ivl = reps === 0 ? 4 : round1(Math.max(ivl * ease * 1.3, 4));
+      ease = round2(ease + 0.15);
+    }
+    return {
+      algo: "sm2",
+      reps: reps + 1,
+      ivl,
+      ease,
+      due: now + Math.round(ivl * DAY),
+      lapses,
+      last_reviewed_at: now,
+    };
+  }
+
+  function mergeSrs(a, b) {
+    if (!a) return b ?? null;
+    if (!b) return a;
+    if (b.last_reviewed_at !== a.last_reviewed_at) {
+      return b.last_reviewed_at > a.last_reviewed_at ? b : a;
+    }
+    if (b.reps !== a.reps) return b.reps > a.reps ? b : a;
+    return b.lapses > a.lapses ? b : a;
+  }
+
+  function mergeCard(local, remote) {
+    const remoteWinsText =
+      remote.updated_at > local.updated_at ||
+      (remote.updated_at === local.updated_at &&
+        remote.deleted_at != null &&
+        (local.deleted_at == null || remote.deleted_at > local.deleted_at));
+    const winner = remoteWinsText ? remote : local;
+    const created_at =
+      local.created_at > 0 && remote.created_at > 0
+        ? Math.min(local.created_at, remote.created_at)
+        : local.created_at || remote.created_at;
+    return {
+      key: winner.key || keyOf(winner),
+      front: winner.front,
+      back: winner.back,
+      detail: winner.detail || "",
+      from: winner.from || "",
+      to: winner.to || "",
+      added: created_at,
+      created_at,
+      updated_at: Math.max(local.updated_at || 0, remote.updated_at || 0),
+      deleted_at: winner.deleted_at ?? null,
+      srs: mergeSrs(local.srs, remote.srs),
+      dirty: false,
+    };
   }
 
   const label = (srs) => {
@@ -74,7 +243,7 @@
     return srs.ivl === 0 ? "<1 phút" : srs.ivl < 30 ? `${Math.round(srs.ivl)} ngày` : `${Math.round(srs.ivl / 30)} tháng`;
   };
 
-  const all = () => Object.values(db.cards);
+  const all = () => Object.values(db.cards).filter((c) => !c.deleted_at);
   const isDue = (c) => c.srs && c.srs.due <= Date.now();
   function newLeft() {
     if (db.fresh.day !== today()) db.fresh = { day: today(), count: 0 };
@@ -83,19 +252,69 @@
 
   // ----------------------------------------------------------------- views
   const views = ["home", "study", "quiz", "done"];
-  const show = (id) => views.forEach((v) => ($(v).hidden = v !== id));
+  const show = (id) => views.forEach((v) => { const el = $(v); if (el) el.hidden = v !== id; });
 
   function toast(text) {
     const t = $("toast");
+    if (!t) return;
     t.textContent = text;
     t.hidden = false;
   }
 
+  function recordDailyStat({ reviewed = 0, correct = 0, newLearned = 0 }) {
+    const d = today();
+    const cur = db.stats[d] || { day: d, reviewed: 0, correct: 0, new_learned: 0, updated_at: 0 };
+    db.stats[d] = {
+      day: d,
+      reviewed: cur.reviewed + reviewed,
+      correct: cur.correct + correct,
+      new_learned: cur.new_learned + newLearned,
+      updated_at: Date.now(),
+    };
+  }
+
+  function studiedDaysSet() {
+    const set = new Set(db.days);
+    for (const [day, st] of Object.entries(db.stats || {})) {
+      if ((st?.reviewed || 0) > 0) set.add(day);
+    }
+    return set;
+  }
+
   function streak() {
-    const days = new Set(db.days);
+    const days = studiedDaysSet();
     let n = 0;
     for (let d = new Date(); days.has(d.toLocaleDateString("sv")); d = new Date(d - DAY)) n++;
     return n;
+  }
+
+  let listLimit = LIST_PAGE;
+
+  function renderSyncBox() {
+    const auth = getAuth();
+    const outBox = $("sync-logged-out");
+    const inBox = $("sync-logged-in");
+    if (!outBox || !inBox) return;
+    outBox.hidden = Boolean(auth);
+    inBox.hidden = !auth;
+    if (auth) {
+      $("sync-account-email").textContent = auth.email || "";
+      const last = $("sync-last");
+      if (last) {
+        last.textContent = db.lastSyncAt
+          ? (isEn()
+            ? `· synced ${new Date(db.lastSyncAt).toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" })}`
+            : `· đồng bộ lúc ${new Date(db.lastSyncAt).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })}`)
+          : "";
+      }
+    }
+  }
+
+  function setSyncStatus(msg) {
+    const el = $("sync-status");
+    if (!el) return;
+    el.textContent = msg;
+    el.hidden = !msg;
   }
 
   function home() {
@@ -110,37 +329,60 @@
       : (db.reverse ? "Mặt trước: bản dịch" : "Mặt trước: từ gốc");
     const s = streak();
     $("streak").textContent = s ? `🔥 ${s} ${isEn() ? "days" : "ngày"}` : "";
+    renderSyncBox();
     renderList();
     show("home");
   }
 
   function renderList() {
-    const needle = $("search").value.trim().toLowerCase();
+    const needle = ($("search")?.value || "").trim().toLowerCase();
     const list = $("list");
     list.replaceChildren();
     const cards = all()
       .filter((c) => !needle || `${c.front}\n${c.back}`.toLowerCase().includes(needle))
-      .sort((a, b) => b.added - a.added);
-    for (const card of cards.slice(0, 300)) {
+      .sort((a, b) => (b.added || b.created_at || 0) - (a.added || a.created_at || 0));
+    const visible = cards.slice(0, listLimit);
+    for (const card of visible) {
       const li = document.createElement("li");
       const text = document.createElement("div");
       const front = document.createElement("p");
       front.textContent = card.front;
       const back = document.createElement("small");
-      back.textContent = card.back + (card.srs ? (isEn() ? ` · review in ${label(card.srs)}` : ` · ôn lại sau ${label(card.srs)}`) : (isEn() ? " · not studied" : " · chưa học"));
+      back.textContent =
+        card.back +
+        (card.srs
+          ? (isEn() ? ` · review in ${label(card.srs)}` : ` · ôn lại sau ${label(card.srs)}`)
+          : (isEn() ? " · not studied" : " · chưa học"));
       text.append(front, back);
       const del = document.createElement("button");
+      del.type = "button";
       del.textContent = "×";
       del.setAttribute("aria-label", isEn() ? `Delete ${card.front}` : `Xoá ${card.front}`);
       del.onclick = () => {
         if (!confirm(isEn() ? `Delete card "${card.front}"?` : `Xoá thẻ "${card.front}"?`)) return;
-        delete db.cards[keyOf(card)];
-        db.removed = [...db.removed.slice(-2000), keyOf(card)];
+        const k = keyOf(card);
+        const now = Date.now();
+        db.cards[k] = { ...card, deleted_at: now, updated_at: now, dirty: true };
+        db.tombstones[k] = now;
+        if (!db.removed.includes(k)) db.removed = [...db.removed.slice(-2000), k];
         save();
         home();
       };
       li.append(text, del);
       list.append(li);
+    }
+
+    const wrap = $("list-more-wrap");
+    const btn = $("list-more");
+    if (wrap && btn) {
+      const remaining = cards.length - visible.length;
+      wrap.hidden = remaining <= 0;
+      if (remaining > 0) {
+        const step = Math.min(LIST_PAGE, remaining);
+        btn.textContent = isEn()
+          ? `Load ${step} more (${remaining} remaining)`
+          : `Tải thêm ${step} thẻ (còn ${remaining})`;
+      }
     }
   }
 
@@ -152,7 +394,7 @@
     const due = all().filter(isDue).sort((a, b) => a.srs.due - b.srs.due);
     const fresh = all()
       .filter((c) => !c.srs)
-      .sort((a, b) => a.added - b.added)
+      .sort((a, b) => (a.added || a.created_at || 0) - (b.added || b.created_at || 0))
       .slice(0, newLeft());
     queue = [...due, ...fresh];
     if (!queue.length) return finish(isEn() ? "All caught up for today. See you tomorrow!" : "Hôm nay đã ôn hết. Quay lại vào ngày mai nhé!");
@@ -196,9 +438,17 @@
 
   function grade(g) {
     if (!current) return;
-    if (!current.srs) db.fresh.count++;
-    current.srs = next(current.srs, g);
+    const isNew = !current.srs;
+    if (isNew) {
+      if (db.fresh.day !== today()) db.fresh = { day: today(), count: 0 };
+      db.fresh.count++;
+    }
+    const now = Date.now();
+    current.srs = next(current.srs, g, now);
+    current.updated_at = now;
+    current.dirty = true;
     if (g === 0) queue.splice(Math.min(queue.length, 3), 0, current);
+    recordDailyStat({ reviewed: 1, correct: g >= 1 ? 1 : 0, newLearned: isNew ? 1 : 0 });
     markDay();
     save();
     nextCard();
@@ -225,7 +475,7 @@
   function startQuiz() {
     const cards = all();
     if (cards.length < 2) return toast(isEn() ? "Need at least 2 cards for quiz mode." : "Cần ít nhất 2 thẻ để làm trắc nghiệm.");
-    quizCards = cards.sort(() => Math.random() - 0.5).slice(0, 10);
+    quizCards = shuffle(cards).slice(0, 10);
     score = { right: 0, total: 0 };
     show("quiz");
     askNext();
@@ -238,25 +488,27 @@
     const [q, a] = db.reverse ? ["back", "front"] : ["front", "back"];
     $("quiz-q").textContent = card[q];
     $("quiz-score").textContent = `${score.right}/${score.total}`;
-    const others = all()
-      .filter((c) => c !== card && c[a] !== card[a] && c[q] !== card[q])
-      .sort(() => Math.random() - 0.5)
-      .slice(0, 3);
-    const options = [card, ...others].sort(() => Math.random() - 0.5);
+    const others = shuffle(
+      all().filter((c) => c !== card && c[a] !== card[a] && c[q] !== card[q]),
+    ).slice(0, 3);
+    const options = shuffle([card, ...others]);
     const box = $("choices");
     box.replaceChildren();
     for (const option of options) {
       const b = document.createElement("button");
+      b.type = "button";
       b.textContent = option[a];
       b.onclick = () => {
         if ($("quiz-next").hidden === false) return;
+        const isCorrect = option === card;
         score.total++;
-        if (option === card) score.right++;
-        b.classList.add(option === card ? "right" : "wrong");
+        if (isCorrect) score.right++;
+        b.classList.add(isCorrect ? "right" : "wrong");
         [...box.children][options.indexOf(card)].classList.add("right");
         $("quiz-score").textContent = `${score.right}/${score.total}`;
         $("quiz-next").hidden = false;
-        markDay();
+        recordDailyStat({ reviewed: 1, correct: isCorrect ? 1 : 0, newLearned: 0 });
+        if (isCorrect) markDay();
         save();
       };
       box.append(b);
@@ -268,6 +520,212 @@
     current = null;
     $("done-text").textContent = text;
     show("done");
+  }
+
+  // ------------------------------------------------------------------ sync
+  async function sendSyncCode() {
+    const email = ($("sync-email")?.value || "").trim().toLowerCase();
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setSyncStatus(isEn() ? "Enter a valid email address." : "Vui lòng nhập email hợp lệ.");
+      return;
+    }
+    $("sync-send").disabled = true;
+    setSyncStatus(isEn() ? "Sending sign-in code…" : "Đang gửi mã đăng nhập…");
+    try {
+      const res = await fetch(`${apiBase()}/auth/start`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      $("sync-code-row").hidden = false;
+      $("sync-code").focus();
+      setSyncStatus(isEn() ? "Code sent! Check your inbox." : "Đã gửi mã! Hãy kiểm tra hộp thư.");
+    } catch (err) {
+      setSyncStatus(isEn() ? `Could not send code: ${err.message}` : `Không gửi được mã: ${err.message}`);
+    } finally {
+      $("sync-send").disabled = false;
+    }
+  }
+
+  async function verifySyncCode() {
+    const email = ($("sync-email")?.value || "").trim().toLowerCase();
+    const code = ($("sync-code")?.value || "").trim();
+    if (!email || code.length < 4) {
+      setSyncStatus(isEn() ? "Enter the 6-digit code from your email." : "Nhập mã 6 số từ email của bạn.");
+      return;
+    }
+    $("sync-verify").disabled = true;
+    setSyncStatus(isEn() ? "Verifying…" : "Đang xác nhận…");
+    try {
+      const res = await fetch(`${apiBase()}/auth/verify`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email, code, device_id: getDeviceId(), platform: "web" }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.token) throw new Error(data.error || `HTTP ${res.status}`);
+      setAuth({ token: data.token, email: data.email || email });
+      $("sync-code").value = "";
+      $("sync-code-row").hidden = true;
+      renderSyncBox();
+      await syncNow();
+    } catch (err) {
+      setSyncStatus(isEn() ? `Sign-in failed: ${err.message}` : `Đăng nhập thất bại: ${err.message}`);
+    } finally {
+      $("sync-verify").disabled = false;
+    }
+  }
+
+  async function syncNow() {
+    const auth = getAuth();
+    if (!auth) {
+      setSyncStatus(isEn() ? "Sign in first to sync." : "Đăng nhập trước khi đồng bộ.");
+      return null;
+    }
+    const btn = $("sync-now");
+    if (btn) btn.disabled = true;
+    setSyncStatus(isEn() ? "Syncing…" : "Đang đồng bộ…");
+
+    try {
+      const dirtyCards = Object.entries(db.cards)
+        .filter(([, c]) => c.dirty || db.lastSyncAt === 0)
+        .map(([k, c]) => ({
+          key: k,
+          front: c.front,
+          back: c.back,
+          detail: c.detail || "",
+          from: c.from || "",
+          to: c.to || "",
+          created_at: c.created_at || c.added || Date.now(),
+          updated_at: c.updated_at || c.added || Date.now(),
+          deleted_at: c.deleted_at ?? null,
+          srs: c.srs || null,
+        }));
+
+      const statsList = Object.values(db.stats || {})
+        .filter((s) => (s.updated_at || 0) >= db.lastSyncAt || db.lastSyncAt === 0)
+        .slice(-90)
+        .map((s) => ({
+          day: s.day,
+          reviewed: s.reviewed || 0,
+          correct: s.correct || 0,
+          new_learned: s.new_learned || 0,
+        }));
+
+      let since = db.lastSyncAt || 0;
+      let first = true;
+      let totalPulled = 0;
+      let totalPushed = 0;
+      let serverTime = Date.now();
+
+      for (let page = 0; page < 20; page++) {
+        const res = await fetch(`${apiBase()}/v1/vocab/sync`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            authorization: `Bearer ${auth.token}`,
+          },
+          body: JSON.stringify({
+            since,
+            cards: first ? dirtyCards : [],
+            stats: first ? statsList : [],
+            prefs: first ? { new_per_day: NEW_PER_DAY, reverse: Boolean(db.reverse), updated_at: Date.now() } : undefined,
+          }),
+        });
+        if (res.status === 401) {
+          setAuth(null);
+          renderSyncBox();
+          throw new Error(isEn() ? "Session expired. Please sign in again." : "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
+        }
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+
+        if (first) totalPushed = Number(data.accepted) || dirtyCards.length;
+        serverTime = Number(data.server_time) || serverTime;
+
+        const remoteCards = Array.isArray(data.cards) ? data.cards : [];
+        totalPulled += remoteCards.length;
+        for (const rc of remoteCards) {
+          const k = rc.key || keyOf(rc);
+          const local = db.cards[k];
+          const normalizedRemote = {
+            key: k,
+            front: rc.front,
+            back: rc.back,
+            detail: rc.detail || "",
+            from: rc.from || "",
+            to: rc.to || "",
+            created_at: Number(rc.created_at) || Date.now(),
+            updated_at: Number(rc.updated_at) || Date.now(),
+            deleted_at: rc.deleted_at ?? null,
+            srs: normalizeSrs(rc.srs),
+          };
+          const merged = local ? mergeCard(local, normalizedRemote) : { ...normalizedRemote, added: normalizedRemote.created_at, dirty: false };
+          db.cards[k] = merged;
+          if (merged.deleted_at) db.tombstones[k] = merged.deleted_at;
+          else delete db.tombstones[k];
+        }
+
+        const remoteStats = Array.isArray(data.stats) ? data.stats : [];
+        for (const st of remoteStats) {
+          if (!st || !st.day) continue;
+          const prev = db.stats[st.day];
+          db.stats[st.day] = {
+            day: st.day,
+            reviewed: Math.max(prev?.reviewed || 0, Number(st.reviewed) || 0),
+            correct: Math.max(prev?.correct || 0, Number(st.correct) || 0),
+            new_learned: Math.max(prev?.new_learned || 0, Number(st.new_learned) || 0),
+            updated_at: serverTime,
+          };
+          if (db.stats[st.day].reviewed > 0 && !db.days.includes(st.day)) {
+            db.days = [...db.days.slice(-400), st.day];
+          }
+        }
+
+        if (data.prefs && typeof data.prefs.reverse === "boolean" && !first) {
+          db.reverse = data.prefs.reverse;
+        }
+
+        first = false;
+        if (data.has_more && data.next_since) {
+          since = Number(data.next_since);
+        } else {
+          break;
+        }
+      }
+
+      for (const c of Object.values(db.cards)) c.dirty = false;
+      db.lastSyncAt = serverTime;
+      save();
+      home();
+      const msg = isEn()
+        ? `Synced (${totalPushed} pushed, ${totalPulled} pulled).`
+        : `Đã đồng bộ (đẩy ${totalPushed}, nhận ${totalPulled}).`;
+      setSyncStatus(msg);
+      return { pushed: totalPushed, pulled: totalPulled, synced_at: serverTime };
+    } catch (err) {
+      setSyncStatus(isEn() ? `Sync failed: ${err.message}` : `Đồng bộ thất bại: ${err.message}`);
+      return null;
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  async function logoutSync() {
+    const auth = getAuth();
+    if (auth?.token) {
+      fetch(`${apiBase()}/auth/logout`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${auth.token}` },
+      }).catch(() => {});
+    }
+    setAuth(null);
+    db.lastSyncAt = 0;
+    save();
+    renderSyncBox();
+    setSyncStatus(isEn() ? "Signed out." : "Đã đăng xuất.");
   }
 
   // ---------------------------------------------------------------- backup
@@ -284,21 +742,69 @@
     try {
       const data = JSON.parse(await file.text());
       const list = (value) => (Array.isArray(value) ? value.filter((item) => typeof item === "string") : []);
-      if (!data?.cards || typeof data.cards !== "object" || Array.isArray(data.cards)) throw new Error("format");
-      // Build the merged copy first so a bad file changes nothing.
-      const next = { ...db, cards: { ...db.cards } };
-      const before = Object.keys(db.cards).length;
-      for (const [key, card] of Object.entries(data.cards || {})) {
-        const valid = typeof card?.front === "string" && card.front.trim() && typeof card.back === "string";
-        if (valid && !next.cards[key]) next.cards[key] = card;
+      const nextDb = { ...db, cards: { ...db.cards }, tombstones: { ...db.tombstones }, stats: { ...db.stats } };
+      const before = all().length;
+      const now = Date.now();
+
+      if (Array.isArray(data)) {
+        // Desktop JSON backup array format
+        for (const card of data) {
+          const valid = typeof card?.front === "string" && card.front.trim() && typeof card.back === "string";
+          if (!valid) continue;
+          const k = keyOf(card);
+          if (!nextDb.cards[k] || nextDb.cards[k].deleted_at) {
+            const added = card.created_at || (card.at ? card.at * 1000 : now);
+            nextDb.cards[k] = {
+              front: card.front,
+              back: card.back,
+              detail: card.detail || "",
+              from: card.from || "",
+              to: card.to || "",
+              added,
+              created_at: added,
+              updated_at: card.updated_at || now,
+              deleted_at: null,
+              srs: normalizeSrs(card.srs),
+              dirty: true,
+            };
+          }
+        }
+      } else if (data?.cards && typeof data.cards === "object" && !Array.isArray(data.cards)) {
+        for (const card of Object.values(data.cards)) {
+          const valid = typeof card?.front === "string" && card.front.trim() && typeof card.back === "string";
+          if (!valid) continue;
+          const k = keyOf(card);
+          if (!nextDb.cards[k] || nextDb.cards[k].deleted_at) {
+            const added = card.created_at || card.added || now;
+            nextDb.cards[k] = {
+              front: card.front,
+              back: card.back,
+              detail: card.detail || "",
+              from: card.from || "",
+              to: card.to || "",
+              added,
+              created_at: added,
+              updated_at: card.updated_at || added,
+              deleted_at: card.deleted_at ?? null,
+              srs: normalizeSrs(card.srs),
+              dirty: true,
+            };
+          }
+        }
+        nextDb.days = [...new Set([...db.days, ...list(data.days)])].sort().slice(-400);
+        nextDb.removed = [...new Set([...db.removed, ...list(data.removed)])].slice(-2000);
+        if (data.fresh?.day === today() && data.fresh.count > (db.fresh.day === today() ? db.fresh.count : 0)) {
+          nextDb.fresh = data.fresh;
+        }
+      } else {
+        throw new Error("format");
       }
-      next.days = [...new Set([...db.days, ...list(data.days)])].sort().slice(-400);
-      next.removed = [...new Set([...db.removed, ...list(data.removed)])].slice(-2000);
-      if (data.fresh?.day === today() && data.fresh.count > (db.fresh.day === today() ? db.fresh.count : 0)) next.fresh = data.fresh;
-      db = next;
+
+      db = nextDb;
       save();
       home();
-      toast(isEn() ? `Imported ${Object.keys(db.cards).length - before} new cards.` : `Đã nhập ${Object.keys(db.cards).length - before} thẻ mới.`);
+      const addedCount = all().length - before;
+      toast(isEn() ? `Imported ${addedCount} new cards.` : `Đã nhập ${addedCount} thẻ mới.`);
     } catch {
       toast(isEn() ? "File format is invalid." : "Tệp không đúng định dạng.");
     }
@@ -314,7 +820,16 @@
     if (b) grade(Number(b.dataset.grade));
   };
   $("quiz-next").onclick = askNext;
-  $("search").oninput = renderList;
+  $("search").oninput = () => {
+    listLimit = LIST_PAGE;
+    renderList();
+  };
+  if ($("list-more")) {
+    $("list-more").onclick = () => {
+      listLimit += LIST_PAGE;
+      renderList();
+    };
+  }
   $("export").onclick = exportFile;
   $("import").onchange = (e) => e.target.files[0] && importFile(e.target.files[0]);
   $("reverse").onclick = () => {
@@ -322,6 +837,11 @@
     save();
     home();
   };
+  if ($("sync-send")) $("sync-send").onclick = sendSyncCode;
+  if ($("sync-verify")) $("sync-verify").onclick = verifySyncCode;
+  if ($("sync-now")) $("sync-now").onclick = syncNow;
+  if ($("sync-logout")) $("sync-logout").onclick = logoutSync;
+
   document.querySelectorAll("[data-home]").forEach((b) => (b.onclick = home));
   document.addEventListener("keydown", (e) => {
     if ($("study").hidden) return;
@@ -336,18 +856,37 @@
   async function load() {
     const match = location.hash.match(/^#d=([\w-]+)/);
     if (!match) return home();
-    history.replaceState(null, "", location.pathname);
     try {
-      const added = merge(await unpack(match[1]));
+      const rows = await unpack(match[1]);
+      const added = merge(rows);
+      // Only clear #d= from the URL AFTER unpack() & merge() succeed!
+      history.replaceState(null, "", location.pathname);
       home();
-      toast(added
-        ? (isEn() ? `Added ${added} new cards.` : `Đã thêm ${added} thẻ mới.`)
-        : (isEn() ? "Cards already present, no new cards added." : "Bộ thẻ đã có sẵn, không có thẻ mới."));
+      toast(
+        added
+          ? (isEn() ? `Added ${added} new cards.` : `Đã thêm ${added} thẻ mới.`)
+          : (isEn() ? "Cards already present, no new cards added." : "Bộ thẻ đã có sẵn, không có thẻ mới."),
+      );
     } catch {
       home();
       toast(isEn() ? "Card link is corrupted. Scan the QR code again on desktop." : "Liên kết bộ thẻ bị hỏng. Quét lại mã QR trên máy tính.");
     }
   }
+
+  window.__SwipelateLearn = {
+    next,
+    mergeSrs,
+    mergeCard,
+    keyOf,
+    shuffle,
+    merge,
+    importFile,
+    syncNow,
+    streak,
+    getDb: () => db,
+    home,
+  };
+
   window.addEventListener("swipelate-lang-changed", () => home());
   addEventListener("hashchange", load);
   load();

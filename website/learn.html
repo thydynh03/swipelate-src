@@ -76,13 +76,38 @@
         <summary data-i18n="learn-list">Danh sách thẻ</summary>
         <input type="search" id="search" data-i18n-ph="learn-search-ph" placeholder="Tìm từ">
         <ul id="list"></ul>
+        <div class="list-more-wrap" id="list-more-wrap" hidden>
+          <button class="btn ghost small" id="list-more" type="button"></button>
+        </div>
+      </details>
+      <details class="list" id="sync-box">
+        <summary data-i18n="learn-sync-summary">Đăng nhập đồng bộ (tuỳ chọn)</summary>
+        <p class="fine" data-i18n="learn-sync-desc">Đồng bộ thẻ và tiến độ SM-2 với tài khoản Swipelate trên máy tính và điện thoại. Không cần tài khoản nếu bạn chỉ dùng mã QR và học ngoại tuyến.</p>
+        <div id="sync-logged-out">
+          <div class="sync-row">
+            <input type="email" id="sync-email" autocomplete="email" data-i18n-ph="learn-sync-email-ph" placeholder="Email tài khoản Swipelate">
+            <button class="btn small" id="sync-send" type="button" data-i18n="learn-sync-send">Gửi mã</button>
+          </div>
+          <div class="sync-row" id="sync-code-row" hidden>
+            <input type="text" id="sync-code" inputmode="numeric" maxlength="6" autocomplete="one-time-code" data-i18n-ph="learn-sync-code-ph" placeholder="Mã 6 số">
+            <button class="btn small" id="sync-verify" type="button" data-i18n="learn-sync-verify">Xác nhận</button>
+          </div>
+        </div>
+        <div id="sync-logged-in" hidden>
+          <p class="fine sync-user"><strong id="sync-account-email"></strong> <span id="sync-last"></span></p>
+          <div class="actions">
+            <button class="btn small" id="sync-now" type="button" data-i18n="learn-sync-now">Đồng bộ ngay</button>
+            <button class="btn ghost small" id="sync-logout" type="button" data-i18n="learn-sync-logout">Đăng xuất</button>
+          </div>
+        </div>
+        <p class="fine sync-status" id="sync-status" aria-live="polite" hidden></p>
       </details>
       <details class="list">
         <summary data-i18n="learn-backup">Sao lưu</summary>
         <p class="fine" data-i18n="learn-backup-desc">Tiến độ học lưu trong trình duyệt này. Thêm trang vào màn hình chính để mở như một ứng dụng và học cả khi không có mạng.</p>
         <div class="actions">
           <button class="btn ghost small" id="export" data-i18n="learn-export">Xuất tệp</button>
-          <label class="btn ghost small"><span data-i18n="learn-import">Nhập tệp</span><input type="file" id="import" accept="application/json,.json" hidden></label>
+          <label class="btn ghost small file-btn"><span data-i18n="learn-import">Nhập tệp</span><input type="file" id="import" accept="application/json,.json" class="sr-only"></label>
           <button class="btn ghost small" id="reverse"></button>
         </div>
       </details>
@@ -121,6 +146,7 @@
     </section>
   </main>
 
+  <script src="assets/stats-config.js?v=0.1.44" defer></script>
   <script src="assets/learn.js?v=0.1.44" defer></script>
 </body>
 </html>
