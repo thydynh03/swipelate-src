@@ -19,7 +19,9 @@ export function database() {
       run: async () => ({ meta: stmt.run(...params) }),
     };
   };
-  return { sqlite, DB: { prepare, batch: async statements => {
+  let tail = Promise.resolve();
+  return { sqlite, DB: { prepare, batch: statements => {
+    const result = tail.then(async () => {
     sqlite.exec("BEGIN");
     try {
       const results = [];
@@ -30,5 +32,8 @@ export function database() {
       sqlite.exec("ROLLBACK");
       throw error;
     }
+    });
+    tail = result.catch(() => {});
+    return result;
   } } };
 }
