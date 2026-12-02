@@ -262,6 +262,8 @@ export default function Popup() {
   const [saved, setSaved] = useState(false);
   const [saveError, setSaveError] = useState("");
   const [trail, setTrail] = useState<{ text: string; context: string | null }[]>([]);
+  const trailRef = useRef<{ text: string; context: string | null }[]>([]);
+  trailRef.current = trail;
   // The translation is being polished ("Trau chuốt" pressed).
   const [polishing, setPolishing] = useState(false);
   const card = useRef<HTMLDivElement>(null);
@@ -307,6 +309,7 @@ export default function Popup() {
       }
       if (next.mode === "hidden" || next.mode === "icon") {
         setPinned(false);
+        trailRef.current = [];
         setTrail([]);
       }
     });
@@ -407,15 +410,21 @@ export default function Popup() {
   const lookup = (word: string) => {
     const clean = word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
     if (!clean) return;
-    setTrail((t) => [...t, { text: source, context: shownContext }]);
+    const next = [...trailRef.current, { text: source, context: shownContext }];
+    trailRef.current = next;
+    setTrail(next);
     // The sentence the word was clicked in gives it context.
     const sentence = result?.context?.sentence ?? source;
     invoke("popup_lookup", { text: clean, context: sentence.length <= 600 ? sentence : null });
   };
 
   const back = () => {
-    const previous = trail[trail.length - 1];
-    setTrail((t) => t.slice(0, -1));
+    const current = trailRef.current;
+    const previous = current[current.length - 1];
+    if (!previous) return;
+    const next = current.slice(0, -1);
+    trailRef.current = next;
+    setTrail(next);
     invoke("popup_lookup", { text: previous.text, context: previous.context, back: true });
   };
 
