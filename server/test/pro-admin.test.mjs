@@ -127,11 +127,13 @@ test('refusal and malformed answers refund without recording an outage; network 
       assert.equal(user().trial_left,before);
       assert.deepEqual(db.prepare('SELECT * FROM ai_health').get(),health);
     }
+    db.prepare("UPDATE ai_health SET category='ok', at=0").run();
     globalThis.fetch=async()=>{throw new Error('PRIVATE_NETWORK_DETAIL');};
     const before=user().trial_left;
     assert.equal((await call('/polish',{text:'private'},userToken)).status,503);
     assert.equal(user().trial_left,before);
     assert.equal(db.prepare('SELECT category FROM ai_health').get().category,'other');
+    assert.ok(db.prepare('SELECT at FROM ai_health').get().at > 0);
   } finally {globalThis.fetch=original;}
 });
 
