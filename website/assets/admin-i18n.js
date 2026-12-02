@@ -1,6 +1,23 @@
 // Owner dashboard copy only. Server-provided content is never interpreted as HTML.
 (() => {
   const pairs = {
+  "Xác nhận": "Confirm",
+  "Hủy": "Cancel",
+  "Phát hành cho tất cả": "Release to everyone",
+  "Giao cho máy...": "Assign to device...",
+  "Thu hồi": "Roll back",
+  "Tệp / chữ ký": "Assets / signature",
+  "Có chữ ký": "Signature present",
+  "Thiếu chữ ký": "Signature missing",
+  "Stable toàn cục: {0}": "Global stable: {0}",
+  "Chủ dự án cần chạy migration server/release-rollout.sql.": "The owner must run server/release-rollout.sql.",
+  "Đã đồng bộ GitHub latest.": "GitHub latest synchronized.",
+  "Chưa cấu hình token: bản cũ chỉ thấy khi chủ dự án đánh dấu latest trên GitHub.": "Token not configured: older apps will only see this after the owner marks it latest on GitHub.",
+  "Đã lưu stable nhưng đồng bộ GitHub thất bại. Kiểm tra GitHub rồi tạo yêu cầu mới.": "Stable saved, but GitHub synchronization failed. Check GitHub, then submit a new request.",
+  "Đang xử lý. Nếu trạng thái không đổi, chủ dự án cần kiểm tra audit và GitHub.": "Pending. If this persists, the owner must inspect the audit and GitHub.",
+  "Đặt stable toàn cục từ {0} thành {1}. Chỉ định riêng của máy được giữ nguyên. App hỗ trợ channel có thể hạ phiên bản; người dùng vẫn xác nhận cài.": "Set global stable from {0} to {1}. Device overrides stay in place. Channel-aware apps may downgrade; users still confirm installation.",
+  "GitHub sẽ bỏ prerelease và đặt bản này làm latest; app cũ và link tải web sẽ thấy bản này. App cũ không tự hạ phiên bản.": "GitHub will remove prerelease and mark this release latest; older apps and website download links will see it. Older apps do not downgrade automatically.",
+
   "Tất cả": "All",
   "Hết hạn": "Expired",
   "Trước": "Previous",

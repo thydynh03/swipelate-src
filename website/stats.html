@@ -701,6 +701,18 @@
               <p class="sub">Chỉ định phiên bản cho từng thiết bị hoặc trở về kênh stable.</p>
             </div>
           </div>
+          <section class="card" aria-labelledby="h-rollout">
+            <h2 id="h-rollout">Phát hành cho tất cả</h2>
+            <p id="rollout-state" role="status" aria-live="polite"></p>
+            <div class="table-wrap" id="rollout-releases"></div>
+            <form id="rollout-form" hidden>
+              <p id="rollout-confirm"></p>
+              <label>Lý do <input id="rollout-reason" required maxlength="500"></label>
+              <button id="rollout-submit" type="submit" class="primary-btn">Xác nhận</button>
+              <button id="rollout-cancel" type="button">Hủy</button>
+            </form>
+            <div class="table-wrap" id="rollout-audit"></div>
+          </section>
           <div id="channels-slot">    <section class="card" aria-labelledby="h-device-release">
       <div class="panel-head"><h2 id="h-device-release">Phiên bản theo thiết bị</h2></div>
       <p>Chọn mã máy trong danh sách truy cập hoặc dán mã. Chọn stable để trở về cập nhật mặc định.</p>

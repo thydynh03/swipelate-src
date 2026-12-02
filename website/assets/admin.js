@@ -1119,6 +1119,49 @@
     renderVisitorsTable();
   });
 
+  let rolloutData = {}, rolloutRequest = null;
+  const rolloutStatus = status => T({synced: "Đã đồng bộ GitHub latest.", manual: "Chưa cấu hình token: bản cũ chỉ thấy khi chủ dự án đánh dấu latest trên GitHub.", failed: "Đã lưu stable nhưng đồng bộ GitHub thất bại. Kiểm tra GitHub rồi tạo yêu cầu mới.", pending: "Đang xử lý. Nếu trạng thái không đổi, chủ dự án cần kiểm tra audit và GitHub."}[status] || "");
+  async function loadRollouts() {
+    try {
+      rolloutData = await api("/admin/releases");
+      $("rollout-state").textContent = T("Stable toàn cục: {0}", rolloutData.stable || "GitHub latest") + " " +
+        (!rolloutData.editable ? T("Chủ dự án cần chạy migration server/release-rollout.sql.") : !rolloutData.github_enabled ? rolloutStatus("manual") : "") + (rolloutData.error || "");
+      $("rollout-releases").replaceChildren(tableOf([[T("Phiên bản")], [T("Cập nhật")], [T("Trạng thái")], [T("Tệp / chữ ký")], [T("Thao tác")]], (rolloutData.releases || []).map(r =>
+        el("tr", {}, el("td", {}, r.tag), el("td", {}, when(Date.parse(r.date))),
+          el("td", {}, [r.prerelease ? "prerelease" : "release", r.latest ? "latest" : ""].filter(Boolean).join(" / ")),
+          el("td", {}, r.assets.join(", "), " / ", T(r.signature ? "Có chữ ký" : "Thiếu chữ ký")),
+          el("td", {}, el("button", {type: "button", class: "btn-mini", onclick: () => {
+            $("release-tag").value = r.tag; $("release-device").focus();
+          }}, T("Giao cho máy...")), ...["promote", "rollback"].map(action => {
+            const button = el("button", {type: "button", class: "btn-mini", onclick: () => {
+              if ($("rollout-submit").disabled) return;
+              rolloutRequest = {tag: r.tag, action, request_id: crypto.randomUUID()};
+              $("rollout-confirm").textContent = T("Đặt stable toàn cục từ {0} thành {1}. Chỉ định riêng của máy được giữ nguyên. App hỗ trợ channel có thể hạ phiên bản; người dùng vẫn xác nhận cài.", rolloutData.stable || "GitHub latest", r.tag) + " " +
+                (rolloutData.github_enabled ? T("GitHub sẽ bỏ prerelease và đặt bản này làm latest; app cũ và link tải web sẽ thấy bản này. App cũ không tự hạ phiên bản.") : rolloutStatus("manual"));
+              $("rollout-form").hidden = false; $("rollout-reason").readOnly = false; $("rollout-reason").value = ""; $("rollout-reason").focus();
+            }}, T(action === "promote" ? "Phát hành cho tất cả" : "Thu hồi"));
+            button.disabled = !rolloutData.editable || !r.ready; return button;
+          }))))));
+      $("rollout-audit").replaceChildren(tableOf([[T("Cập nhật")], [T("Thao tác")], [T("Phiên bản")], [T("Lý do")], [T("Trạng thái")]], (rolloutData.audit || []).map(a =>
+        el("tr", {}, el("td", {}, when(a.at)), el("td", {}, T(a.action === "rollback" ? "Thu hồi" : "Phát hành cho tất cả")), el("td", {}, `${a.before_value || "GitHub latest"} → ${a.after_value}`), el("td", {}, a.reason), el("td", {}, rolloutStatus(a.status))))));
+    } catch(error) { $("rollout-state").textContent = error.message; }
+  }
+  $("rollout-cancel").addEventListener("click", () => { if ($("rollout-submit").disabled) return; $("rollout-form").hidden = true; rolloutRequest = null; });
+  $("rollout-form").addEventListener("submit", async event => {
+    event.preventDefault();
+    if (!rolloutRequest || $("rollout-submit").disabled || !$("rollout-reason").value.trim()) return;
+    $("rollout-submit").disabled = true;
+    // Keep the same request ID and payload for an uncertain network retry.
+    rolloutRequest.reason ??= $("rollout-reason").value.trim();
+    $("rollout-reason").value = rolloutRequest.reason;
+    $("rollout-reason").readOnly = true;
+    try {
+      const result = await api("/admin/release-rollout", {method: "POST", body: JSON.stringify(rolloutRequest)});
+      $("rollout-form").hidden = true; rolloutRequest = null;
+      await loadRollouts(); $("rollout-state").textContent += " " + rolloutStatus(result.github_status);
+    } catch(error) { $("rollout-state").textContent = error.message; }
+    finally { $("rollout-submit").disabled = false; }
+  });
   let cachedReleases = [];
   function renderReleases() {
     const q = ($("release-search").value || "").trim().toLowerCase();
@@ -1132,6 +1175,7 @@
   }
   $("release-search").addEventListener("input", () => { resetPagedPage("release-table"); renderReleases(); });
   async function loadDeviceReleases() {
+    loadRollouts();
     try {
       const data = await api("/admin/device-release");
       $("release-save").disabled = !data.editable;
