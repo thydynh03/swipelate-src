@@ -570,7 +570,14 @@ where
         return Ok(plain);
     };
 
-    let mut translation = run_marked(marked.text.clone()).await?;
+    let mut translation = match run_marked(marked.text.clone()).await {
+        Ok(translation) => translation,
+        Err(_) => {
+            let mut plain = run_plain().await?;
+            plain.rich = None;
+            return Ok(plain);
+        }
+    };
     if let Some(result_runs) = decode_markers(&translation.text, &marked) {
         let plain_text = joined_text(&result_runs);
         if !plain_text.trim().is_empty() && validate_rich(runs, text, &result_runs, &plain_text) {
@@ -820,6 +827,17 @@ mod tests {
         assert_eq!(marked_called.load(Ordering::SeqCst), 0);
         assert_eq!(res3.text, "Dùng ⟦0⟧");
         assert!(res3.rich.is_none());
+    }
+
+    #[test]
+    fn retries_plain_after_marked_request_error() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let runs = vec![Run { text: "Hello".into(), bold: true, italic: false, underline: false }];
+        let result = rt.block_on(resolve_marked("Hello", Some(&runs), true,
+            |_| async { anyhow::bail!("marked request rejected") },
+            || async { Ok(make_tr("Xin chào")) })).unwrap();
+        assert_eq!(result.text, "Xin chào");
+        assert!(result.rich.is_none());
     }
 
     #[test]
