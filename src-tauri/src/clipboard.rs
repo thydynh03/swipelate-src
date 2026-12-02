@@ -413,15 +413,24 @@ enum Saved {
     Nothing,
 }
 
+fn save_clipboard_with(concealed: impl FnOnce() -> bool, read: impl FnOnce() -> Saved) -> Saved {
+    if concealed() {
+        return Saved::Nothing;
+    }
+    read()
+}
+
 fn save_clipboard() -> Saved {
-    let Ok(mut clipboard) = arboard::Clipboard::new() else { return Saved::Nothing };
-    if let Ok(text) = clipboard.get_text() {
-        return Saved::Text(text, platform::clipboard_html());
-    }
-    match clipboard.get_image() {
-        Ok(image) => Saved::Image(image.to_owned_img()),
-        Err(_) => Saved::Nothing,
-    }
+    save_clipboard_with(platform::clipboard_concealed, || {
+        let Ok(mut clipboard) = arboard::Clipboard::new() else { return Saved::Nothing };
+        if let Ok(text) = clipboard.get_text() {
+            return Saved::Text(text, platform::clipboard_html());
+        }
+        match clipboard.get_image() {
+            Ok(image) => Saved::Image(image.to_owned_img()),
+            Err(_) => Saved::Nothing,
+        }
+    })
 }
 
 fn restore_clipboard(saved: Saved) {
@@ -654,5 +663,22 @@ mod tests {
         assert_eq!(texts(&store), ["keep"]);
         store.remove(store.items[0].id);
         assert!(store.items.is_empty());
+    }
+
+    #[test]
+    fn concealed_clipboard_is_never_snapshotted_for_plain_restore() {
+        let mut read_called = false;
+        let saved = save_clipboard_with(
+            || true,
+            || {
+                read_called = true;
+                Saved::Text("super-secret-password".into(), None)
+            },
+        );
+        assert!(!read_called);
+        assert!(matches!(saved, Saved::Nothing));
+
+        let normal = save_clipboard_with(|| false, || Saved::Text("hello".into(), None));
+        assert!(matches!(normal, Saved::Text(t, None) if t == "hello"));
     }
 }

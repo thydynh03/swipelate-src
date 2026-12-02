@@ -141,9 +141,17 @@ unsafe fn bounding_rect(range: &IUIAutomationTextRange) -> Option<Rect> {
 /// HTML formatting before restoring), then put the previous clipboard back.
 pub fn selection_via_copy() -> Option<Copied> {
     let mut clipboard = arboard::Clipboard::new().ok()?;
-    let saved_text = clipboard.get_text().ok();
-    let saved_html = clipboard_html();
-    let saved_image = if saved_text.is_none() { clipboard.get_image().ok() } else { None };
+    let concealed_before = clipboard_concealed();
+    let (saved_text, saved_html, saved_image) = if concealed_before {
+        // Never snapshot and re-write concealed/password-manager entries as plain text,
+        // which strips exclusion metadata and leaks them into Win+V clipboard history.
+        (None, None, None)
+    } else {
+        let saved_text = clipboard.get_text().ok();
+        let saved_html = clipboard_html();
+        let saved_image = if saved_text.is_none() { clipboard.get_image().ok() } else { None };
+        (saved_text, saved_html, saved_image)
+    };
     let before = unsafe { GetClipboardSequenceNumber() };
 
     release_held_modifiers();
@@ -163,6 +171,9 @@ pub fn selection_via_copy() -> Option<Copied> {
     }
     // Some apps fill the clipboard in several steps.
     std::thread::sleep(Duration::from_millis(30));
+    if clipboard_concealed() {
+        return None;
+    }
     let text = clipboard.get_text().ok().filter(|t| !t.trim().is_empty());
     let html = text.as_ref().and_then(|_| clipboard_html());
 
@@ -780,14 +791,51 @@ pub fn clipboard_change() -> u64 {
     unsafe { GetClipboardSequenceNumber() as u64 }
 }
 
+fn is_concealed_clipboard(exclude_monitor_present: bool, can_include_history: Option<u32>) -> bool {
+    exclude_monitor_present || can_include_history == Some(0)
+}
+
+fn clipboard_dword(format: u32) -> Option<u32> {
+    use windows::Win32::System::DataExchange::{CloseClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard};
+    use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
+    unsafe {
+        if format == 0 || !IsClipboardFormatAvailable(format).is_ok() {
+            return None;
+        }
+        if !OpenClipboard(None).is_ok() {
+            return None;
+        }
+        let value = GetClipboardData(format).ok().and_then(|handle| {
+            let hglobal = windows::Win32::Foundation::HGLOBAL(handle.0);
+            let size = GlobalSize(hglobal);
+            if size < 4 {
+                return None;
+            }
+            let ptr = GlobalLock(hglobal);
+            if ptr.is_null() {
+                return None;
+            }
+            let raw = std::slice::from_raw_parts(ptr as *const u8, 4);
+            let dword = u32::from_ne_bytes([raw[0], raw[1], raw[2], raw[3]]);
+            let _ = GlobalUnlock(hglobal);
+            Some(dword)
+        });
+        let _ = CloseClipboard();
+        value
+    }
+}
+
 /// Whether the app that copied asked clipboard histories to leave this out
 /// (password managers do).
 pub fn clipboard_concealed() -> bool {
     use windows::core::w;
     use windows::Win32::System::DataExchange::{IsClipboardFormatAvailable, RegisterClipboardFormatW};
     unsafe {
-        let format = RegisterClipboardFormatW(w!("ExcludeClipboardContentFromMonitorProcessing"));
-        format != 0 && IsClipboardFormatAvailable(format).is_ok()
+        let exclude = RegisterClipboardFormatW(w!("ExcludeClipboardContentFromMonitorProcessing"));
+        let exclude_present = exclude != 0 && IsClipboardFormatAvailable(exclude).is_ok();
+        let history = RegisterClipboardFormatW(w!("CanIncludeInClipboardHistory"));
+        let history_flag = clipboard_dword(history);
+        is_concealed_clipboard(exclude_present, history_flag)
     }
 }
 
@@ -976,6 +1024,15 @@ mod clipboard_tests {
         assert_eq!(parse_clipboard_html(raw.as_bytes()), Some(html.into()));
         let broken = raw.replace(&format!("StartFragment:{start:010}"), &format!("StartFragment:{:010}", start + 4));
         assert_eq!(parse_clipboard_html(broken.as_bytes()), Some(html.into()));
+    }
+
+    #[test]
+    fn recognizes_concealed_and_history_excluded_formats() {
+        assert!(is_concealed_clipboard(true, None));
+        assert!(is_concealed_clipboard(true, Some(1)));
+        assert!(is_concealed_clipboard(false, Some(0)));
+        assert!(!is_concealed_clipboard(false, Some(1)));
+        assert!(!is_concealed_clipboard(false, None));
     }
 
     #[test]
