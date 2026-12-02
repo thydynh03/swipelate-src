@@ -13,7 +13,7 @@ fn is_vs(c: char) -> bool {
     matches!(c, '\u{fe0e}' | '\u{fe0f}')
 }
 
-fn is_combining_mark(c: char) -> bool {
+pub(crate) fn is_combining_mark(c: char) -> bool {
     let u = c as u32;
     matches!(
         u,

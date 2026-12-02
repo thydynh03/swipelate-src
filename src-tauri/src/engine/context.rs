@@ -111,7 +111,8 @@ pub(crate) fn whole_word_matches(haystack: &str, needle: &str) -> Vec<(usize, us
             let end = start + rel_end;
             let before = haystack[..start].chars().next_back();
             let after = haystack[end..].chars().next();
-            if !before.is_some_and(char::is_alphanumeric) && !after.is_some_and(char::is_alphanumeric) {
+            let word_char = |c: char| c.is_alphanumeric() || crate::text::is_combining_mark(c);
+            if !before.is_some_and(word_char) && !after.is_some_and(word_char) {
                 out.push((start, end));
                 min_start = end;
             }
@@ -327,6 +328,8 @@ mod tests {
 
     #[test]
     fn unique_whole_word_matching_respects_boundaries_and_uniqueness() {
+        assert!(whole_word_matches("cafe\u{301}", "cafe").is_empty());
+        assert_eq!(whole_word_matches("cafe\u{301}", "cafe\u{301}"), vec![(0, 6)]);
         assert_eq!(unique_whole_word_match("Tôi đến Ngân hàng rồi.", "ngân hàng").as_deref(), Some("Ngân hàng"));
         assert_eq!(unique_whole_word_match("Anh ấy là bạn tôi.", "an"), None);
         assert_eq!(unique_whole_word_match("The cat sat on the mat.", "he"), None);
