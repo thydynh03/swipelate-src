@@ -30,7 +30,12 @@
     }
     return parts.reverse().join('/');
   };
-  const valueOf = (node, image) => image ? node.currentSrc : node.innerText.trim();
+  const valueOf = (node, image) => {
+    if (image) return node.currentSrc;
+    const clone = node.cloneNode(true);
+    clone.querySelectorAll('[data-swipelate]').forEach(child => child.remove());
+    return clone.textContent.trim();
+  };
   const preservePosition = mutate => {
     const anchor = [...document.querySelectorAll(selector)].find(node => {
       const box = node.getBoundingClientRect();
