@@ -287,18 +287,26 @@ fn get_settings(app: AppHandle, window: tauri::WebviewWindow) -> Settings {
 
 /// Saves the settings and applies them. Returns shortcuts that are taken.
 #[tauri::command]
-fn save_settings(app: AppHandle, window: tauri::WebviewWindow, mut settings: Settings) -> Result<Vec<String>, String> {
+fn save_settings(app: AppHandle, window: tauri::WebviewWindow, mut settings: Settings, patch: Option<serde_json::Value>) -> Result<Vec<String>, String> {
     if window.label() != "main" { return Err(crate::i18n::text("Chỉ cửa sổ Cài đặt được lưu cài đặt", "Only the settings window may save settings" ).into()); }
+    // Merge only edited fields while holding the same lock as tray mutations.
+    let state = app.state::<AppState>();
+    let mut current = state.settings.write();
+    if let Some(patch) = patch {
+        let fields = patch.as_object().ok_or("Settings patch must be an object")?;
+        let mut merged = serde_json::to_value(&*current).map_err(|e| e.to_string())?;
+        merged.as_object_mut().ok_or("Invalid settings")?.extend(fields.clone());
+        settings = serde_json::from_value(merged).map_err(|e| e.to_string())?;
+    }
     // The settings window never holds the session: keep the one signed in.
     {
-        let state = app.state::<AppState>();
-        let current = state.settings.read();
         settings.account_token = current.account_token.clone();
         settings.account_email = current.account_email.clone();
     }
     settings::save(&app, &settings).map_err(|e| e.to_string())?;
     i18n::set_language(&settings.app_language);
-    *app.state::<AppState>().settings.write() = settings;
+    *current = settings;
+    drop(current);
     app.state::<AppState>().cache.lock().clear();
     let failed = register_hotkeys(&app);
     sync_tray(&app);

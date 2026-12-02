@@ -1,7 +1,7 @@
 /** Serialize whole-settings writes and reject reads started before a newer edit. */
 export function createSettingsSync<T extends object, R>(
   read: () => Promise<T>,
-  write: (value: T) => Promise<R>,
+  write: (value: T, patch: Partial<T>) => Promise<R>,
   publish: (value: T) => void,
 ) {
   let current: T | null = null;
@@ -25,7 +25,7 @@ export function createSettingsSync<T extends object, R>(
     revision++;
     pending++;
     publish(next);
-    const saved = tail.then(() => write(next));
+    const saved = tail.then(() => write(next, patch));
     tail = saved.catch(() => {});
     return saved.finally(() => {
       pending--;

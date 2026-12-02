@@ -251,7 +251,7 @@ export default function Settings() {
   if (!syncRef.current) {
     syncRef.current = createSettingsSync(
       () => invoke<Config>("get_settings"),
-      (settings) => invoke<string[]>("save_settings", { settings }),
+      (settings, patch) => invoke<string[]>("save_settings", { settings, patch }),
       setConfig,
     );
   }
