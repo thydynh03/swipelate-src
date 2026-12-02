@@ -21,7 +21,7 @@ async function translate(text, source, target) {
   const response = await fetch(url, {
     method: "POST",
     redirect: "manual",
-    headers: { "Content-Type": "application/x-www-form-urlencoded;charset=utf-8" },
+    headers: { "User-Agent": "Mozilla/5.0", "Content-Type": "application/x-www-form-urlencoded;charset=utf-8" },
     body: new URLSearchParams({ q: text }),
     signal: AbortSignal.timeout(9000),
   });
