@@ -66,7 +66,9 @@ test("privacy.html and theme-i18n.js do not mention GitHub issues and link accou
     assert.doesNotMatch(content, /mở issue|open an issue/i);
   }
   const privacy = read("privacy.html");
-  assert.match(privacy, /data-i18n="privp-account-4"[^>]*>[\s\S]*?<a href="contact\.html">/);
+  const item = privacy.match(/<li[^>]*data-i18n="privp-account-4"[^>]*>([\s\S]*?)<\/li>/);
+  assert.ok(item);
+  assert.match(item[1], /<a href="contact\.html">/);
 });
 
 test("site.css scopes Clipboard HUD dark theme to data-theme='dark' and :not([data-theme='light'])", () => {
