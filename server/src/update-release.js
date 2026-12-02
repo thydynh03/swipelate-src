@@ -2,8 +2,8 @@ import { json } from "./util.js";
 import { validTag } from "./device-release.js";
 
 const ROOT = "https://api.github.com/repos/thydynh03/swipelate/releases";
-const error = (status) => {
-  const response = json({ error: status === 404 ? "Release not found" : status === 400 ? "Invalid tag" : "GitHub unavailable" }, status);
+const error = (status, upstream) => {
+  const response = json({ error: status === 404 ? "Release not found" : status === 400 ? "Invalid tag" : "GitHub unavailable", ...(upstream ? { upstream } : {}) }, status);
   response.headers.set("cache-control", "no-store");
   return response;
 };
@@ -30,7 +30,7 @@ export async function release(request, env) {
   try {
     const token = env.GITHUB_RELEASE_TOKEN?.trim();
     const upstream = await fetch(ROOT + (tag === "latest" ? "/latest" : "/tags/" + encodeURIComponent(tag)), {
-      method: "GET", redirect: "error", signal: AbortSignal.timeout(15000),
+      method: "GET", redirect: "manual", signal: AbortSignal.timeout(15000),
       headers: {
         "User-Agent": "Swipelate-updater", Accept: "application/vnd.github+json",
         "X-GitHub-Api-Version": "2022-11-28",
@@ -41,7 +41,7 @@ export async function release(request, env) {
       // Status only: never log the token, upstream body or request headers.
       console.log("GitHub release HTTP error:", upstream.status);
       if (upstream.status === 404) return remember(error(404));
-      return error(502);
+      return error(502, upstream.status);
     }
     const data = await upstream.json();
     // A token may see drafts; they must never be exposed by this public endpoint.
