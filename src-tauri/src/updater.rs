@@ -46,6 +46,7 @@ pub struct UpdateInfo {
     pub current: String,
     pub latest: String,
     pub available: bool,
+    pub assigned: bool,
     pub notes: String,
     pub published: String,
     pub page: String,
@@ -61,24 +62,50 @@ pub struct UpdateInfo {
 /// The last check, for the tray and the settings window.
 pub struct UpdateState(pub Mutex<Option<UpdateInfo>>);
 
-/// "v0.1.10" -> [0, 1, 10]; anything after a '-' is ignored.
-fn parse_version(text: &str) -> Vec<u64> {
-    text.trim()
-        .trim_start_matches('v')
-        .split('-')
-        .next()
-        .unwrap_or("")
-        .split('.')
-        .map(|part| part.parse().unwrap_or(0))
-        .collect()
+fn parse_version(text: &str) -> Option<semver::Version> {
+    let text = text.trim().trim_start_matches('v');
+    // Preserve support for the old two-component version notation.
+    let normalized = if text.split('.').count() == 2 && !text.contains('-') { format!("{text}.0") } else { text.to_string() };
+    semver::Version::parse(&normalized).ok()
 }
 
 pub fn is_newer(latest: &str, current: &str) -> bool {
-    let (mut a, mut b) = (parse_version(latest), parse_version(current));
-    let len = a.len().max(b.len());
-    a.resize(len, 0);
-    b.resize(len, 0);
-    a > b
+    match (parse_version(latest), parse_version(current)) {
+        (Some(a), Some(b)) => a > b,
+        _ => false,
+    }
+}
+
+fn valid_tag(tag: &str) -> bool {
+    if tag.len() > 100 || !tag.starts_with('v') { return false; }
+    let Ok(v) = semver::Version::parse(&tag[1..]) else { return false; };
+    v.build.is_empty() && (v.pre.is_empty() || v.pre.as_str().strip_prefix("beta.")
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|c| c.is_ascii_digit())))
+}
+
+fn channel_tag(value: Option<&Value>) -> Option<String> {
+    value?.get("tag")?.as_str().filter(|tag| valid_tag(tag)).map(str::to_string)
+}
+
+fn assigned_info(release: &Value, current: &str, tag: &str) -> Option<UpdateInfo> {
+    if !valid_tag(tag) || release.get("tag_name")?.as_str()? != tag || release["draft"] == true { return None; }
+    let mut info = info_from_release(release, current);
+    info.assigned = true;
+    info.available = info.installer.is_some() && parse_version(&info.latest) != parse_version(current);
+    Some(info)
+}
+
+async fn assigned_tag(app: &AppHandle) -> Option<String> {
+    let (url, id) = crate::telemetry::channel_request(app)?;
+    request_channel(&url, &id).await
+}
+
+async fn request_channel(url: &str, id: &str) -> Option<String> {
+    let url = format!("{url}?id={}", urlencoding::encode(id));
+    let response = client().ok()?.get(url)
+        .timeout(Duration::from_secs(5)).send().await.ok()?.error_for_status().ok()?;
+    let value: Value = response.json().await.ok()?;
+    channel_tag(Some(&value))
 }
 
 fn client() -> reqwest::Result<reqwest::Client> {
@@ -106,6 +133,7 @@ pub fn info_from_release(release: &Value, current: &str) -> UpdateInfo {
         // Only offer what this system can install.
         available: !latest.is_empty() && is_newer(&latest, current) && installer.is_some(),
         latest,
+        assigned: false,
         notes: field("body"),
         published: field("published_at"),
         page: field("html_url"),
@@ -153,7 +181,12 @@ async fn latest(current: &str) -> anyhow::Result<UpdateInfo> {
 
 pub async fn check(app: &AppHandle) -> anyhow::Result<UpdateInfo> {
     let current = app.package_info().version.to_string();
-    let info = latest(&current).await?;
+    let info = if let Some(tag) = assigned_tag(app).await {
+        let url = format!("https://api.github.com/repos/thydynh03/swipelate/releases/tags/{tag}");
+        let release: Value = client()?.get(url).header("Accept", "application/vnd.github+json")
+            .timeout(Duration::from_secs(30)).send().await?.error_for_status()?.json().await?;
+        assigned_info(&release, &current, &tag).ok_or_else(|| anyhow::anyhow!("Assigned release tag mismatch"))?
+    } else { latest(&current).await? };
     *app.state::<UpdateState>().0.lock() = Some(info.clone());
     if info.available {
         crate::show_update_in_tray(app, &info.latest);
@@ -278,6 +311,10 @@ pub async fn install(app: &AppHandle) -> anyhow::Result<()> {
         Some(info) if info.available => info,
         _ => anyhow::bail!("{}", crate::ui_format!("Chưa có bản mới để cài", "No new version is available to install")),
     };
+    if info.assigned {
+        let tag = format!("v{}", info.latest);
+        anyhow::ensure!(assigned_tag(app).await.as_deref() == Some(tag.as_str()), "Release assignment is no longer active; check for updates again");
+    }
     let url = info.installer.clone().ok_or_else(|| anyhow::anyhow!("{}", crate::ui_format!("Bản phát hành không có bộ cài cho hệ điều hành này", "This release has no installer for this operating system")))?;
     let sums_url = info.checksums.clone().ok_or_else(|| anyhow::anyhow!("{}", crate::ui_format!("Bản phát hành thiếu SHA256SUMS.txt", "This release is missing SHA256SUMS.txt")))?;
     let response = client()?.get(&sums_url).send().await?;
@@ -453,6 +490,50 @@ pub async fn update_install(app: AppHandle) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn channel_http_failures_fall_back_to_stable() {
+        use std::io::{Read, Write};
+        for (status, body, expected) in [
+            ("200 OK", r#"{"tag":"v0.1.43-beta.1"}"#, Some("v0.1.43-beta.1")),
+            ("200 OK", "{}", None),
+            ("200 OK", "invalid json", None),
+            ("503 Unavailable", r#"{"tag":"v0.1.42"}"#, None),
+        ] {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let url = format!("http://{}/update/channel", listener.local_addr().unwrap());
+            let server = std::thread::spawn(move || {
+                let (mut socket, _) = listener.accept().unwrap();
+                let mut buffer = [0; 4096];
+                let n = socket.read(&mut buffer).unwrap();
+                assert!(String::from_utf8_lossy(&buffer[..n]).starts_with("GET /update/channel?id=test-device-123 "));
+                write!(socket, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+            });
+            let tag = tauri::async_runtime::block_on(request_channel(&url, "test-device-123"));
+            assert_eq!(tag.as_deref(), expected);
+            server.join().unwrap();
+        }
+    }
+
+    #[test]
+    fn channel_selection_and_rollback() {
+        assert_eq!(channel_tag(None), None);
+        for value in [serde_json::json!({}), serde_json::json!({"tag":"stable"}), serde_json::json!({"tag":"../bad"}), serde_json::json!({"tag":"v1.2.3-beta.01"})] {
+            assert_eq!(channel_tag(Some(&value)), None);
+        }
+        assert_eq!(channel_tag(Some(&serde_json::json!({"tag":"v0.1.43-beta.1"}))).as_deref(), Some("v0.1.43-beta.1"));
+        let r = serde_json::json!({"tag_name":"v0.1.42","assets":[{"name":ASSET,"browser_download_url":"https://d/setup"}]});
+        assert!(!info_from_release(&r, "0.1.43").available);
+        assert!(assigned_info(&r, "0.1.43", "v0.1.41").is_none());
+        let rollback = assigned_info(&r, "0.1.43", "v0.1.42").unwrap();
+        assert!(rollback.assigned);
+        assert_eq!(rollback.available, !ASSET.is_empty());
+        assert!(!assigned_info(&r, "0.1.42", "v0.1.42").unwrap().available);
+        assert!(is_newer("0.1.43", "0.1.43-beta.1"));
+        assert!(is_newer("0.1.43-beta.10", "0.1.43-beta.2"));
+        assert!(!is_newer("0.1.43-beta.1", "0.1.43"));
+        assert!(!is_newer("invalid", "0.1.43"));
+    }
 
     #[test]
     fn compares_versions_numerically() {

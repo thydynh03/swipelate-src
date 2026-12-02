@@ -126,6 +126,7 @@ export type Account = {
 };
 
 export type UpdateInfo = {
+  assigned: boolean;
   current: string;
   latest: string;
   available: boolean;

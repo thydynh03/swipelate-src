@@ -237,6 +237,20 @@
       </figure>
     </section>
 
+    <section class="block" aria-labelledby="h-device-release">
+      <div class="block-head"><h2 id="h-device-release">Phiên bản theo thiết bị</h2></div>
+      <p>Chọn mã máy trong danh sách truy cập hoặc dán mã. Chọn stable để trở về cập nhật mặc định.</p>
+      <form id="device-release-form" class="filters">
+        <label>Mã thiết bị <input id="release-device" list="release-devices" required pattern="[A-Za-z0-9-]{8,64}" maxlength="64"></label>
+        <datalist id="release-devices"></datalist>
+        <label>Phiên bản <input id="release-tag" value="stable" placeholder="v0.1.44-beta.1" required maxlength="100"></label>
+        <label>Lý do <input id="release-reason" required maxlength="500"></label>
+        <button type="submit" id="release-save">Lưu chỉ định</button>
+      </form>
+      <p id="release-state" role="status" aria-live="polite"></p>
+      <div class="table-wrap" id="release-table"></div>
+    </section>
+
     <section class="block" aria-labelledby="h-visitors">
       <div class="block-head">
         <h2 id="h-visitors">Máy truy cập gần đây</h2>

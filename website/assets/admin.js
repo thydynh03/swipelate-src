@@ -380,6 +380,7 @@
     const kind = $("visitors-filter").value;
     await uploadLocalMarks().catch(() => {});
     const { visitors, me } = await api(`/admin/visitors?kind=${kind}&limit=500`);
+    $("release-devices")?.replaceChildren(...[...new Set(visitors.filter(v => v.kind === "app").map(v => v.id))].map(id => el("option", {value: id})));
     const mine = new Set(visitors.filter((v) => v.mine).map((v) => v.id));
     // Until a machine is marked, the one on this page's IP counts as the owner's.
     const isMine = (v) => mine.has(v.id) || (!mine.size && v.ip === me);
@@ -397,7 +398,9 @@
         el("td", {}, v.ip || "?"),
         el("td", {}, [v.city, v.country].filter(Boolean).join(", ") || "?"),
         el("td", {}, v.isp || ""),
-        el("td", { title: v.ua || "" }, v.id.slice(0, 8)),
+        el("td", { title: v.id }, v.kind === "app" ? el("button", {type: "button", class: "btn-mini", onclick: () => {
+          $("release-device").value = v.id; $("release-device").focus();
+        }}, v.id.slice(0, 8)) : v.id.slice(0, 8)),
         el(
           "td",
           {},
@@ -415,16 +418,42 @@
   $("visitors-filter")?.addEventListener("change", () => loadVisitors().catch(() => {}));
   $("visitors-others")?.addEventListener("change", () => loadVisitors().catch(() => {}));
 
+  async function loadDeviceReleases() {
+    try {
+      const data = await api("/admin/device-release");
+      $("release-save").disabled = !data.editable;
+      $("release-state").textContent = data.editable ? "" : "Chủ dự án cần chạy migration server/device-release.sql.";
+      $("release-table").replaceChildren(tableOf([["Mã thiết bị"], ["Phiên bản"], ["Lý do"], ["Cập nhật"]], data.devices.map(d =>
+        el("tr", {}, el("td", {}, el("button", {type: "button", class: "btn-mini", onclick: () => {
+          $("release-device").value = d.device_id; $("release-tag").value = d.tag;
+        }}, d.device_id)), el("td", {}, d.tag), el("td", {}, d.note), el("td", {}, when(d.updated_at))))));
+    } catch(error) { $("release-state").textContent = error.message; }
+  }
+  $("device-release-form")?.addEventListener("submit", async event => {
+    event.preventDefault();
+    if ($("release-save").disabled) return;
+    $("release-save").disabled = true;
+    try {
+      await api("/admin/device-release", {method: "POST", body: JSON.stringify({
+        device_id: $("release-device").value.trim(), tag: $("release-tag").value.trim(),
+        reason: $("release-reason").value.trim(), request_id: crypto.randomUUID()
+      })});
+      await loadDeviceReleases();
+      $("release-state").textContent = "Đã lưu chỉ định phiên bản.";
+    } catch(error) { $("release-state").textContent = error.message; }
+    finally { $("release-save").disabled = false; }
+  });
+
   async function openDashboard() {
     $("gate").hidden = true;
     $("dash").hidden = false;
     window.statsLoad?.();
-    const results = await Promise.allSettled([loadOverview(), loadFeatures(), loadPromos(), loadInbox(), loadLogs(), loadVisitors(), loadUsers()]);
+    const results = await Promise.allSettled([loadOverview(), loadFeatures(), loadPromos(), loadInbox(), loadLogs(), loadVisitors(), loadUsers(), loadDeviceReleases()]);
     const failed = results.find((r) => r.status === "rejected");
     if (failed && token) $("promo-state").textContent = failed.reason.message;
   }
 
-  $("refresh")?.addEventListener("click", () => token && Promise.allSettled([loadOverview(), loadFeatures(), loadPromos(), loadInbox(), loadLogs(), loadVisitors(), loadUsers()]));
+  $("refresh")?.addEventListener("click", () => token && Promise.allSettled([loadOverview(), loadFeatures(), loadPromos(), loadInbox(), loadLogs(), loadVisitors(), loadUsers(), loadDeviceReleases()]));
 
   if (!API) {
     $("gate").hidden = false;

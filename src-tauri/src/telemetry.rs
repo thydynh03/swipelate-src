@@ -60,6 +60,13 @@ fn backup_id() -> Option<String> {
 #[cfg(not(windows))]
 fn store_backup_id(_id: &str) {}
 
+/// No identifier is created or sent when usage statistics are disabled.
+pub(crate) fn channel_request(app: &AppHandle) -> Option<(String, String)> {
+    if !app.state::<AppState>().settings.read().usage_stats { return None; }
+    let endpoint = ENDPOINT.map(str::trim).filter(|s| !s.is_empty())?;
+    Some((format!("{}/update/channel", endpoint.trim_end_matches('/')), install_id(app)))
+}
+
 fn new_id() -> String {
     // RandomState is seeded from the OS; two hashers give 128 random bits.
     (0..2)
