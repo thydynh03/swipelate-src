@@ -39,6 +39,10 @@
   // ------------------------------------------------------------ Language Dictionary
   const I18N = {
     en: {
+      "nav-report": "Report a bug",
+      "nav-menu": "Menu",
+      "bug-report-title": "Report a bug / Feedback",
+      "bug-report-intro": "Something not working as expected? Describe the issue and the steps to reproduce it. Only the Swipelate administrator can read your message.",
       "title-index": "Swipelate – Select to translate in any app on Windows & macOS",
       "desc-index": "Swipelate is a free desktop translation app: select text in any application and see the translation instantly in-place. Supports English-Vietnamese, offline models, and screen OCR.",
       "title-docs": "Swipelate Documentation – Setup, Shortcuts, Offline Translation, OCR",
@@ -386,7 +390,7 @@
       "privp-stats-p2": "This website counts visits using a similar method (a random token kept in browser storage, at most once per day) and ignores users with Do Not Track enabled. Fonts are served from Google Fonts, meaning your browser connects to Google and transmits its IP address and standard HTTP headers when loading the page.",
       "privp-net-title": "Other Network Connections",
       "privp-form-title": "Contact form",
-      "privp-form-p": "When you send the form on the <a href=\"contact.html\">contact page</a>, the Swipelate server (Cloudflare) stores the topic, your message, the app version, and your name and email if you enter them. Against spam it also keeps a hash of the sending network mixed with a salt that changes every day, without storing your IP address. Only the people running Swipelate can read messages; they are deleted after 180 days. To have yours deleted sooner, ask through the same form.",
+      "privp-form-p": "When you send the form on the <a href=\"contact.html\">contact page</a>, the Swipelate server (Cloudflare) stores the topic, your message, the app version, operating system (if provided), and your name and email if you enter them. Against spam it also keeps a hash of the sending network mixed with a salt that changes every day, without storing your IP address. Only the people running Swipelate can read messages; they are deleted after 180 days. To have yours deleted sooner, ask through the same form.",
       "privp-net-1": "The GitHub build checks GitHub Releases once daily for updates (can be turned off in About). The Microsoft Store version is updated directly by Microsoft Store.",
       "privp-net-2": "Offline translation models are downloaded from Hugging Face only when you explicitly click Download in Settings.",
       "privp-kids-title": "Children's Privacy",
@@ -564,6 +568,10 @@
       "doc-p-uninstall": "Windows: open <strong>Settings → Apps → Installed apps</strong>, find Swipelate, and select Uninstall. macOS: drag Swipelate from Applications to Trash. To delete all configurations and offline models, delete the app data folder mentioned above."
 },
     vi: {
+      "nav-report": "Báo lỗi",
+      "nav-menu": "Menu",
+      "bug-report-title": "Báo lỗi / Góp ý",
+      "bug-report-intro": "Có điều gì chưa hoạt động như bạn mong muốn? Mô tả lỗi và các bước để thấy lại lỗi đó. Chỉ người quản lý Swipelate đọc được tin nhắn.",
       "title-index": "Swipelate – Bôi đen để dịch ở mọi ứng dụng trên Windows và macOS",
       "desc-index": "Swipelate là phần mềm dịch miễn phí cho máy tính: bôi đen văn bản ở bất kỳ ứng dụng nào, bản dịch hiện ngay tại chỗ. Dịch Anh – Việt, dịch offline không cần mạng, quét chữ trên ảnh (OCR).",
       "title-docs": "Tài liệu Swipelate – Cài đặt, phím tắt, dịch offline, OCR",
@@ -911,7 +919,7 @@
       "privp-stats-p2": "Trang web này đếm lượt truy cập theo cách tương tự (một mã ngẫu nhiên lưu trong trình duyệt, tối đa một lần mỗi ngày) và không gửi gì khi trình duyệt bật Do Not Track. Phông chữ của trang tải từ Google Fonts, nên trình duyệt gửi địa chỉ IP và thông tin trình duyệt tới Google khi mở trang.",
       "privp-net-title": "Kết nối mạng khác",
       "privp-form-title": "Form liên hệ",
-      "privp-form-p": "Khi bạn gửi form ở <a href=\"contact.html\">trang Liên hệ</a>, máy chủ Swipelate (Cloudflare) lưu chủ đề, nội dung, phiên bản app, và tên, email nếu bạn tự điền. Để chống spam, máy chủ giữ thêm mã băm của mạng gửi trộn với muối đổi mỗi ngày, không lưu địa chỉ IP. Chỉ người quản lý Swipelate đọc được tin nhắn; tin tự xoá sau 180 ngày. Muốn xoá sớm hơn, gửi yêu cầu qua chính form này.",
+      "privp-form-p": "Khi bạn gửi form ở <a href=\"contact.html\">trang Liên hệ</a>, máy chủ Swipelate (Cloudflare) lưu chủ đề, nội dung, phiên bản app, hệ điều hành (nếu có), và tên, email nếu bạn tự điền. Để chống spam, máy chủ giữ thêm mã băm của mạng gửi trộn với muối đổi mỗi ngày, không lưu địa chỉ IP. Chỉ người quản lý Swipelate đọc được tin nhắn; tin tự xoá sau 180 ngày. Muốn xoá sớm hơn, gửi yêu cầu qua chính form này.",
       "privp-net-1": "Bản tải từ GitHub kiểm tra bản mới trên GitHub mỗi ngày (có thể tắt trong tab Giới thiệu). Bản Microsoft Store do Store cập nhật.",
       "privp-net-2": "Model dịch offline được tải từ Hugging Face khi bạn bấm Tải về.",
       "privp-kids-title": "Trẻ em",
@@ -1165,6 +1173,30 @@
 
   // ------------------------------------------------------------ Inject & Wire Header Controls
   function setupControls() {
+    const menuButton = document.querySelector(".nav-toggle");
+    const menu = document.getElementById("site-nav");
+    if (menuButton && menu) {
+      document.documentElement.classList.add("has-nav-menu");
+      const closeMenu = () => {
+        menuButton.setAttribute("aria-expanded", "false");
+        menu.classList.remove("is-open");
+      };
+      menuButton.addEventListener("click", () => {
+        const open = menuButton.getAttribute("aria-expanded") !== "true";
+        menuButton.setAttribute("aria-expanded", String(open));
+        menu.classList.toggle("is-open", open);
+      });
+      menu.addEventListener("click", (event) => { if (event.target.closest("a")) closeMenu(); });
+      document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && menu.classList.contains("is-open")) {
+          closeMenu();
+          menuButton.focus();
+        }
+      });
+      document.addEventListener("click", (event) => {
+        if (!menu.contains(event.target) && !menuButton.contains(event.target)) closeMenu();
+      });
+    }
     // Wire language and theme buttons
     document.querySelectorAll(".top-controls").forEach((container) => {
       container.querySelectorAll(".lang-btn").forEach((btn) => {

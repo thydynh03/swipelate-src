@@ -11,7 +11,7 @@
   <link rel="apple-touch-icon" href="/assets/icon-256.png">
   <link rel="manifest" href="/site.webmanifest">
   <link rel="preload" as="image" href="/assets/icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/assets/site.css?v=0.1.43">
+  <link rel="stylesheet" href="/assets/site.css?v=0.1.44">
   <script>
     (function(){
       const t = localStorage.getItem("swipelate-theme");
@@ -22,7 +22,7 @@
       }
     })();
   </script>
-  <script src="/assets/theme-i18n.js?v=0.1.43" defer></script>
+  <script src="/assets/theme-i18n.js?v=0.1.44" defer></script>
 </head>
 <body data-page="404">
   <header class="top">
@@ -30,6 +30,13 @@
       <img src="/assets/icon.svg" alt="Swipelate Logo" width="28" height="28" decoding="async">
       <span>Swipelate</span>
     </a>
+    <nav class="nav" id="site-nav" aria-label="Menu">
+      <a href="/index.html#bug-report" data-i18n="nav-report">Báo lỗi</a>
+    </nav>
+    <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="site-nav">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+      <span class="sr-only" data-i18n="nav-menu">Menu</span>
+    </button>
     <div class="top-controls">
       <div class="lang-switch" role="group" aria-label="Ngôn ngữ / Language">
         <button class="lang-btn active" data-lang="vi" type="button" title="Tiếng Việt">VI</button>
@@ -48,7 +55,7 @@
       <p><a class="btn" href="/" data-i18n="404-home">Về trang chủ</a></p>
     </main>
   </div>
-  <script src="/assets/stats-config.js?v=0.1.27" defer></script>
+  <script src="/assets/stats-config.js?v=0.1.44" defer></script>
 </body>
 </html>
 

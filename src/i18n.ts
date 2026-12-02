@@ -718,7 +718,7 @@ export const DICTIONARY = {
     about_docs: "User guide",
     about_license: "License",
     about_privacy: "Privacy",
-    about_report: "Report issue",
+    about_report: "Report a bug",
 
     // Popup
     popup_drag_hint: "Translate selected text",

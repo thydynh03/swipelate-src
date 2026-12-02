@@ -11,7 +11,7 @@ import Account from "./Account";
 import OfflineModels from "./OfflineModels";
 import Subtitles from "./Subtitles";
 import Vocab from "./Vocab";
-import { IconCopy, IconAbout, IconAccount, IconEngine, IconGeneral, IconGlobe, IconHistory, IconMoon, IconPen, IconSubtitles, IconSun, IconVocab } from "./icons";
+import { IconBug, IconCopy, IconAbout, IconAccount, IconEngine, IconGeneral, IconGlobe, IconHistory, IconMoon, IconPen, IconSubtitles, IconSun, IconVocab } from "./icons";
 import { AppLanguage, useT } from "./i18n";
 import { formatHotkey, shortcutFrom, IS_MAC } from "./hotkey";
 import { cleanNotes } from "./notes";
@@ -156,7 +156,7 @@ function About({
         <button onClick={() => openUrl(`${SITE}docs.html`)}>{t.about_docs}</button>
         <button onClick={() => openUrl(`${SITE}license.html`)}>{t.about_license}</button>
         <button onClick={() => openUrl(`${SITE}privacy.html`)}>{t.about_privacy}</button>
-        <button onClick={() => openUrl(`${SITE}contact.html?topic=bug`)}>{t.about_report}</button>
+        <button onClick={() => invoke("open_bug_report")}>{t.about_report}</button>
       </div>
     </section>
   );
@@ -401,6 +401,10 @@ export default function Settings() {
           ))}
         </div>
         <div className="tab-bottom">
+          <button className="theme-toggle" onClick={() => invoke("open_bug_report")} title={t.about_report}>
+            <IconBug size={15} />
+            <span>{t.about_report}</span>
+          </button>
           <button
             className="theme-toggle"
             onClick={() => update({ app_language: appLang === "en" ? "vi" : "en" })}
