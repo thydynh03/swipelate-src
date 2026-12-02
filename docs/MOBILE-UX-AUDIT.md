@@ -1,0 +1,38 @@
+# Mobile UX audit — A1, A3, B1 (2026-12-02)
+
+## Phạm vi và bằng chứng
+
+- Tiếp tục phần thay đổi dở dang trên `feat/mobile-ux-a`, gốc `main` tại `1ef9c63`. Server mobile đã live; phiên này không deploy, không đổi API/engine hay gửi OTP.
+- `flutter emulators` báo không có emulator; `emulator -list-avds` không có kết quả trong môi trường shell hiện tại. Tuy nhiên `adb devices -l` tìm thấy `emulator-5554` đã chạy từ phiên trước. `adb -s emulator-5554 emu avd name` xác nhận `Swipelate_Pixel_7_API_35`; Android API 35, màn hình 1080×2400, 420 dpi (khoảng 411×914 dp), font scale 1.0.
+- SDK trên PATH là `E:/Android/Sdk`; `ANDROID_HOME` và `mobile/android/local.properties` trỏ tới `C:/Users/ASUS/AppData/Local/Android/Sdk`. Process emulator dùng SDK thứ hai, headless/SwiftShader. Dùng thiết bị đang chạy, không tạo thêm AVD hay thay cấu hình máy.
+- Đã chạy lại `flutter run -d emulator-5554 --no-pub` trong `mobile/`: build APK, cài và mở app thành công. Chuyển đủ ba tab, đổi chế độ hệ thống bằng `adb shell cmd uimode night no/yes`; không gặp crash, màn hình lỗi Flutter hay tràn bố cục ở các màn hình được chụp. Log có skipped frames khi khởi động debug/khởi tạo WebView; cần đo profile trên thiết bị thật ở D3, chưa kết luận hiệu năng production.
+- Ảnh `before-*.png` giữ từ lần chạy bị ngắt, đã xem lại và đối chiếu theme cũ trong `main.dart` tại commit gốc. Ảnh `after-*.png` chụp lại trong phiên hoàn thiện này bằng `adb -s emulator-5554 exec-out screencap -p`, ghi stdout dạng bytes qua Python để tránh PowerShell làm hỏng PNG.
+- Ảnh trước: [Dịch](mobile-ux-a/before-translate.png), [Đọc web](mobile-ux-a/before-reader.png), [Trau chuốt](mobile-ux-a/before-writing.png).
+- Ảnh sau, sáng: [Dịch](mobile-ux-a/after-light-translate.png), [Đọc web](mobile-ux-a/after-light-reader.png), [Trau chuốt](mobile-ux-a/after-light-writing.png).
+- Ảnh sau, tối: [Dịch](mobile-ux-a/after-dark-translate.png), [Đọc web](mobile-ux-a/after-dark-reader.png), [Trau chuốt](mobile-ux-a/after-dark-writing.png).
+- Giới hạn: kiểm tra trực quan trạng thái đầu của ba tab, chưa đăng nhập, tải model, OCR ảnh thật, gửi share-in hay dịch trang thật. Chưa kiểm thử TalkBack, font 200%, landscape, iOS hoặc toàn bộ trạng thái bàn phím. Test API dùng mock; không coi đây là kiểm thử server production.
+
+## Đã xử lý trong A3/B1
+
+- P2 — Theme cũ dùng nền kem, tiêu đề serif 40 px và các vùng Material sinh từ seed; lệch phong cách desktop đã chốt. Thay bằng nền trung tính, sans serif hệ thống, tiêu đề 32 px, accent từ logo. Màu bề mặt khai báo rõ thay vì `ColorScheme.fromSeed`: `mobile/lib/theme/tokens.dart:3`, `mobile/lib/theme/tokens.dart:51`, `mobile/lib/theme/tokens.dart:75`. Cả ba tab sáng/tối đã được kiểm tra bằng ảnh.
+- P2 — Màu, khoảng cách, bo góc và kiểu chữ rải trong các view khiến khó giữ nhất quán. Gom vào `AppColors`, `AppSpacing`, `AppRadius`, `AppTypography`; áp dụng cho navigation, form, button, chip, sheet, kết quả và lớp bản dịch chèn vào reader: `mobile/lib/theme/tokens.dart:28`, `mobile/lib/theme/tokens.dart:43`, `mobile/lib/theme/tokens.dart:233`, `mobile/assets/reader.js:8`.
+- Lấy mẫu trực tiếp `src-tauri/icons/icon.png` (512×512, chỉ pixel alpha 255): coral `#ff5f6d` có 2.516 pixel, peach `#ffb199` có 4.721 pixel. `website/assets/icon.svg:2` xác nhận coral/amber `#ffc371` là hai đầu gradient; amber không xuất hiện nguyên giá trị trong raster đã nội suy. Dùng coral nguyên cho dấu hiệu thương hiệu, coral tối `#b8444e` (72% trên đen) cho chữ/nút sáng, peach cho accent tối; kiểm tra tương phản chữ/accent tối thiểu 4,5:1. Nền/border/text lấy từ `src/styles.css:1` và `src/styles.css:26`, không lấy accent xanh desktop.
+- A3 — `main.dart` chỉ khởi tạo; `app.dart` nối theme và root; bốn màn trong `screens/`; language picker, photo sheet, offline settings, kết quả, attribution, copy feedback và wordmark trong `widgets/`; cache/failed-image tracking ở `services/reader_cache.dart`. Giữ logic dịch, OCR, auth, share, reader và các khóa lưu trữ; thay import và chuyển khai báo private thành public khi cần qua file: `mobile/lib/main.dart:9`, `mobile/lib/app.dart:9`, `mobile/lib/screens/home_screen.dart:16`.
+- B1 — Theo sáng/tối của hệ thống, không mất tab/bản nháp khi đổi theme: `mobile/lib/app.dart:25`. Đã kiểm tra trên emulator và bổ sung widget test cho đổi brightness khi đang ở tab Trau chuốt rồi quay lại bản nháp Dịch: `mobile/test/widget_test.dart:15`.
+
+## Còn lại cho các giai đoạn sau
+
+- P2 / C1 — Gõ và Dán chỉ xóa kết quả cũ; phải bấm Dịch để chạy. Mũi tên giữa hai ngôn ngữ là icon tĩnh, chưa có swap; kết quả chưa có nghe/chia sẻ/lịch sử. Đây là hành vi hiện có, giữ nguyên trong A3: `mobile/lib/screens/translate_screen.dart:250`, `mobile/lib/screens/translate_screen.dart:266`, `mobile/lib/screens/translate_screen.dart:231`, `mobile/lib/widgets/translation_result.dart:44`.
+- P2 / C1 — Giới hạn 5.000 ký tự chỉ báo sau khi bấm dịch, không có bộ đếm/giới hạn ở ô nhập: `mobile/lib/screens/translate_screen.dart:97`, `mobile/lib/screens/translate_screen.dart:246`.
+- P2 / C2 — Chọn ảnh hiện mở thư viện, chưa có camera trực tiếp hay kéo khung crop. PhotoSheet cho chọn vùng OCR có sẵn và sửa chữ: `mobile/lib/screens/translate_screen.dart:147`, `mobile/lib/widgets/photo_sheet.dart:139`.
+- P2 / C3 — Reader yêu cầu URL có `https://`; mặc định không có allowlist host nên chỉ chương mẫu bật được dịch khi cuộn. Thông báo hạn chế chỉ xuất hiện sau tải trang, còn mô tả đầu tab dễ khiến người dùng hiểu mọi trang đều dịch được. Giữ allowlist, cần cải thiện hướng dẫn: `mobile/lib/screens/reader_screen.dart:19`, `mobile/lib/screens/reader_screen.dart:86`, `mobile/lib/screens/reader_screen.dart:152`, `mobile/lib/screens/reader_screen.dart:527`, `mobile/lib/screens/reader_screen.dart:550`.
+- P2 / C3 — Có cờ page loaded nhưng chưa có thanh tiến trình tải trang hoặc điều khiển back/forward trong UI: `mobile/lib/screens/reader_screen.dart:105`, `mobile/lib/screens/reader_screen.dart:408`.
+- P2 / C4 — Trau chuốt vẫn dẫn vào đăng nhập dù mobile polish đang tắt. Chỉ khi gọi endpoint mới nhận thông báo API lỗi; nên thông báo trạng thái tính năng sớm. Không gửi mã hay thay gate trong phiên này: `mobile/lib/screens/writing_screen.dart:321`, `mobile/lib/screens/writing_screen.dart:351`, `mobile/lib/screens/writing_screen.dart:237`.
+- P2 / B3 — Rủi ro cần đo tiếp: settings sheet dùng Column không cuộn trong sheet chiều cao mặc định; language picker có chiều cao cố định theo tỷ lệ viewport; OCR marker khai báo minimumSize 34×34. Chưa xác nhận hit box thực tế hoặc overflow ở chữ 200%/bàn phím: `mobile/lib/screens/home_screen.dart:97`, `mobile/lib/widgets/offline_settings.dart:48`, `mobile/lib/widgets/language_button.dart:60`, `mobile/lib/widgets/photo_sheet.dart:188`.
+- P3 / C6 — Offline settings có trạng thái tải/sẵn sàng nhưng chưa có dung lượng, tiến độ tải chi tiết, danh sách gói hay xóa gói: `mobile/lib/widgets/offline_settings.dart:44`.
+
+## Kiểm tra
+
+- `flutter analyze`: không có issue.
+- `flutter test --no-pub`: 10 test pass, bao gồm tương phản cả hai theme, đổi theme giữ state, dịch → phản hồi, giới hạn/chức năng Trau chuốt, iOS purchase policy và reader cache/failed images.
+- Không đổi thứ tự engine; không emoji mới; icon UI dùng Material Icons. Chỉ commit cục bộ, không push/deploy.

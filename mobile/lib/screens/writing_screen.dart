@@ -1,14 +1,17 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
-import 'services.dart';
-import 'translate.dart';
+import '../services.dart';
+import '../theme/tokens.dart';
+import '../widgets/copy_result.dart';
+import '../widgets/language_button.dart';
+import '../widgets/translation_attribution.dart';
 
 const _sessionKey = 'swipelate_pro_session';
 const _tones = {
@@ -246,7 +249,8 @@ class _WritingViewState extends State<WritingView> {
     setState(() {
       _warning = response['warning'] as String?;
       _remaining = response['remaining'] as int? ?? _remaining;
-      if (_language == language && _draft.text.trim() == draft &&
+      if (_language == language &&
+          _draft.text.trim() == draft &&
           (previous == null || _result.text.trim() == previous)) {
         _invalidateMeaning();
         _changes = (response['changes'] as List? ?? [])
@@ -303,12 +307,17 @@ class _WritingViewState extends State<WritingView> {
 
   @override
   Widget build(BuildContext context) => ListView(
-    padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
+    padding: const EdgeInsets.fromLTRB(
+      AppSpacing.xl,
+      AppSpacing.xl,
+      AppSpacing.xl,
+      AppSpacing.xxxl,
+    ),
     children: [
       Text('Trau chuốt', style: Theme.of(context).textTheme.displaySmall),
-      const SizedBox(height: 7),
+      const SizedBox(height: AppSpacing.sm),
       const Text('Sửa câu và kiểm tra lại nghĩa trước khi trả lời khách.'),
-      const SizedBox(height: 24),
+      const SizedBox(height: AppSpacing.xxl),
       if (_account != null)
         ..._editor(context)
       else if (_token != null)
@@ -320,7 +329,7 @@ class _WritingViewState extends State<WritingView> {
         ..._signIn(),
       if (_busy)
         const Padding(
-          padding: EdgeInsets.only(top: 14),
+          padding: EdgeInsets.only(top: AppSpacing.fieldInset),
           child: LinearProgressIndicator(),
         ),
       if (_upgradeNeeded)
@@ -330,7 +339,7 @@ class _WritingViewState extends State<WritingView> {
         ),
       if (_error != null)
         Padding(
-          padding: const EdgeInsets.only(top: 14),
+          padding: const EdgeInsets.only(top: AppSpacing.fieldInset),
           child: Text(
             _error!,
             style: TextStyle(color: Theme.of(context).colorScheme.error),
@@ -341,7 +350,7 @@ class _WritingViewState extends State<WritingView> {
 
   List<Widget> _signIn() => [
     const Text('Đăng nhập bằng email Swipelate của bạn.'),
-    const SizedBox(height: 12),
+    const SizedBox(height: AppSpacing.md),
     TextField(
       controller: _email,
       enabled: !_busy && _emailSent == null,
@@ -350,7 +359,7 @@ class _WritingViewState extends State<WritingView> {
       decoration: const InputDecoration(labelText: 'Email'),
     ),
     if (_emailSent != null) ...[
-      const SizedBox(height: 12),
+      const SizedBox(height: AppSpacing.md),
       TextField(
         controller: _otp,
         enabled: !_busy,
@@ -363,7 +372,7 @@ class _WritingViewState extends State<WritingView> {
         decoration: const InputDecoration(labelText: 'Mã 6 chữ số'),
       ),
     ],
-    const SizedBox(height: 12),
+    const SizedBox(height: AppSpacing.md),
     FilledButton(
       onPressed: _busy
           ? null
@@ -372,7 +381,7 @@ class _WritingViewState extends State<WritingView> {
     ),
     if (_emailSent != null)
       Wrap(
-        spacing: 8,
+        spacing: AppSpacing.sm,
         children: [
           TextButton(
             onPressed: _busy
@@ -393,7 +402,7 @@ class _WritingViewState extends State<WritingView> {
 
   List<Widget> _editor(BuildContext context) => [
     Wrap(
-      spacing: 8,
+      spacing: AppSpacing.sm,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         Text(_account!['plan'] == 'pro' ? 'Swipelate Pro' : 'Swipelate'),
@@ -415,22 +424,22 @@ class _WritingViewState extends State<WritingView> {
           '${date.toLocal().day}/${date.toLocal().month}/${date.toLocal().year}',
         ),
     if (!_ios) ...[
-    TextButton(
-      onPressed: _openUpgrade,
-      child: const Text('Nâng cấp Swipelate Pro'),
-    ),
-    TextField(
-      controller: _promo,
-      enabled: !_busy,
-      maxLength: 40,
-      decoration: const InputDecoration(labelText: 'Mã khuyến mãi'),
-    ),
-    TextButton(
-      onPressed: _busy ? null : () => _working(_redeem),
-      child: const Text('Áp dụng mã'),
-    ),
+      TextButton(
+        onPressed: _openUpgrade,
+        child: const Text('Nâng cấp Swipelate Pro'),
+      ),
+      TextField(
+        controller: _promo,
+        enabled: !_busy,
+        maxLength: 40,
+        decoration: const InputDecoration(labelText: 'Mã khuyến mãi'),
+      ),
+      TextButton(
+        onPressed: _busy ? null : () => _working(_redeem),
+        child: const Text('Áp dụng mã'),
+      ),
     ],
-    const SizedBox(height: 6),
+    const SizedBox(height: AppSpacing.compact),
     LanguageButton(
       value: _language,
       options: widget.languages,
@@ -441,10 +450,10 @@ class _WritingViewState extends State<WritingView> {
         });
       },
     ),
-    const SizedBox(height: 10),
+    const SizedBox(height: AppSpacing.controlGap),
     if (_language != 'vi') ...[
       Wrap(
-        spacing: 8,
+        spacing: AppSpacing.sm,
         children: [
           ChoiceChip(
             label: const Text('Nháp tiếng Việt'),
@@ -468,7 +477,7 @@ class _WritingViewState extends State<WritingView> {
           ),
         ],
       ),
-      const SizedBox(height: 10),
+      const SizedBox(height: AppSpacing.controlGap),
     ],
     TextField(
       controller: _draft,
@@ -482,9 +491,9 @@ class _WritingViewState extends State<WritingView> {
         alignLabelWithHint: true,
       ),
     ),
-    const SizedBox(height: 4),
+    const SizedBox(height: AppSpacing.xs),
     Wrap(
-      spacing: 6,
+      spacing: AppSpacing.compact,
       children: [
         for (final tone in _tones.entries)
           ChoiceChip(
@@ -499,7 +508,7 @@ class _WritingViewState extends State<WritingView> {
           ),
       ],
     ),
-    const SizedBox(height: 10),
+    const SizedBox(height: AppSpacing.controlGap),
     FilledButton(
       onPressed: _busy || _draft.text.trim().isEmpty
           ? null
@@ -507,7 +516,7 @@ class _WritingViewState extends State<WritingView> {
       child: const Text('Trau chuốt câu'),
     ),
     if (_hasResult) ...[
-      const SizedBox(height: 20),
+      const SizedBox(height: AppSpacing.xl),
       TextField(
         controller: _result,
         minLines: 2,
@@ -524,7 +533,7 @@ class _WritingViewState extends State<WritingView> {
       if (_tone == 'fix')
         for (final change in _changes)
           Padding(
-            padding: const EdgeInsets.only(top: 8),
+            padding: const EdgeInsets.only(top: AppSpacing.sm),
             child: Text(
               '${change['from']} → ${change['to']}: ${change['why']}',
             ),
@@ -537,20 +546,17 @@ class _WritingViewState extends State<WritingView> {
       ),
       if (_warning?.isNotEmpty == true)
         Padding(
-          padding: const EdgeInsets.only(top: 10),
+          padding: const EdgeInsets.only(top: AppSpacing.controlGap),
           child: Text(_warning!),
         ),
       if (_meaning != null) ...[
-        const SizedBox(height: 12),
-        const Text(
-          'Nghĩa tiếng Việt',
-          style: TextStyle(fontWeight: FontWeight.w700),
-        ),
+        const SizedBox(height: AppSpacing.md),
+        const Text('Nghĩa tiếng Việt', style: AppTypography.emphasis),
         const TranslationAttribution(),
         SelectableText(_meaning!),
       ],
       Wrap(
-        spacing: 6,
+        spacing: AppSpacing.compact,
         children: [
           if (_language != 'vi' && _meaning == null)
             TextButton(
