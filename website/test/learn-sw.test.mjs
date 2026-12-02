@@ -22,5 +22,5 @@ test('learn service worker precaches i18n and serves versioned learning assets o
  handlers.activate({waitUntil:p=>pending=p});await pending;assert.deepEqual(deleted,['qt-learn-v1']);
  const assets=[...read('learn.html').matchAll(/(?:src|href)="(assets\/[^"?]+(?:\?[^" ]+)?)"/g)].map(m=>m[1]);
  assert.ok(assets.some(a=>a.startsWith('assets/theme-i18n.js')));
- for(const asset of assets){handlers.fetch({request:{method:'GET',url:new URL(asset,'https://example.com/').href},respondWith:p=>pending=p});assert.ok(await pending,asset);}
+ for(const asset of assets){pending = undefined; handlers.fetch({request:{method:'GET',url:new URL(asset,'https://example.com/').href},respondWith:p=>pending=p});assert.ok(pending,asset);assert.ok(await pending,asset);}
 });
