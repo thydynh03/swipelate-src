@@ -563,35 +563,6 @@ html[data-window="popup"] body {
   color: var(--text);
 }
 
-.enhanced-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 5px 12px;
-  border: 1px solid var(--border);
-  border-radius: 20px;
-  background: var(--surface);
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
-  user-select: none;
-}
-
-.enhanced-btn:hover {
-  border-color: var(--accent);
-  color: var(--text);
-}
-
-.enhanced-btn.active {
-  background: color-mix(in srgb, var(--accent) 15%, var(--bg));
-  border-color: var(--accent);
-  color: var(--accent);
-  font-weight: 600;
-  box-shadow: 0 0 12px color-mix(in srgb, var(--accent) 25%, transparent);
-}
-
 .card-box {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -634,6 +605,53 @@ html[data-window="popup"] body {
 .badge-tag.success {
   background: color-mix(in srgb, var(--success) 15%, transparent);
   color: var(--success);
+}
+
+.offline-banner {
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--border));
+  border-radius: 10px;
+  padding: 14px 16px;
+  margin-bottom: 16px;
+  color: var(--text);
+}
+
+.offline-banner-head {
+  font-size: 13.5px;
+  margin-bottom: 4px;
+}
+
+.offline-banner .hint {
+  margin: 4px 0 8px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.offline-banner-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  margin: 6px 0 10px;
+  cursor: pointer;
+}
+
+.offline-banner-done {
+  margin: 6px 0;
+  font-size: 12.5px;
+  color: var(--success);
+  font-weight: 500;
+}
+
+.offline-banner-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.offline-banner-actions button {
+  margin-top: 0;
 }
 
 .card-banner {
@@ -712,10 +730,37 @@ html[data-window="popup"] body {
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
 }
 
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .hotkey {
+    background: rgba(255, 255, 255, 0.06);
+    border-color: rgba(255, 255, 255, 0.16);
+    color: #f1f5f9;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  }
+}
+
 .hotkey:focus {
   outline: 2px solid var(--accent);
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.2);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.hotkey-wrap {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+}
+
+.hotkey-invalid,
+.hotkey-invalid:focus {
+  border-color: var(--error, #dc2626);
+  outline-color: var(--error, #dc2626);
+}
+
+.hotkey-feedback {
+  font-size: 11px;
+  color: var(--error, #dc2626);
 }
 
 .pane textarea {
@@ -1011,32 +1056,6 @@ html[data-window="popup"] body {
   border-radius: 3px;
   background: var(--added);
   text-decoration: none;
-}
-
-.tabs {
-  display: inline-flex;
-  margin: 2px 0 6px;
-  padding: 2px;
-  border-radius: 8px;
-  background: var(--surface);
-}
-
-.tab {
-  padding: 2px 12px;
-  border: 0;
-  border-radius: 6px;
-  background: none;
-  color: var(--muted);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.tab.on {
-  background: var(--bg);
-  color: var(--text);
-  font-weight: 600;
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
 }
 
 /* Settings → Writing and Account */
@@ -2045,23 +2064,6 @@ html[data-window="clipboard"] body {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.preview-text-line {
-  margin: 0;
-  min-height: 1.65em;
-}
-
-/* ---- Inline elements ---- */
-.preview-inline-code {
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: var(--fill);
-  font: 12px/1.5 ui-monospace, "SF Mono", Consolas, monospace;
-  color: #0369a1;
-}
-:root[data-theme="dark"] .preview-inline-code { color: #38bdf8; }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .preview-inline-code { color: #38bdf8; }
-}
 
 .board-meta {
   padding-top: 8px;
@@ -2157,3 +2159,396 @@ html[data-window="clipboard"] body {
 .popup-body { min-height: 0; padding-top: 8px; overflow-y: auto; overflow-x: hidden; }
 .card .source, .card .result { font-family: inherit; font-size: 1rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .sample { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* ---- Vocab Flashcard, Quiz & Sync ---- */
+.vocab-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.vocab-header h2 {
+  margin: 0;
+}
+
+.vocab-modes {
+  display: inline-flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.vocab-modes button {
+  margin: 0;
+  padding: 5px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.vocab-modes button[aria-selected="true"] {
+  background: var(--accent);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.vocab-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--accent);
+}
+
+.vocab-modes button[aria-selected="true"] .vocab-badge {
+  background: rgba(255, 255, 255, 0.22);
+  color: var(--accent-text);
+}
+
+.vocab-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.vocab-summary-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.vocab-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.vocab-metric strong {
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.vocab-metric span {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.vocab-sync-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.vocab-sync-meta {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.vocab-sync-box button {
+  margin: 0;
+  padding: 5px 10px;
+  font-size: 12px;
+}
+
+.flashcard-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 560px;
+  margin: 0 auto;
+}
+
+.flashcard-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.flashcard-bar-actions {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.flashcard-bar-actions button {
+  margin: 0;
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
+.flashcard-scene {
+  perspective: 1200px;
+}
+
+.flashcard-btn {
+  display: block;
+  width: 100%;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  text-align: center;
+  cursor: pointer;
+}
+
+.flashcard-inner {
+  position: relative;
+  min-height: 210px;
+  width: 100%;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  padding: 26px 22px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 12px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.06);
+  transform-style: preserve-3d;
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.15s ease;
+}
+
+.flashcard-btn:hover .flashcard-inner {
+  border-color: color-mix(in srgb, var(--accent) 50%, var(--border));
+}
+
+.flashcard-btn:focus-visible .flashcard-inner {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.flashcard-front {
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.flashcard-back {
+  width: 100%;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--accent);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  animation: flashcard-reveal 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.flashcard-detail {
+  margin-top: 6px;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+@keyframes flashcard-reveal {
+  from {
+    opacity: 0;
+    transform: rotateX(45deg) translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: rotateX(0deg) translateY(0);
+  }
+}
+
+.flashcard-hint {
+  margin: 0;
+  text-align: center;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.flashcard-grades {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+
+.flashcard-grades button {
+  margin: 0;
+  padding: 10px 6px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.flashcard-grades button small {
+  font-weight: 400;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.flashcard-grades button[data-grade="0"] { color: #be123c; }
+.flashcard-grades button[data-grade="1"] { color: #b45309; }
+.flashcard-grades button[data-grade="2"] { color: #0369a1; }
+.flashcard-grades button[data-grade="3"] { color: #047857; }
+
+:root[data-theme="dark"] .flashcard-grades button[data-grade="0"] { color: #fb7185; }
+:root[data-theme="dark"] .flashcard-grades button[data-grade="1"] { color: #fbbf24; }
+:root[data-theme="dark"] .flashcard-grades button[data-grade="2"] { color: #38bdf8; }
+:root[data-theme="dark"] .flashcard-grades button[data-grade="3"] { color: #34d399; }
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .flashcard-grades button[data-grade="0"] { color: #fb7185; }
+  :root:not([data-theme="light"]) .flashcard-grades button[data-grade="1"] { color: #fbbf24; }
+  :root:not([data-theme="light"]) .flashcard-grades button[data-grade="2"] { color: #38bdf8; }
+  :root:not([data-theme="light"]) .flashcard-grades button[data-grade="3"] { color: #34d399; }
+}
+
+.quiz-options {
+  display: grid;
+  gap: 8px;
+}
+
+.quiz-option {
+  margin: 0 !important;
+  padding: 12px 14px !important;
+  border-radius: 10px !important;
+  border: 1.5px solid var(--border) !important;
+  background: var(--surface) !important;
+  color: var(--text) !important;
+  text-align: left;
+  font-size: 13.5px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.quiz-option .quiz-key {
+  font-size: 11px;
+  color: var(--muted);
+  min-width: 16px;
+}
+
+.quiz-option.correct {
+  border-color: #16a34a !important;
+  background: color-mix(in srgb, #16a34a 12%, var(--surface)) !important;
+}
+
+.quiz-option.wrong {
+  border-color: #dc2626 !important;
+  background: color-mix(in srgb, #dc2626 10%, var(--surface)) !important;
+}
+
+.vocab-done {
+  text-align: center;
+  padding: 28px 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.vocab-done p {
+  margin: 0 0 12px;
+}
+
+.vocab-stats-card {
+  margin-bottom: 14px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.vocab-stats-card summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.vocab-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.vocab-stat-tile {
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.vocab-stat-tile strong {
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.vocab-stat-tile span {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.vocab-chart-wrap {
+  margin-top: 10px;
+}
+
+.vocab-chart-svg {
+  width: 100%;
+  height: 56px;
+  display: block;
+}
+
+.vocab-bar-active {
+  fill: var(--accent);
+}
+
+.vocab-bar-empty {
+  fill: var(--border);
+  opacity: 0.7;
+}
+
+.vocab-chart-axis {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10.5px;
+  color: var(--muted);
+  margin-top: 3px;
+}

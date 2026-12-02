@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <title>Swipelate for YouTube</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #ffffff;
+      --fg: #111827;
+      --muted: #6b7280;
+      --border: #e5e7eb;
+      --accent: #2563eb;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #181a1f;
+        --fg: #f3f4f6;
+        --muted: #9ca3af;
+        --border: #2e323b;
+        --accent: #60a5fa;
+      }
+    }
+    body {
+      margin: 0;
+      padding: 14px 16px;
+      width: 260px;
+      font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--fg);
+    }
+    h1 {
+      margin: 0 0 12px;
+      font-size: 14px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 7px 0;
+      border-top: 1px solid var(--border);
+    }
+    select {
+      padding: 4px 8px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--fg);
+      font: inherit;
+    }
+    input[type="checkbox"] {
+      width: 16px;
+      height: 16px;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+    .hint {
+      margin: 8px 0 0;
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <h1>Swipelate for YouTube</h1>
+  <label class="row">
+    <span>Bật phụ đề dịch / Enable</span>
+    <input type="checkbox" id="enabled" checked />
+  </label>
+  <label class="row">
+    <span>Ngôn ngữ đích / Target</span>
+    <select id="target">
+      <option value="vi">Tiếng Việt (vi)</option>
+      <option value="en">English (en)</option>
+      <option value="ja">日本語 (ja)</option>
+      <option value="ko">한국어 (ko)</option>
+      <option value="zh-Hans">中文 简体 (zh-Hans)</option>
+      <option value="zh-Hant">中文 繁體 (zh-Hant)</option>
+      <option value="fr">Français (fr)</option>
+      <option value="de">Deutsch (de)</option>
+      <option value="es">Español (es)</option>
+      <option value="ru">Русский (ru)</option>
+      <option value="th">ไทย (th)</option>
+    </select>
+  </label>
+  <label class="row">
+    <span>Song ngữ / Bilingual</span>
+    <input type="checkbox" id="bilingual" />
+  </label>
+  <p class="hint">Áp dụng ngay trên tab YouTube đang mở, không cần tải lại trang.</p>
+  <script src="popup.js"></script>
+</body>
+</html>

@@ -26,20 +26,58 @@ pub enum Part {
     Cue { head: String, text: String },
 }
 
-/// Removes markup such as `<i>` and `{\an8}`, and joins the lines of a cue.
-fn plain(lines: &[&str]) -> String {
-    let mut out = String::new();
-    let mut closing = None;
-    for c in lines.join(" ").chars() {
-        match (closing, c) {
-            (Some(end), _) if c == end => closing = None,
-            (Some(_), _) => {}
-            (None, '<') => closing = Some('>'),
-            (None, '{') => closing = Some('}'),
-            (None, _) => out.push(c),
+/// Removes well-formed inline markup (`<i>`, `</font>`, `{\an8}`, WebVTT cue
+/// timestamps `<00:01:02.000>`) on a single line without swallowing plain text
+/// after unclosed `<` or `{` (such as `"x < y"`).
+fn strip_line_tags(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut rest = line;
+    while let Some(c) = rest.chars().next() {
+        let next = &rest[c.len_utf8()..];
+        if c == '<' {
+            let looks_like_tag = next
+                .chars()
+                .next()
+                .is_some_and(|ch| ch.is_ascii_alphabetic() || ch == '/' || ch.is_ascii_digit());
+            if looks_like_tag {
+                if let Some(end) = next.find('>') {
+                    let inside = &next[..end];
+                    if !inside.is_empty() && !inside.contains('<') {
+                        rest = &next[end + 1..];
+                        continue;
+                    }
+                }
+            }
+            out.push(c);
+            rest = next;
+        } else if c == '{' {
+            if let Some(end) = next.find('}') {
+                let inside = &next[..end];
+                if !inside.is_empty() && !inside.contains('{') {
+                    rest = &next[end + 1..];
+                    continue;
+                }
+            }
+            out.push(c);
+            rest = next;
+        } else {
+            out.push(c);
+            rest = next;
         }
     }
-    out.split_whitespace().collect::<Vec<_>>().join(" ")
+    out
+}
+
+/// Removes markup such as `<i>` and `{\an8}`, and joins the lines of a cue.
+fn plain(lines: &[&str]) -> String {
+    lines
+        .iter()
+        .map(|line| strip_line_tags(line))
+        .collect::<Vec<_>>()
+        .join(" ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 pub fn parse(source: &str) -> Vec<Part> {
@@ -101,16 +139,73 @@ pub fn batches(texts: &[String]) -> Vec<std::ops::Range<usize>> {
     out
 }
 
-/// "film.srt" -> "film.vi.srt"; a language already in the name is replaced
-/// ("film.en.srt" -> "film.vi.srt").
+/// Recognized ISO 639-1 / 639-2 subtitle language suffixes so non-language
+/// segments like `.sub.` or `.web.` in `movie.sub.srt` are preserved.
+const KNOWN_LANG_CODES: &[&str] = &[
+    "af", "ar", "ara", "az", "bg", "bn", "ben", "bs", "bul", "ca", "cat", "chi", "cs", "ces",
+    "cze", "da", "dan", "de", "deu", "ger", "el", "ell", "gre", "en", "eng", "es", "spa", "et",
+    "est", "eu", "fa", "fas", "per", "fi", "fin", "fil", "fr", "fra", "fre", "gl", "he", "heb",
+    "hi", "hin", "hr", "hrv", "hu", "hun", "hy", "id", "ind", "is", "isl", "ice", "it", "ita",
+    "ja", "jpn", "ka", "kk", "km", "khm", "ko", "kor", "lo", "lao", "lt", "lit", "lv", "lav",
+    "mk", "mn", "ms", "msa", "may", "my", "mya", "bur", "nb", "ne", "nl", "nld", "dut", "nn",
+    "no", "nor", "pl", "pol", "pt", "por", "ro", "ron", "rum", "ru", "rus", "si", "sk", "slk",
+    "sl", "slv", "sq", "sr", "srp", "sv", "swe", "sw", "ta", "tam", "te", "tel", "th", "tha",
+    "tl", "tgl", "tr", "tur", "uk", "ukr", "ur", "urd", "uz", "vi", "vie", "zh", "zho",
+];
+
+fn is_known_lang_code(code: &str, target_lang: &str) -> bool {
+    code.eq_ignore_ascii_case(target_lang)
+        || KNOWN_LANG_CODES.iter().any(|known| code.eq_ignore_ascii_case(known))
+}
+
+fn validate_subtitle_path(path: &Path) -> anyhow::Result<()> {
+    let ok = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("srt") || ext.eq_ignore_ascii_case("vtt"));
+    anyhow::ensure!(
+        ok,
+        "{}",
+        crate::ui_format!(
+            "Chỉ hỗ trợ file phụ đề .srt hoặc .vtt",
+            "Only .srt or .vtt subtitle files are supported"
+        )
+    );
+    Ok(())
+}
+
+/// "film.srt" -> "film.vi.srt"; a known language code already in the name is
+/// replaced ("film.en.srt" -> "film.vi.srt"), while non-language suffixes like
+/// "movie.sub.srt" become "movie.sub.vi.srt".
 pub fn output_path(source: &Path, lang: &str) -> PathBuf {
     let extension = source.extension().and_then(|e| e.to_str()).unwrap_or("srt");
     let stem = source.file_stem().and_then(|s| s.to_str()).unwrap_or("subtitles");
     let base = match stem.rsplit_once('.') {
-        Some((base, code)) if (2..=3).contains(&code.len()) && code.chars().all(|c| c.is_ascii_alphabetic()) => base,
+        Some((base, code)) if is_known_lang_code(code, lang) => base,
         _ => stem,
     };
     source.with_file_name(format!("{base}.{lang}.{extension}"))
+}
+
+async fn retry_with_backoff<T, F, Fut>(backoffs: &[Duration], mut operation: F) -> anyhow::Result<T>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = anyhow::Result<T>>,
+{
+    let mut attempt = 0;
+    loop {
+        match operation().await {
+            Ok(value) => return Ok(value),
+            Err(_error) if attempt < backoffs.len() => {
+                let wait = backoffs[attempt];
+                attempt += 1;
+                if !wait.is_zero() {
+                    tokio::time::sleep(wait).await;
+                }
+            }
+            Err(error) => return Err(error),
+        }
+    }
 }
 
 async fn translate_lines_with<F, Fut>(lines: &[String], delay: Duration, mut translate_fn: F) -> anyhow::Result<Vec<String>>
@@ -132,19 +227,20 @@ where
 /// line; line by line when it does not answer with as many lines.
 async fn translate_batch(settings: &Settings, models: &Path, lines: &[String]) -> anyhow::Result<Vec<String>> {
     let joined = lines.join("\n");
-    let mut whole = engine::translate_text(settings, models, &joined).await;
-    if whole.is_err() {
-        // Most likely the service asking us to slow down.
-        tokio::time::sleep(Duration::from_secs(3)).await;
-        whole = engine::translate_text(settings, models, &joined).await;
-    }
-    let whole = whole?;
+    let whole = retry_with_backoff(&[Duration::from_secs(2), Duration::from_secs(5)], || {
+        engine::translate_text(settings, models, &joined)
+    })
+    .await?;
     let parts: Vec<String> = whole.text.split('\n').map(|part| part.trim().to_string()).collect();
     if parts.len() == lines.len() && parts.iter().all(|part| !part.is_empty()) {
         return Ok(parts);
     }
     translate_lines_with(lines, LINE_FALLBACK_DELAY, |line| async move {
-        Ok(engine::translate_text(settings, models, &line).await?.text)
+        let translated = retry_with_backoff(&[Duration::from_secs(1)], || {
+            engine::translate_text(settings, models, &line)
+        })
+        .await?;
+        Ok(translated.text)
     })
     .await
 }
@@ -172,6 +268,7 @@ struct Progress {
 /// Translates the subtitle file at `path` into the user's language and
 /// returns where the translation was written.
 pub async fn translate_file(app: &AppHandle, path: &Path) -> anyhow::Result<PathBuf> {
+    validate_subtitle_path(path)?;
     let settings = app.state::<crate::AppState>().settings.read().clone();
     let output = output_path(path, &settings.primary_lang);
     // "film.vi.srt" would be written over itself.
@@ -250,7 +347,59 @@ mod tests {
     fn names_the_output_after_the_language() {
         assert_eq!(output_path(Path::new("a/film.srt"), "vi"), Path::new("a/film.vi.srt"));
         assert_eq!(output_path(Path::new("a/film.en.srt"), "vi"), Path::new("a/film.vi.srt"));
+        assert_eq!(output_path(Path::new("a/film.eng.srt"), "vi"), Path::new("a/film.vi.srt"));
+        assert_eq!(output_path(Path::new("a/movie.sub.srt"), "vi"), Path::new("a/movie.sub.vi.srt"));
+        assert_eq!(output_path(Path::new("a/movie.web.vtt"), "vi"), Path::new("a/movie.web.vi.vtt"));
         assert_eq!(output_path(Path::new("a/film.2019.vtt"), "vi"), Path::new("a/film.2019.vi.vtt"));
+    }
+
+    #[test]
+    fn preserves_unclosed_angle_and_brace_characters() {
+        assert_eq!(plain(&["x < y"]), "x < y");
+        assert_eq!(plain(&["if x < y and y > z"]), "if x < y and y > z");
+        assert_eq!(plain(&["a < b", "c > d"]), "a < b c > d");
+        assert_eq!(plain(&["a <b"]), "a <b");
+        assert_eq!(plain(&["a { b"]), "a { b");
+        assert_eq!(plain(&["<font color=\"#fff\">Hello</font>"]), "Hello");
+        assert_eq!(plain(&["<00:01:02.000>Word"]), "Word");
+        assert_eq!(plain(&["{\\an8}Top line"]), "Top line");
+    }
+
+    #[test]
+    fn validates_subtitle_extensions() {
+        assert!(validate_subtitle_path(Path::new("movie.srt")).is_ok());
+        assert!(validate_subtitle_path(Path::new("movie.SRT")).is_ok());
+        assert!(validate_subtitle_path(Path::new("movie.vtt")).is_ok());
+        assert!(validate_subtitle_path(Path::new("movie.txt")).is_err());
+        assert!(validate_subtitle_path(Path::new("movie.ass")).is_err());
+        assert!(validate_subtitle_path(Path::new("movie")).is_err());
+    }
+
+    #[test]
+    fn retry_with_backoff_recovers_from_transient_errors() {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let mut attempts = 0usize;
+        let ok = rt
+            .block_on(retry_with_backoff(&[Duration::ZERO, Duration::ZERO], || {
+                attempts += 1;
+                async move {
+                    if attempts < 3 {
+                        anyhow::bail!("429 too many requests");
+                    }
+                    Ok("translated")
+                }
+            }))
+            .unwrap();
+        assert_eq!(ok, "translated");
+        assert_eq!(attempts, 3);
+
+        let mut fail_attempts = 0usize;
+        let err = rt.block_on(retry_with_backoff::<&str, _, _>(&[Duration::ZERO], || {
+            fail_attempts += 1;
+            async move { anyhow::bail!("still 429") }
+        }));
+        assert!(err.is_err());
+        assert_eq!(fail_attempts, 2);
     }
 
     #[test]

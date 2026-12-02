@@ -12,6 +12,8 @@ async function setup(migrate = true) {
  if (migrate) {
   const sql = readFileSync(new URL("../release-rollout.sql", import.meta.url), "utf8");
   sqlite.exec(sql); sqlite.exec(sql);
+ } else {
+  sqlite.exec("DROP TABLE IF EXISTS release_rollout_result; DROP TABLE IF EXISTS release_rollout_audit; DROP TABLE IF EXISTS release_rollout;");
  }
  sqlite.prepare("INSERT INTO admin_sessions VALUES(?,?,?)").run(await sha256(token), Date.now(), Date.now()+60000);
  const ip = "203.0.113." + (++address);
@@ -27,7 +29,7 @@ function mock(t, fail=false) {
  t.mock.method(globalThis,"fetch",async(url, options)=>{
   calls.push({url,options});
   if(options.method === "PATCH") return Response.json(fail?{}:{id:Number(url.split("/").at(-1)),prerelease:false},{status:fail?403:200});
-  if(url.endsWith("?per_page=30")) return Response.json([release("v0.1.43"),release("v0.1.42")]);
+  if(url.endsWith("?per_page=100")) return Response.json([release("v0.1.43"),release("v0.1.42")]);
   return Response.json(release(url.endsWith("/latest")?"v0.1.42":decodeURIComponent(url.split("/").at(-1))));
  });
  return calls;
@@ -84,11 +86,26 @@ test("missing migration and malformed requests fail without publishing",async t=
   assert.equal((await x.call("/admin/release-rollout",{...body(),...change})).status,400);
  assert.equal(calls.filter(c=>c.options.method==="PATCH").length,0);
 });
-test("pending rollout blocks a different request and exposes pending for retry",async t=>{
- mock(t); const x=await setup(), b=body();
+test("pending rollout blocks a different request until same request_id retries and resolves deadlock",async t=>{
+ const calls=mock(t), x=await setup(), b=body(), extra={GITHUB_RELEASE_TOKEN:"secret-token"};
  x.sqlite.prepare("INSERT INTO release_rollout_audit(request_id,actor,action,reason,before_value,after_value,github,at) VALUES(?,?,?,?,?,?,?,?)").run(b.request_id,await sha256(token),b.action,b.reason,"",b.tag,1,Date.now());
- assert.equal((await (await x.call("/admin/release-rollout",b)).json()).github_status,"pending");
- assert.equal((await x.call("/admin/release-rollout",body("v0.1.42"))).status,409);
+ // Different request is blocked while pending is fresh.
+ assert.equal((await x.call("/admin/release-rollout",body("v0.1.42"),extra)).status,409);
+ // Retrying the same request_id completes GitHub sync, writes result and unlocks subsequent rollouts.
+ const retried=await (await x.call("/admin/release-rollout",b,extra)).json();
+ assert.equal(retried.github_status,"synced");
+ assert.equal(x.sqlite.prepare("SELECT status FROM release_rollout_result WHERE request_id=?").get(b.request_id).status,"synced");
+ assert.equal(calls.filter(c=>c.options.method==="PATCH").length,1);
+ assert.equal((await x.call("/admin/release-rollout",{...body("v0.1.42"),action:"rollback"},extra)).status,200);
+});
+
+test("stale orphaned pending rollout is auto-failed so a lost request_id never deadlocks permanently",async t=>{
+ mock(t); const x=await setup(), orphan=body("v0.1.43");
+ const past=Date.now()-180000;
+ x.sqlite.prepare("INSERT INTO release_rollout_audit(request_id,actor,action,reason,before_value,after_value,github,at) VALUES(?,?,?,?,?,?,?,?)").run(orphan.request_id,await sha256(token),orphan.action,orphan.reason,"",orphan.tag,1,past);
+ const next=await x.call("/admin/release-rollout",{...body("v0.1.42"),action:"rollback"});
+ assert.equal(next.status,200);
+ assert.equal(x.sqlite.prepare("SELECT status FROM release_rollout_result WHERE request_id=?").get(orphan.request_id).status,"failed");
 });
 
 test("incomplete assets, drafts and non-older rollbacks never mutate stable",async t=>{
@@ -110,35 +127,64 @@ test("concurrent identical requests apply and publish once",async t=>{
  assert.equal(x.sqlite.prepare("SELECT count(*) n FROM release_rollout_audit").get().n,1);
 });
 
-test("release download total spans every page, includes prereleases and excludes non-installers/drafts", async t => {
- const now = Date.now() + 60000;
- t.mock.method(Date, "now", () => now);
+test("release download total spans every page, uses token, caches in caches.default and excludes legacy QuickTranslate/non-installers/drafts", async t => {
  const x = await setup();
  const calls = [];
  let failPage = false;
- t.mock.method(globalThis, "fetch", async url => {
-  calls.push(url);
-  if (url.endsWith("/latest")) return Response.json(release("v0.1.42"));
-  const r = {...release("v0.1.43"), assets: [
-   {name:"Swipelate-Setup-x64.exe", size:100, download_count:7},
-   {name:"Swipelate-macOS-AppleSilicon.dmg", size:100, download_count:3},
-   {name:"SHA256SUMS.txt", size:100, download_count:900},
-   {name:"portable.exe", size:100, download_count:900},
-   {name:"broken-Setup.exe", size:100, download_count:-1},
-  ]};
-  if (url.includes("page=2")) return failPage ? new Response("private upstream error", {status:500})
-   : Response.json([r, {...r, draft:true}]);
-  return Response.json(Array.from({length:30}, () => r));
- });
- const data = await (await x.call("/admin/releases")).json();
- assert.equal(data.downloads_total, 310);
- assert.equal(data.releases.length, 30);
- assert.ok(calls.some(url => url.endsWith("&page=2")));
- assert.ok(data.releases.every(r => r.prerelease));
- // A partial inventory must not masquerade as an all-time total.
- failPage = true;
- t.mock.method(Date, "now", () => now + 30001);
- const failed = await (await x.call("/admin/releases")).json();
- assert.equal(failed.error, "GitHub unavailable");
- assert.equal(failed.downloads_total, undefined);
+ const store = new Map();
+ const prevCaches = globalThis.caches;
+ globalThis.caches = {
+  default: {
+   match: async req => store.get(req.url)?.clone(),
+   put: async (req, res) => { store.set(req.url, res.clone()); },
+   delete: async req => store.delete(req.url),
+  },
+ };
+ try {
+  t.mock.method(globalThis, "fetch", async (url, options = {}) => {
+   calls.push({url, headers: options.headers || {}, method: options.method || "GET"});
+   if (options.method === "PATCH") return Response.json({id: Number(url.split("/").at(-1)), prerelease: false});
+   if (url.endsWith("/latest")) return Response.json(release("v0.1.42"));
+   if (url.includes("/tags/")) return Response.json(release(decodeURIComponent(url.split("/").at(-1))));
+   const r = {...release("v0.1.43"), assets: [
+    {name:"Swipelate-Setup-x64.exe", size:100, download_count:7},
+    {name:"Swipelate-macOS-AppleSilicon.dmg", size:100, download_count:3},
+    {name:"QuickTranslate-Setup-x64.exe", size:100, download_count:500},
+    {name:"QuickTranslate-macOS-AppleSilicon.dmg", size:100, download_count:400},
+    {name:"SHA256SUMS.txt", size:100, download_count:900},
+    {name:"portable.exe", size:100, download_count:900},
+    {name:"broken-Setup.exe", size:100, download_count:-1},
+   ]};
+   if (url.includes("page=2")) return failPage ? new Response("private upstream error", {status:500})
+    : Response.json([r, {...r, draft:true}]);
+   return Response.json(Array.from({length:100}, () => r));
+  });
+  const extra = {GITHUB_RELEASE_TOKEN: "ghp-test-inventory-token"};
+  const data = await (await x.call("/admin/releases", null, extra)).json();
+  assert.equal(data.downloads_total, 1010);
+  assert.equal(data.downloads.reduce((s, d) => s + d.win + d.mac, 0), 1010);
+  assert.equal(data.releases.length, 30);
+  assert.ok(calls.some(c => c.url.includes("per_page=100") && c.url.endsWith("&page=2")));
+  assert.ok(calls.every(c => c.headers.Authorization === "Bearer ghp-test-inventory-token"));
+  assert.ok(data.releases.every(r => r.prerelease));
+
+  // Second call hits Cloudflare caches.default without calling GitHub again.
+  const callsBeforeHit = calls.length;
+  const cachedData = await (await x.call("/admin/releases", null, extra)).json();
+  assert.equal(cachedData.downloads_total, 1010);
+  assert.equal(calls.length, callsBeforeHit);
+
+  // Saving a rollout invalidates caches.default.
+  assert.equal((await x.call("/admin/release-rollout", body("v0.1.43"), extra)).status, 200);
+  assert.equal(store.size, 0);
+
+  // A partial inventory must not masquerade as an all-time total.
+  failPage = true;
+  const failed = await (await x.call("/admin/releases", null, extra)).json();
+  assert.equal(failed.error, "GitHub unavailable");
+  assert.equal(failed.downloads_total, undefined);
+ } finally {
+  if (prevCaches === undefined) delete globalThis.caches;
+  else globalThis.caches = prevCaches;
+ }
 });

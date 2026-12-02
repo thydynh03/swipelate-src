@@ -1,5 +1,5 @@
 mod text;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::io::Write;
 use std::sync::atomic::AtomicU64;
 
@@ -34,19 +34,92 @@ mod vocab;
 
 use settings::Settings;
 
+const TRANSLATION_CACHE_CAP: usize = 500;
+
+/// Fixed-capacity LRU cache so long-running sessions never grow RAM without bound.
+pub struct BoundedCache<V> {
+    cap: usize,
+    map: HashMap<String, V>,
+    order: VecDeque<String>,
+}
+
+impl<V> BoundedCache<V> {
+    pub fn new(cap: usize) -> Self {
+        Self { cap: cap.max(1), map: HashMap::new(), order: VecDeque::new() }
+    }
+
+    pub fn get(&mut self, key: &str) -> Option<&V> {
+        if !self.map.contains_key(key) {
+            return None;
+        }
+        if let Some(pos) = self.order.iter().position(|k| k == key) {
+            if let Some(k) = self.order.remove(pos) {
+                self.order.push_back(k);
+            }
+        }
+        self.map.get(key)
+    }
+
+    pub fn insert(&mut self, key: String, value: V) {
+        if self.map.contains_key(&key) {
+            self.map.insert(key.clone(), value);
+            if let Some(pos) = self.order.iter().position(|k| k == &key) {
+                self.order.remove(pos);
+            }
+            self.order.push_back(key);
+            return;
+        }
+        while self.map.len() >= self.cap {
+            if let Some(oldest) = self.order.pop_front() {
+                self.map.remove(&oldest);
+            } else {
+                self.map.clear();
+                break;
+            }
+        }
+        self.order.push_back(key.clone());
+        self.map.insert(key, value);
+    }
+
+    pub fn clear(&mut self) {
+        self.map.clear();
+        self.order.clear();
+    }
+
+    #[cfg(test)]
+    pub fn len(&self) -> usize {
+        self.map.len()
+    }
+}
+
 pub struct AppState {
     pub settings: RwLock<Settings>,
     pub popup: Mutex<popup::PopupState>,
-    pub cache: Mutex<HashMap<String, engine::Translation>>,
+    pub cache: Mutex<BoundedCache<engine::Translation>>,
     /// Counts mouse presses; a pending gesture is dropped when it changes.
     pub gesture: AtomicU64,
 }
 
-/// Appends a line to `swipelate.log` in the temp folder.
+const MAX_LOG_BYTES: u64 = 1024 * 1024;
+
+fn rotate_log_if_needed(path: &std::path::Path, max_bytes: u64) {
+    if let Ok(meta) = std::fs::metadata(path) {
+        if meta.len() >= max_bytes {
+            let old = path.with_extension("log.old");
+            let _ = std::fs::remove_file(&old);
+            if std::fs::rename(path, &old).is_err() {
+                let _ = std::fs::remove_file(path);
+            }
+        }
+    }
+}
+
+/// Appends a line to `swipelate.log` in the temp folder, rotating above 1 MiB.
 pub fn log(message: impl AsRef<str>) {
     let path = std::env::temp_dir().join("swipelate.log");
     static CLEAN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     if !*CLEAN.get_or_init(|| purge_legacy_log(&path).is_ok()) { return; }
+    rotate_log_if_needed(&path, MAX_LOG_BYTES);
     if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
         let secs = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -54,6 +127,19 @@ pub fn log(message: impl AsRef<str>) {
             .unwrap_or(0);
         let _ = writeln!(file, "{secs} {}", message.as_ref());
     }
+}
+
+/// Returns the previous version only when `current` is strictly newer than `previous`,
+/// so rollbacks and restarts on the same version never show an "Updated" banner.
+fn detect_upgrade(first_run: bool, noted: bool, previous: Option<&str>, current: &str) -> Option<String> {
+    if first_run || !noted {
+        return None;
+    }
+    let prev = previous?.trim();
+    if prev.is_empty() || !updater::is_newer(current, prev) {
+        return None;
+    }
+    Some(prev.to_string())
 }
 
 // A persistent migration marker also covers upgrades with the same package version.
@@ -84,6 +170,61 @@ mod privacy_tests {
         std::fs::remove_file(path).unwrap();
         std::fs::remove_file(marker).unwrap();
     }
+
+    #[test]
+    fn bounded_cache_caps_size_and_evicts_least_recently_used() {
+        let mut cache = super::BoundedCache::new(3);
+        cache.insert("a".into(), 1);
+        cache.insert("b".into(), 2);
+        cache.insert("c".into(), 3);
+        // Touch "a" so "b" becomes the least recently used entry.
+        assert_eq!(cache.get("a"), Some(&1));
+        cache.insert("d".into(), 4);
+        assert_eq!(cache.len(), 3);
+        assert_eq!(cache.get("b"), None);
+        assert_eq!(cache.get("a"), Some(&1));
+        assert_eq!(cache.get("c"), Some(&3));
+        assert_eq!(cache.get("d"), Some(&4));
+
+        let mut big = super::BoundedCache::new(super::TRANSLATION_CACHE_CAP);
+        for i in 0..(super::TRANSLATION_CACHE_CAP + 100) {
+            big.insert(format!("k{i}"), i);
+        }
+        assert_eq!(big.len(), super::TRANSLATION_CACHE_CAP);
+        big.clear();
+        assert_eq!(big.len(), 0);
+    }
+
+    #[test]
+    fn log_rotates_once_size_exceeds_limit() {
+        let dir = std::env::temp_dir().join(format!("swipelate-log-rotate-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join("swipelate.log");
+        let old = path.with_extension("log.old");
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(&old);
+
+        std::fs::write(&path, vec![b'x'; 64]).unwrap();
+        super::rotate_log_if_needed(&path, 128);
+        assert!(path.exists());
+        assert!(!old.exists());
+
+        std::fs::write(&path, vec![b'y'; 200]).unwrap();
+        super::rotate_log_if_needed(&path, 128);
+        assert!(!path.exists());
+        assert_eq!(std::fs::metadata(&old).unwrap().len(), 200);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn detect_upgrade_ignores_rollback_and_same_version() {
+        assert_eq!(super::detect_upgrade(false, true, Some("0.1.43"), "0.1.44"), Some("0.1.43".into()));
+        assert_eq!(super::detect_upgrade(false, true, Some("0.1.44"), "0.1.44"), None);
+        assert_eq!(super::detect_upgrade(false, true, Some("0.1.45"), "0.1.44"), None);
+        assert_eq!(super::detect_upgrade(true, true, Some("0.1.43"), "0.1.44"), None);
+        assert_eq!(super::detect_upgrade(false, false, Some("0.1.43"), "0.1.44"), None);
+        assert_eq!(super::detect_upgrade(false, true, None, "0.1.44"), None);
+    }
 }
 
 /// The application the user last worked in, other than this one.
@@ -107,9 +248,22 @@ pub fn effective(app: &AppHandle) -> Settings {
     app.state::<AppState>().settings.read().for_app(name.as_deref())
 }
 
+pub(crate) fn window_allowed(label: &str, allowed: &[&str]) -> bool {
+    allowed.contains(&label)
+}
+
+pub(crate) fn require_window(window: &tauri::WebviewWindow, allowed: &[&str]) -> Result<(), String> {
+    if window_allowed(window.label(), allowed) {
+        Ok(())
+    } else {
+        Err(crate::i18n::text("Cửa sổ này không có quyền gọi lệnh này", "This window is not allowed to invoke this command").into())
+    }
+}
+
 /// Translates a subtitle file; answers with the path of the translated file.
 #[tauri::command]
-async fn subtitle_translate(app: AppHandle, path: String) -> Result<String, String> {
+async fn subtitle_translate(app: AppHandle, window: tauri::WebviewWindow, path: String) -> Result<String, String> {
+    require_window(&window, &["main"])?;
     subtitles::translate_file(&app, std::path::Path::new(&path))
         .await
         .map(|output| output.display().to_string())
@@ -313,6 +467,7 @@ fn save_settings(app: AppHandle, window: tauri::WebviewWindow, mut settings: Set
     *current = settings;
     drop(current);
     app.state::<AppState>().cache.lock().clear();
+    engine::writing::clear_cache();
     let failed = register_hotkeys(&app);
     sync_tray(&app);
     let _ = app.emit("settings-changed", ());
@@ -432,10 +587,15 @@ fn bug_report_url(version: &str, os: &str) -> String {
     url.into()
 }
 
-#[tauri::command]
-fn open_bug_report(app: AppHandle) -> Result<(), String> {
+fn launch_bug_report(app: &AppHandle) -> Result<(), String> {
     let url = bug_report_url(&app.package_info().version.to_string(), std::env::consts::OS);
     app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn open_bug_report(app: AppHandle, window: tauri::WebviewWindow) -> Result<(), String> {
+    require_window(&window, &["main"])?;
+    launch_bug_report(&app)
 }
 
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
@@ -474,7 +634,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
             "ocr" => capture::start(app),
             "live" => capture::toggle_live(app),
             "settings" => show_settings(app),
-            "report" => { let _ = open_bug_report(app.clone()); }
+            "report" => { let _ = launch_bug_report(app); }
             "update" => {
                 // The About tab shows the version check and the install button.
                 show_settings(app);
@@ -566,6 +726,10 @@ pub fn run() {
             vocab::vocab_clear_matches,
             vocab::vocab_export_csv,
             vocab::vocab_import_cards,
+            vocab::vocab_review,
+            vocab::vocab_record_quiz,
+            vocab::vocab_stats,
+            vocab::vocab_sync,
             engine::offline::offline_models,
             engine::offline::offline_downloads,
             engine::offline::offline_download,
@@ -585,8 +749,9 @@ pub fn run() {
             let previous = std::fs::read_to_string(&version_file).map(|text| text.trim().to_string()).ok();
             // Without the note of this version, every start would look like an update.
             let noted = std::fs::write(&version_file, &current).is_ok();
-            let updated = noted && !first_run && previous.as_deref() != Some(current.as_str());
-            app.manage(UpdatedFrom(Mutex::new(updated.then(|| previous.unwrap_or_default()))));
+            let upgraded = detect_upgrade(first_run, noted, previous.as_deref(), &current);
+            let updated = upgraded.is_some();
+            app.manage(UpdatedFrom(Mutex::new(upgraded)));
             let loaded = settings::load(&handle);
             i18n::set_language(&loaded.app_language);
             if first_run {
@@ -611,7 +776,7 @@ pub fn run() {
             app.manage(AppState {
                 settings: RwLock::new(loaded),
                 popup: Mutex::new(popup::PopupState::default()),
-                cache: Mutex::new(HashMap::new()),
+                cache: Mutex::new(BoundedCache::new(TRANSLATION_CACHE_CAP)),
                 gesture: AtomicU64::new(0),
             });
             log("started");
@@ -716,5 +881,33 @@ mod tray_tests {
         assert!(auto_after_click(true, false));
         assert!(!auto_after_click(false, true));
         assert!(auto_after_click(false, false));
+    }
+    #[test]
+    fn window_ipc_guards_and_capabilities_are_least_privilege() {
+        assert!(window_allowed("main", &["main"]));
+        assert!(!window_allowed("clipboard", &["main"]));
+        assert!(!window_allowed("popup", &["main"]));
+        assert!(!window_allowed("capture", &["main"]));
+        assert!(window_allowed("update", &["main", "update"]));
+        assert!(!window_allowed("clipboard", &["main", "update"]));
+        assert!(window_allowed("popup", &["main", "popup"]));
+        assert!(!window_allowed("clipboard", &["main", "popup"]));
+
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("capabilities");
+        for (file, expected_window, allow_opener, allow_autostart) in [
+            ("default.json", "main", true, true),
+            ("popup.json", "popup", true, false),
+            ("clipboard.json", "clipboard", false, false),
+            ("update.json", "update", false, false),
+            ("capture.json", "capture", false, false),
+        ] {
+            let raw = std::fs::read_to_string(dir.join(file)).expect(file);
+            let cap: serde_json::Value = serde_json::from_str(&raw).expect(file);
+            let windows: Vec<&str> = cap["windows"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
+            assert_eq!(windows, vec![expected_window], "{file} must target only {expected_window}");
+            let perms: Vec<&str> = cap["permissions"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
+            assert_eq!(perms.iter().any(|p| p.starts_with("opener:")), allow_opener, "{file} opener mismatch");
+            assert_eq!(perms.iter().any(|p| p.starts_with("autostart:")), allow_autostart, "{file} autostart mismatch");
+        }
     }
 }

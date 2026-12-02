@@ -49,7 +49,7 @@ pub fn dispatch(app: &AppHandle, args: &[String]) -> bool {
             let payload = json!({
                 "popup": popup::popup_state(app.clone()),
                 "capture_visible": app.get_webview_window("capture").and_then(|w| w.is_visible().ok()),
-                "history_count": crate::history::history_list(app.clone()).len(),
+                "history_count": crate::history::list(app).len(),
                 "engine": app.state::<AppState>().settings.read().engine,
             });
             write_json(&dir, "status.json", &payload);

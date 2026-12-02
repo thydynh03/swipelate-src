@@ -1,5 +1,8 @@
 // Helpers shared by the stats, account, polish and billing routes.
 
+export const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
+export const DEVICE_ID_RE = /^[A-Za-z0-9-]{8,64}$/;
+
 export const CORS = {
   "access-control-allow-origin": "*",
   "access-control-allow-methods": "GET, POST, OPTIONS",
@@ -8,6 +11,27 @@ export const CORS = {
 
 export const json = (body, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...CORS, "content-type": "application/json" } });
+
+export function noStoreJson(body, status = 200) {
+  const response = json(body, status);
+  response.headers.set("cache-control", "no-store");
+  return response;
+}
+
+export function adminCorsOrigin(request, env) {
+  let allowed = "https://swipelate.com";
+  try {
+    if (env?.PUBLIC_SITE) allowed = new URL(env.PUBLIC_SITE).origin;
+  } catch {}
+  const origin = request.headers.get("origin") || "";
+  try {
+    const host = new URL(request.url).hostname;
+    if ((host === "127.0.0.1" || host === "localhost") && /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(origin)) {
+      return origin;
+    }
+  } catch {}
+  return allowed;
+}
 
 /** Một mạng IPv6 có vô số địa chỉ, nên tính theo 64 bit đầu; IPv4 giữ nguyên. */
 export function network(address) {
@@ -85,7 +109,8 @@ export function minuteCounter(limit) {
   return (key, now = Date.now()) => {
     const slot = slots.get(key);
     if (!slot || now - slot.start >= 60000) {
-      if (slots.size > 5000) slots.clear();
+      if (slot) slots.delete(key);
+      else if (slots.size >= 5000) slots.delete(slots.keys().next().value);
       slots.set(key, { start: now, count: 1 });
       return false;
     }

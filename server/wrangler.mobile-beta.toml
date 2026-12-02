@@ -15,6 +15,14 @@ database_name = "swipelate-mobile-beta"
 database_id = "eb845a8b-e49e-4045-afd9-849a13b76141"
 
 [[ratelimits]]
+name = "PING_LIMITER"
+namespace_id = "1001"
+
+  [ratelimits.simple]
+  limit = 10
+  period = 60
+
+[[ratelimits]]
 name = "AUTH_LIMITER"
 namespace_id = "1002"
 
@@ -31,8 +39,24 @@ namespace_id = "1003"
   period = 60
 
 [[ratelimits]]
+name = "CONTACT_LIMITER"
+namespace_id = "1004"
+
+  [ratelimits.simple]
+  limit = 3
+  period = 60
+
+[[ratelimits]]
 name = "MOBILE_TRANSLATION_LIMITER"
 namespace_id = "1005"
+
+  [ratelimits.simple]
+  limit = 30
+  period = 60
+
+[[ratelimits]]
+name = "VOCAB_LIMITER"
+namespace_id = "1006"
 
   [ratelimits.simple]
   limit = 30
@@ -43,6 +67,15 @@ MOBILE_API = "on"
 MOBILE_POLISH = "off"
 MOBILE_TRANSLATION_PROVIDER = "desktop-google"
 MOBILE_TRANSLATION_DAILY_CHARS = "10000"
+MAIL_PROVIDER = "resend"
+MAIL_FROM = "Swipelate <no-reply@swipelate.com>"
+PUBLIC_SITE = "https://swipelate.com"
+LOG_DAYS = "7"
+POLISH_PAUSED = "0"
+COST_CAP_USD = "0.8"
+EXPIRY_REMINDER = "0"
+TRIAL_DAILY_NETWORK_CAP = "3"
+OTP_DAILY_CAP = "200"
 
 
 [triggers]

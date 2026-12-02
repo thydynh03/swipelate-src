@@ -24,7 +24,6 @@ export const DICTIONARY = {
     settings_message_6: "Chạy trên máy, không cần mạng. Cần tải model trước.",
     settings_message_7: "ChatGPT, Gemini hoặc model chạy trên máy (Ollama, LM Studio). Điền địa chỉ API và model bên dưới.",
     settings_message_8: "Không thể lưu cài đặt. Vui lòng thử lại.",
-    settings_message_9: "en",
     settings_message_10: "Bấm để ẩn",
     settings_message_11: (p0: unknown, p1: unknown) => `Đã dọn dẹp ${p0} mục cũ hơn ${p1} ngày.`,
     settings_message_12: (p0: unknown) => `Đã xoá ${p0} mục tìm kiếm.`,
@@ -43,6 +42,8 @@ export const DICTIONARY = {
     subtitles_message_4: "Cài extension cho YouTube",
     image_capture: "Ảnh chụp màn hình",
     image_clipboard: "Ảnh trong clipboard",
+    clipboard_image_dims: (w: number, h: number) => `[Ảnh ${w}×${h}]`,
+    clipboard_image_plain: "[Ảnh]",
     resize_preview: "Kéo sang trái/phải để thay đổi kích thước",
     profile_executable: "Tên file chạy",
     profile_engine: "Nguồn dịch",
@@ -134,7 +135,6 @@ export const DICTIONARY = {
     lang_toggle_title: (lang: string) => `Ngôn ngữ giao diện hiện tại: ${lang === "vi" ? "Tiếng Việt" : "English"}. Bấm để đổi`,
 
     // Enhanced Mode
-    enhanced_mode: "Nâng cao",
     enhanced_mode_desc: "Mở toàn bộ tuỳ biến phím tắt, giao diện popup, API key và hồ sơ riêng",
     default_mode_badge: "Cơ bản",
     enhanced_mode_badge: "Nâng cao",
@@ -152,21 +152,16 @@ export const DICTIONARY = {
     advanced_settings_hint: "Cần chỉnh phím tắt khác, độ mờ popup hay hồ sơ ứng dụng?",
 
     // General tab
-    usage_title: "Cách dùng",
-    usage_desc:
-      "Bôi đen văn bản ở bất kỳ ứng dụng nào rồi bấm vào biểu tượng nhỏ hiện cạnh con trỏ, hoặc nhấn phím tắt. Double-click để dịch một từ, triple-click để dịch một câu.",
-    trigger_title: "Kích hoạt",
     hotkey_selection: "Phím tắt dịch vùng bôi đen",
     hotkey_ocr: "Phím tắt dịch vùng màn hình (OCR)",
     hotkey_hint: "Bấm vào rồi nhấn tổ hợp phím mới",
+    hotkey_invalid: "Cần ít nhất một phím bổ trợ (Ctrl, Alt, Shift…) cùng một phím chữ/số/F",
     auto_trigger: "Tự hiện biểu tượng khi bôi đen",
     instant_translate: "Bôi đen là dịch ngay, không cần bấm biểu tượng hay phím tắt",
     hover_translate: "Giữ Ctrl và rê chuột lên văn bản để dịch (thử nghiệm, chỉ ở ứng dụng hỗ trợ)",
     hover_sentence: "Khi rê chuột: dịch cả câu (từ đầu câu đến dấu chấm) thay vì một từ",
     listen_hide_captions: "Nghe tiếng: ẩn phụ đề tiếng Anh của Windows, chỉ hiện bản dịch ở đáy màn hình",
     explain_in_context: "Bôi đen 1–4 từ: giải thích nghĩa theo ngữ cảnh câu chứa chúng",
-    explain_help:
-      "Có Claude hoặc API tương thích OpenAI (tab Engine dịch) thì app giải thích nghĩa của từ trong câu đó. Không có thì app dịch cả câu để bạn thấy ngữ cảnh.",
     window_hotkey: "Phím tắt dịch cả cửa sổ đang mở",
     live_hotkey: "Phím tắt bật/tắt dịch thời gian thực",
     quit_hotkey: "Phím tắt tạm dừng / bật lại app (Backspace để tắt)",
@@ -182,32 +177,23 @@ export const DICTIONARY = {
     theme_dark_opt: "Tối",
     app_language: "Ngôn ngữ giao diện",
     stats_label: "Gửi thống kê ẩn danh (đếm số người dùng)",
-    stats_help: "Mỗi ngày một lần: mã ngẫu nhiên của máy, phiên bản, hệ điều hành. Từ 0.1.43, gửi tên máy mặc định tắt; chỉ gửi khi bạn bật tùy chọn tại Giới thiệu; các bản trước 0.1.43 có gửi thêm tên máy tính. Không gửi nội dung dịch.",
     lang_section: "Ngôn ngữ",
     translate_to: "Dịch sang",
     secondary_to: (name: string) => `Khi văn bản đã là ${name}, dịch sang`,
     excluded_title: "Ứng dụng không tự hiện biểu tượng",
     excluded_help: "Mỗi dòng một tên file chạy, ví dụ: photoshop.exe",
     profiles_title: "Hồ sơ theo ứng dụng",
-    profiles_help:
-      "Dùng nguồn dịch hoặc ngôn ngữ đích khác khi một ứng dụng đang mở, ví dụ dịch offline trong game. Nhập tên file chạy như chrome.exe; ô nào để “Mặc định” thì theo cài đặt chung.",
     add_profile: "Thêm hồ sơ",
     default_engine: "Nguồn dịch: mặc định",
     default_lang: "Dịch sang: mặc định",
     remove_profile: "Xoá",
 
     // Engine tab
-    engine_default_title: "Engine mặc định",
     fallback_offline: "Khi engine chính lỗi, tự dùng dự phòng: offline trước, rồi API có key",
     api_keys_title: "API key",
-    api_keys_help: "Key được lưu dạng văn bản thường trong thư mục dữ liệu của ứng dụng trên máy này.",
     dict_sources: "Nguồn từ điển",
-    dict_help:
-      "Khi tra một từ tiếng Anh, popup có nút mở từ đó trong từ điển Cambridge và Oxford trên trình duyệt. Nếu bạn có tài khoản Oxford Dictionaries API, nhập App ID và App Key để lấy định nghĩa Oxford ngay trong popup; không có thì dùng Free Dictionary API.",
     english_definitions: "Thêm định nghĩa tiếng Anh và phiên âm IPA (Free Dictionary API, cần mạng)",
     openai_title: "AI qua OpenAI API (tuỳ chọn)",
-    openai_help:
-      "Dùng được với mọi dịch vụ tương thích OpenAI. ChatGPT: https://api.openai.com/v1. Gemini: https://generativelanguage.googleapis.com/v1beta/openai. Ollama trên máy: http://localhost:11434/v1 (không cần key).",
     api_url: "Địa chỉ API",
     model_name: "Tên model",
     api_key: "API key",
@@ -215,10 +201,17 @@ export const DICTIONARY = {
     test_title: "Dịch thử",
     test_btn: "Dịch thử",
     test_busy: "Đang dịch…",
-    test_placeholder: "Nhập câu cần dịch thử…",
 
     // Offline models
     offline_title: "Model offline",
+    offline_prompt_title: "Tải sẵn gói dịch offline cho lần chạy đầu?",
+    offline_prompt_desc: "Tải model Anh ↔ Việt (~107 MB/chiều) giúp dịch ngay cả khi mất mạng hoặc Google giới hạn 429.",
+    offline_prompt_vietocr: "Kèm gói VietOCR (~147 MB) để Alt+W đọc tiếng Việt có dấu trên Windows",
+    offline_prompt_download: "Tải ngay",
+    offline_prompt_downloading: "Đang tải gói offline…",
+    offline_prompt_done: "Đã tải xong gói offline!",
+    offline_prompt_later: "Để sau",
+    offline_prompt_manage: "Xem chi tiết",
     offline_help:
       "Mỗi model dịch một chiều. Tải một lần, sau đó dịch không cần mạng. Windows không đọc được dấu tiếng Việt trên ảnh; tải model cuối danh sách để quét vùng màn hình có chữ tiếng Việt.",
     model_ocr_label: "Đọc chữ tiếng Việt khi quét vùng màn hình",
@@ -226,7 +219,6 @@ export const DICTIONARY = {
     download_btn: "Tải về",
     downloading_start: "Đang tải…",
     downloading: (pct: number) => `Đang tải ${pct}%…`,
-    downloaded: "Đã tải",
     delete_btn: "Xoá",
 
     // History tab
@@ -247,10 +239,7 @@ export const DICTIONARY = {
     entries_1000: "1.000 mục",
     entries_2000: "2.000 mục",
     entries_unlimited: "Không giới hạn số lượng",
-    history_help:
-      "Lịch sử được tự động dọn dẹp theo các giới hạn trên khi mở ứng dụng và sau mỗi bản dịch mới để ứng dụng luôn nhanh và nhẹ.",
     no_history: "Chưa có bản dịch nào.",
-    clear_older_30: "Dọn mục > 30 ngày",
     clear_older_days: (days: number) => `Dọn mục > ${days} ngày`,
     clear_filtered: (count: number) => `Xoá ${count} kết quả tìm kiếm`,
     clear_all_history: (count: number) => `Xoá toàn bộ (${count})`,
@@ -261,7 +250,6 @@ export const DICTIONARY = {
 
     // Vocab tab
     vocab_title: "Từ vựng đã lưu",
-    vocab_total: (count: number) => `${count} từ`,
     vocab_search_ph: (count: number) => `Tìm trong ${count} từ đã lưu…`,
     learn_phone: "Học trên điện thoại",
     copy_link: "Sao chép liên kết",
@@ -269,12 +257,43 @@ export const DICTIONARY = {
     backup_json: "Sao lưu JSON",
     import_json: "Nhập JSON…",
     clear_vocab_matches: (count: number) => `Xoá ${count} kết quả tìm kiếm`,
-    clear_all_vocab: (count: number) => `Xoá toàn bộ (${count})`,
     vocab_empty: "Chưa lưu từ nào.",
-    vocab_empty_help:
-      "Khi dịch một từ hoặc câu, bấm biểu tượng lưu trên popup để đưa vào đây và tạo flashcard học trên điện thoại.",
     no_vocab_matches: "Không tìm thấy từ nào khớp.",
     showing_vocab: (visible: number, total: number) => `Đang hiển thị ${visible} trên ${total} từ`,
+    vocab_mode_list: "Danh sách",
+    vocab_mode_study: "Ôn tập",
+    vocab_mode_quiz: "Trắc nghiệm",
+    vocab_stat_due: "Đến hạn",
+    vocab_stat_new: "Thẻ mới hôm nay",
+    vocab_stat_streak: "Chuỗi ngày",
+    vocab_streak_days: (n: number) => `${n} ngày`,
+    vocab_sync_now: "Đồng bộ ngay",
+    vocab_syncing: "Đang đồng bộ…",
+    vocab_sync_signin_hint: "Đăng nhập ở tab Tài khoản để đồng bộ",
+    vocab_sync_last: (time: string) => `Đồng bộ lúc ${time}`,
+    vocab_sync_pending: (n: number) => `${n} thay đổi chưa đồng bộ`,
+    vocab_sync_done: (pushed: number, pulled: number) => `Đã đồng bộ (đẩy ${pushed}, nhận ${pulled}).`,
+    vocab_study_left: (n: number) => `Còn ${n} thẻ`,
+    vocab_study_flip_hint: "Bấm vào thẻ hoặc nhấn Space / Enter để lật",
+    vocab_study_speak: "Đọc phát âm",
+    vocab_study_reverse_front: "Mặt trước: từ gốc",
+    vocab_study_reverse_back: "Mặt trước: bản dịch",
+    vocab_grade_0: "Quên",
+    vocab_grade_1: "Khó",
+    vocab_grade_2: "Nhớ",
+    vocab_grade_3: "Dễ",
+    vocab_study_done: "Hôm nay đã ôn hết. Quay lại vào ngày mai nhé!",
+    vocab_study_finished: "Xong lượt học. Giỏi lắm!",
+    vocab_study_restart: "Học lại",
+    vocab_quiz_need_two: "Cần ít nhất 2 thẻ để làm trắc nghiệm.",
+    vocab_quiz_next: "Câu tiếp",
+    vocab_quiz_done: (right: number, total: number) => `Hoàn thành trắc nghiệm: đúng ${right}/${total} câu.`,
+    vocab_quiz_again: "Làm lượt mới",
+    vocab_stats_30d_title: "Thống kê 30 ngày",
+    vocab_stats_streak_pair: "Chuỗi hiện tại / dài nhất",
+    vocab_stats_retention_pair: "Tỷ lệ nhớ 7 / 30 ngày",
+    vocab_stats_progress_pair: "Đang học / Đã thuộc (≥21d)",
+    vocab_stats_today_reviews: "Lượt ôn hôm nay",
 
     // Subtitles tab
     subtitles_title: "Phụ đề video",
@@ -282,7 +301,6 @@ export const DICTIONARY = {
       "Dịch trước cả file phụ đề (.srt hoặc .vtt), nên khi xem không có độ trễ nào. File dịch được ghi cạnh file gốc với tên kiểu phim.vi.srt; trình phát như VLC hay MPV sẽ tự nhận khi tên bắt đầu giống tên file video.",
     dropzone: "Kéo file .srt hoặc .vtt vào đây",
     sub_translating: (done: number, total: number) => `Đang dịch ${done}/${total} dòng…`,
-    sub_done: "Đã dịch xong",
     sub_saved_to: "Đã lưu vào: ",
 
     // About tab
@@ -293,7 +311,6 @@ export const DICTIONARY = {
     check_btn: "Kiểm tra cập nhật",
     checking: "Đang kiểm tra…",
     up_to_date: (ver: string) => `Bạn đang dùng bản mới nhất (${ver}).`,
-    update_now: "Cập nhật ngay",
     downloading_installer: (pct: number | null) => (pct !== null ? `Đang tải ${pct}%` : "Cập nhật ngay"),
     view_release_notes: "Xem ghi chú phát hành",
     update_downloading: "Đang tải bộ cài…",
@@ -307,6 +324,8 @@ export const DICTIONARY = {
     update_prompt_install: "Cập nhật",
     update_prompt_later: "Để sau",
     update_prompt_close: "Đóng",
+    update_assigned_notice: (cur: string, next: string) => `Phiên bản do quản trị viên chỉ định · ${cur} → ${next}`,
+    confirm_action_again: "Nhấn lại để xác nhận",
     auto_check_update: "Tự kiểm tra bản mới khi mở app và mỗi ngày",
     about_notice:
       "Bộ cài được kiểm tra mã SHA-256 trước khi chạy. Trên Windows app tự đóng, cài bản mới rồi mở lại.",
@@ -354,7 +373,6 @@ export const DICTIONARY = {
     polish_copied: "Đã sao chép",
     polish_failed: "Không trau chuốt được",
     polish_no_engine: "Viết lại theo giọng cần một mô hình AI: gắn key của bạn (Claude, Gemini, OpenAI, Ollama) hoặc nâng cấp Swipelate Pro.",
-    polish_open_settings: "Mở Cài đặt",
     polish_replace: "Thay thế",
     polish_replace_title: "Dán bản này đè lên chỗ đang bôi đen",
     polish_paste_manually: (keys: string) => `Không dán được vào ứng dụng đó. Đã sao chép, bấm ${keys} để dán.`,
@@ -367,16 +385,11 @@ export const DICTIONARY = {
     polish_remaining: (n: number) => `Còn ${n} lượt tháng này`,
     polish_cost_two: "Câu dài hơn 400 ký tự: tính 2 lượt",
     popup_tab_translate: "Dịch",
-    popup_tab_polish: "Sửa",
 
     // Clipboard
     clipboard_search_ph: "Tìm trong clipboard",
     clipboard_empty: "Chưa có gì. Copy một đoạn văn bản để bắt đầu.",
     clipboard_no_matches: "Không tìm thấy đoạn nào.",
-    clipboard_just_now: "vừa xong",
-    clipboard_mins_ago: (m: number) => `${m} phút trước`,
-    clipboard_hours_ago: (h: number) => `${h} giờ trước`,
-    clipboard_days_ago: (d: number) => `${d} ngày trước`,
     clipboard_recent: "Gần đây",
     clipboard_pinned: "Đã ghim",
     clipboard_chars: (n: number) => `${n} ký tự`,
@@ -426,7 +439,6 @@ export const DICTIONARY = {
     settings_message_6: "Runs locally, no internet needed. Download models first.",
     settings_message_7: "ChatGPT, Gemini or local models (Ollama, LM Studio). Fill in API address & model below.",
     settings_message_8: "Could not save settings. Please try again.",
-    settings_message_9: "vi",
     settings_message_10: "Click to dismiss",
     settings_message_11: (p0: unknown, p1: unknown) => `Cleaned ${p0} entries older than ${p1} days.`,
     settings_message_12: (p0: unknown) => `Deleted ${p0} search matches.`,
@@ -445,6 +457,8 @@ export const DICTIONARY = {
     subtitles_message_4: "Install extension for YouTube",
     image_capture: "Screenshot",
     image_clipboard: "Clipboard image",
+    clipboard_image_dims: (w: number, h: number) => `[Image ${w}×${h}]`,
+    clipboard_image_plain: "[Image]",
     resize_preview: "Drag left/right to resize",
     profile_executable: "Executable name",
     profile_engine: "Translation engine",
@@ -536,7 +550,6 @@ export const DICTIONARY = {
     lang_toggle_title: (lang: string) => `Current language: ${lang === "vi" ? "Tiếng Việt" : "English"}. Click to switch`,
 
     // Enhanced Mode
-    enhanced_mode: "Enhanced",
     enhanced_mode_desc: "Unlock all advanced hotkeys, popup styles, API keys, and custom profiles",
     default_mode_badge: "Simple",
     enhanced_mode_badge: "Enhanced",
@@ -554,21 +567,16 @@ export const DICTIONARY = {
     advanced_settings_hint: "Need custom hotkeys, popup opacity, or app profiles?",
 
     // General tab
-    usage_title: "How to use",
-    usage_desc:
-      "Select text in any application, then click the popup icon near your cursor or press the shortcut key. Double-click to translate a word, triple-click to translate a sentence.",
-    trigger_title: "Activation",
     hotkey_selection: "Selection translation shortcut",
     hotkey_ocr: "Screen OCR translation shortcut",
     hotkey_hint: "Click here and press your new key combination",
+    hotkey_invalid: "Include a modifier (Ctrl, Alt, Shift…) plus a letter, number, or F-key",
     auto_trigger: "Show trigger icon automatically on text selection",
     instant_translate: "Translate immediately on selection without clicking icon or shortcut",
     hover_translate: "Hold Ctrl and hover over text to translate (experimental)",
     hover_sentence: "When hovering: translate entire sentence instead of single word",
     listen_hide_captions: "Listening mode: hide Windows captions, show translation at screen bottom",
     explain_in_context: "Select 1–4 words: explain meaning in the context of the sentence",
-    explain_help:
-      "With Claude or OpenAI-compatible API configured, the app explains word nuances in context. Otherwise, it translates the full sentence.",
     window_hotkey: "Translate active window shortcut",
     live_hotkey: "Toggle real-time translation shortcut",
     quit_hotkey: "Pause / resume shortcut (Backspace to disable)",
@@ -584,32 +592,23 @@ export const DICTIONARY = {
     theme_dark_opt: "Dark",
     app_language: "Interface Language",
     stats_label: "Send anonymous daily usage statistics (user count)",
-    stats_help: "Once a day: random device ID, app version, and OS. From 0.1.43, computer-name sharing is off by default and requires opt-in in About; earlier versions also sent it. Never sends translated text.",
     lang_section: "Languages",
     translate_to: "Translate into",
     secondary_to: (name: string) => `When text is already in ${name}, translate into`,
     excluded_title: "Excluded applications (disable auto icon)",
     excluded_help: "One executable name per line, e.g., photoshop.exe",
     profiles_title: "Per-application profiles",
-    profiles_help:
-      "Override translation engine or target language for specific applications (e.g., offline engine in games). Enter executable name like chrome.exe; leave 'Default' to follow general settings.",
     add_profile: "Add profile",
     default_engine: "Translation engine: default",
     default_lang: "Translate into: default",
     remove_profile: "Remove",
 
     // Engine tab
-    engine_default_title: "Default engine",
     fallback_offline: "When primary engine fails, auto-fallback: offline first, then configured APIs",
     api_keys_title: "API keys",
-    api_keys_help: "Keys are stored as plain text in the application data folder on this machine.",
     dict_sources: "Dictionary sources",
-    dict_help:
-      "When looking up an English word, buttons open it in Cambridge and Oxford online dictionaries. With Oxford Dictionaries API credentials, Oxford definitions display directly in the popup; otherwise Free Dictionary API is used.",
     english_definitions: "Add English definitions and IPA phonetics (Free Dictionary API, online)",
     openai_title: "OpenAI-compatible AI API (optional)",
-    openai_help:
-      "Works with any OpenAI-compatible API. ChatGPT: https://api.openai.com/v1. Gemini: https://generativelanguage.googleapis.com/v1beta/openai. Local Ollama: http://localhost:11434/v1 (no key required).",
     api_url: "API URL",
     model_name: "Model name",
     api_key: "API key",
@@ -617,10 +616,17 @@ export const DICTIONARY = {
     test_title: "Test Translation",
     test_btn: "Test translate",
     test_busy: "Translating…",
-    test_placeholder: "Type a sentence to test…",
 
     // Offline models
     offline_title: "Offline models",
+    offline_prompt_title: "Download offline translation packs?",
+    offline_prompt_desc: "Download English ↔ Vietnamese models (~107 MB each) so translation keeps working offline or during Google 429 limits.",
+    offline_prompt_vietocr: "Also include VietOCR (~147 MB) for Vietnamese accents with Alt+W on Windows",
+    offline_prompt_download: "Download now",
+    offline_prompt_downloading: "Downloading offline packs…",
+    offline_prompt_done: "Offline packs are ready!",
+    offline_prompt_later: "Later",
+    offline_prompt_manage: "Manage models",
     offline_help:
       "Each model translates in one direction. Download once to translate anywhere without Internet. To recognize Vietnamese text with accents on screen, download the model at the bottom.",
     model_ocr_label: "Recognize Vietnamese text in screen OCR",
@@ -628,7 +634,6 @@ export const DICTIONARY = {
     download_btn: "Download",
     downloading_start: "Downloading…",
     downloading: (pct: number) => `Downloading ${pct}%…`,
-    downloaded: "Installed",
     delete_btn: "Delete",
 
     // History tab
@@ -649,10 +654,7 @@ export const DICTIONARY = {
     entries_1000: "1,000 entries",
     entries_2000: "2,000 entries",
     entries_unlimited: "Unlimited entries",
-    history_help:
-      "History is automatically pruned according to these limits on app start and after each translation to keep performance fast and lightweight.",
     no_history: "No translations recorded yet.",
-    clear_older_30: "Clean older than 30 days",
     clear_older_days: (days: number) => `Clean older than ${days} days`,
     clear_filtered: (count: number) => `Delete ${count} search results`,
     clear_all_history: (count: number) => `Clear all (${count})`,
@@ -663,7 +665,6 @@ export const DICTIONARY = {
 
     // Vocab tab
     vocab_title: "Saved vocabulary",
-    vocab_total: (count: number) => `${count} cards`,
     vocab_search_ph: (count: number) => `Search ${count} saved cards…`,
     learn_phone: "Study on phone",
     copy_link: "Copy link",
@@ -671,12 +672,43 @@ export const DICTIONARY = {
     backup_json: "Backup JSON",
     import_json: "Import JSON…",
     clear_vocab_matches: (count: number) => `Delete ${count} search results`,
-    clear_all_vocab: (count: number) => `Clear all (${count})`,
     vocab_empty: "No saved words yet.",
-    vocab_empty_help:
-      "When translating, click the bookmark icon on the popup to save cards here and practice on your mobile phone.",
     no_vocab_matches: "No matching cards found.",
     showing_vocab: (visible: number, total: number) => `Showing ${visible} of ${total} cards`,
+    vocab_mode_list: "List",
+    vocab_mode_study: "Study",
+    vocab_mode_quiz: "Quiz",
+    vocab_stat_due: "Due",
+    vocab_stat_new: "New today",
+    vocab_stat_streak: "Streak",
+    vocab_streak_days: (n: number) => `${n}d`,
+    vocab_sync_now: "Sync now",
+    vocab_syncing: "Syncing…",
+    vocab_sync_signin_hint: "Sign in on Account tab to sync",
+    vocab_sync_last: (time: string) => `Synced ${time}`,
+    vocab_sync_pending: (n: number) => `${n} pending`,
+    vocab_sync_done: (pushed: number, pulled: number) => `Synced (${pushed} pushed, ${pulled} pulled).`,
+    vocab_study_left: (n: number) => `${n} cards left`,
+    vocab_study_flip_hint: "Click card or press Space / Enter to flip",
+    vocab_study_speak: "Speak",
+    vocab_study_reverse_front: "Front: source word",
+    vocab_study_reverse_back: "Front: translation",
+    vocab_grade_0: "Again",
+    vocab_grade_1: "Hard",
+    vocab_grade_2: "Good",
+    vocab_grade_3: "Easy",
+    vocab_study_done: "All caught up for today. See you tomorrow!",
+    vocab_study_finished: "Study session finished. Great job!",
+    vocab_study_restart: "Study again",
+    vocab_quiz_need_two: "Need at least 2 cards for quiz mode.",
+    vocab_quiz_next: "Next question",
+    vocab_quiz_done: (right: number, total: number) => `Quiz complete: ${right}/${total} correct.`,
+    vocab_quiz_again: "Play again",
+    vocab_stats_30d_title: "30-day statistics",
+    vocab_stats_streak_pair: "Current / longest streak",
+    vocab_stats_retention_pair: "7d / 30d retention",
+    vocab_stats_progress_pair: "Learning / mastered (≥21d)",
+    vocab_stats_today_reviews: "Reviewed today",
 
     // Subtitles tab
     subtitles_title: "Video subtitles",
@@ -684,7 +716,6 @@ export const DICTIONARY = {
       "Translate entire subtitle files (.srt or .vtt) in advance for zero-latency playback. Output is written next to the original as movie.en.srt; players like VLC or MPV detect it automatically.",
     dropzone: "Drop .srt or .vtt files here",
     sub_translating: (done: number, total: number) => `Translating ${done}/${total} lines…`,
-    sub_done: "Translation complete",
     sub_saved_to: "Saved to: ",
 
     // About tab
@@ -695,7 +726,6 @@ export const DICTIONARY = {
     check_btn: "Check for updates",
     checking: "Checking…",
     up_to_date: (ver: string) => `You are using the latest version (${ver}).`,
-    update_now: "Update now",
     downloading_installer: (pct: number | null) => (pct !== null ? `Downloading ${pct}%` : "Update now"),
     view_release_notes: "View release notes",
     update_downloading: "Downloading installer…",
@@ -708,6 +738,8 @@ export const DICTIONARY = {
     update_prompt_install: "Update",
     update_prompt_later: "Later",
     update_prompt_close: "Close",
+    update_assigned_notice: (cur: string, next: string) => `Version assigned by administrator · ${cur} → ${next}`,
+    confirm_action_again: "Click again to confirm",
     auto_check_update: "Check for updates on app start and daily",
     about_notice:
       "Installer is SHA-256 verified before running. On Windows, app closes automatically, installs, and restarts.",
@@ -755,7 +787,6 @@ export const DICTIONARY = {
     polish_copied: "Copied",
     polish_failed: "Could not polish",
     polish_no_engine: "Rewriting in a tone needs an AI model: add your own key (Claude, Gemini, OpenAI, Ollama) or upgrade to Swipelate Pro.",
-    polish_open_settings: "Open Settings",
     polish_replace: "Replace",
     polish_replace_title: "Paste this over the selected text",
     polish_paste_manually: (keys: string) => `Could not paste into that app. Copied: press ${keys} to paste.`,
@@ -768,16 +799,11 @@ export const DICTIONARY = {
     polish_remaining: (n: number) => `${n} left this month`,
     polish_cost_two: "Over 400 characters: counts as 2 polishes",
     popup_tab_translate: "Translate",
-    popup_tab_polish: "Polish",
 
     // Clipboard
     clipboard_search_ph: "Search clipboard history",
     clipboard_empty: "Nothing yet. Copy some text to begin.",
     clipboard_no_matches: "No items match your search.",
-    clipboard_just_now: "just now",
-    clipboard_mins_ago: (m: number) => `${m}m ago`,
-    clipboard_hours_ago: (h: number) => `${h}h ago`,
-    clipboard_days_ago: (d: number) => `${d}d ago`,
     clipboard_recent: "Recent",
     clipboard_pinned: "Pinned",
     clipboard_chars: (n: number) => `${n} chars`,
@@ -805,6 +831,10 @@ export const DICTIONARY = {
   },
 } as const;
 
-export function useT(lang: AppLanguage = "vi") {
+export function getStrings(lang: AppLanguage = "vi") {
   return DICTIONARY[lang] || DICTIONARY.vi;
+}
+
+export function useT(lang: AppLanguage = "vi") {
+  return getStrings(lang);
 }

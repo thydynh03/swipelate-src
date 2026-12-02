@@ -1,15 +1,26 @@
 {
   "manifest_version": 3,
   "name": "Swipelate for YouTube",
-  "description": "Phụ đề tiếng Việt cho video YouTube, lấy sẵn cho cả video nên không có độ trễ.",
-  "version": "0.1.1",
+  "description": "Phụ đề dịch & song ngữ tức thì cho video YouTube, chọn ngôn ngữ đích không cần tải lại trang.",
+  "version": "0.2.0",
   "minimum_chrome_version": "111",
+  "permissions": ["storage"],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Swipelate for YouTube"
+  },
   "content_scripts": [
     {
       "matches": ["https://www.youtube.com/*"],
       "js": ["main.js"],
       "run_at": "document_start",
       "world": "MAIN"
+    },
+    {
+      "matches": ["https://www.youtube.com/*"],
+      "js": ["bridge.js"],
+      "run_at": "document_start",
+      "world": "ISOLATED"
     }
   ]
 }

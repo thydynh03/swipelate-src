@@ -1,6 +1,6 @@
 // Packs saved cards into a link the phone opens: website/learn.html#d=<deflate, base64url>.
 // The format is shared with website/assets/learn.js; change both together.
-import { useT, type AppLanguage } from "./i18n";
+import { getStrings, type AppLanguage } from "./i18n";
 import qrcode from "qrcode-generator";
 import type { Card } from "./types";
 
@@ -9,7 +9,7 @@ export const LEARN_URL = "https://swipelate.com/learn.html";
 const QR_LIMIT = 1600;
 
 async function pack(cards: Card[], lang: AppLanguage): Promise<string> {
-  if (typeof CompressionStream === "undefined") throw new Error(useT(lang).deck_old_os);
+  if (typeof CompressionStream === "undefined") throw new Error(getStrings(lang).deck_old_os);
   const rows = cards.map((c) => [c.front, c.back, c.detail, c.from, c.to]);
   const stream = new Blob([JSON.stringify([1, rows])]).stream().pipeThrough(new CompressionStream("deflate-raw"));
   const bytes = new Uint8Array(await new Response(stream).arrayBuffer());

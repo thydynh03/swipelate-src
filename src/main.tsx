@@ -17,11 +17,25 @@ const label = getCurrentWebviewWindow().label;
 document.documentElement.dataset.window = label;
 
 // Light or dark from the settings; "system" leaves it to the system.
+// Apply cached theme synchronously first so the window never flashes white before IPC resolves.
+const THEME_CACHE_KEY = "swipelate_theme";
+const applyChosenTheme = (theme: string | null | undefined) => {
+  const chosen = theme === "light" || theme === "dark" ? theme : null;
+  if (chosen) document.documentElement.dataset.theme = chosen;
+  else delete document.documentElement.dataset.theme;
+  return chosen;
+};
+try {
+  applyChosenTheme(localStorage.getItem(THEME_CACHE_KEY));
+} catch {}
+
 const applyTheme = () =>
   invoke<Config>("get_settings").then(({ theme }) => {
-    const chosen = theme === "light" || theme === "dark" ? theme : null;
-    if (chosen) document.documentElement.dataset.theme = chosen;
-    else delete document.documentElement.dataset.theme;
+    const chosen = applyChosenTheme(theme);
+    try {
+      if (chosen) localStorage.setItem(THEME_CACHE_KEY, chosen);
+      else localStorage.removeItem(THEME_CACHE_KEY);
+    } catch {}
     // The title bar of the settings, update, and clipboard windows as well.
     if (label === "main" || label === "update" || label === "clipboard") getCurrentWebviewWindow().setTheme(chosen).catch(() => {});
   });

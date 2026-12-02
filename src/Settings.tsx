@@ -12,9 +12,13 @@ import OfflineModels from "./OfflineModels";
 import Subtitles from "./Subtitles";
 import Vocab from "./Vocab";
 import { IconBug, IconCopy, IconAbout, IconAccount, IconEngine, IconGeneral, IconGlobe, IconHistory, IconMoon, IconPen, IconSubtitles, IconSun, IconVocab } from "./icons";
-import { AppLanguage, useT } from "./i18n";
-import { formatHotkey, shortcutFrom, IS_MAC } from "./hotkey";
+import { AppLanguage, getStrings, useT } from "./i18n";
+import { formatHotkey, IS_MAC } from "./hotkey";
+import { HotkeyInput } from "./HotkeyInput";
+import { FirstRunOfflineBanner } from "./FirstRunOfflineBanner";
 import { cleanNotes } from "./notes";
+import { usePagination } from "./usePagination";
+import { useUpdateProgress } from "./useUpdateProgress";
 
 type Tab = "general" | "engine" | "writing" | "subtitles" | "vocab" | "history" | "account" | "about";
 const TABS: Tab[] = ["general", "engine", "writing", "subtitles", "vocab", "history", "account", "about"];
@@ -31,6 +35,15 @@ const TAB_ICONS: Record<Tab, React.ReactNode> = {
 };
 
 const SITE = "https://swipelate.com/";
+
+function isSafeGitHubUrl(raw: string): boolean {
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === "https:" && parsed.hostname.toLowerCase() === "github.com" && !parsed.username && !parsed.password && !parsed.port;
+  } catch {
+    return false;
+  }
+}
 
 function About({
   shareName, setShareName,
@@ -49,9 +62,7 @@ function About({
   const [copyStatus, setCopyStatus] = useState("");
   const [version, setVersion] = useState("");
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
-  const [status, setStatus] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [progress, setProgress] = useState<number | null>(null);
+  const { busy, setBusy, progress, status, setStatus, install } = useUpdateProgress(t);
   // Installed from the Microsoft Store, which does the updating.
   const [store, setStore] = useState(false);
 
@@ -69,36 +80,20 @@ function About({
     }
   };
 
-  const install = async () => {
-    setBusy(true);
-    setProgress(0);
-    setStatus(t.update_downloading);
-    try {
-      await invoke("update_install");
-      // Windows quits here to run the installer; macOS opens the disk image.
-      setStatus(t.update_mac_opened);
-    } catch (error) {
-      setStatus(t.update_failed(String(error)));
-    } finally {
-      setBusy(false);
-      setProgress(null);
-    }
-  };
-
   useEffect(() => {
     getVersion().then(setVersion);
     invoke<string>("device_id").then(setDeviceId).catch(() => setCopyStatus(t.device_id_unavailable));
-    invoke<boolean>("store_build").then((packaged) => {
+    invoke<boolean>("store_build").then(async (packaged) => {
       setStore(packaged);
-      if (checkUpdates && !packaged) check();
+      if (packaged) return;
+      const cached = await invoke<UpdateInfo | null>("update_latest").catch(() => null);
+      if (cached) {
+        setUpdate(cached);
+        setStatus(cached.available ? "" : t.up_to_date(cached.current));
+      } else if (checkUpdates) {
+        void check();
+      }
     });
-    const progressed = listen<{ done: number; total: number }>("update-progress", (event) => {
-      const { done, total } = event.payload;
-      setProgress(total ? Math.round((done / total) * 100) : null);
-    });
-    return () => {
-      progressed.then((off) => off());
-    };
   }, []);
 
   return (
@@ -106,7 +101,7 @@ function About({
       <h2>{t.about_title}</h2>
       <p>{t.about_version(version)}</p>
       <p>{t.device_id}: <code>{deviceId}</code> <button disabled={!deviceId} onClick={async () => {
-        try { await invoke("copy_text", { text: deviceId }); setCopyStatus(t.polish_copied); }
+        try { await invoke("copy_text", { text: deviceId, internal: true }); setCopyStatus(t.polish_copied); }
         catch { setCopyStatus(t.clipboard_message_6); }
       }}><IconCopy size={14} /> {t.polish_copy}</button></p>
       {copyStatus && <p className="help" role="status">{copyStatus}</p>}
@@ -125,13 +120,15 @@ function About({
                   <small> · {new Date(update.published).toLocaleDateString(t.settings_message_2)}</small>
                 )}
               </p>
-              {update.assigned && <p className="help">Phiên bản do quản trị viên chỉ định · {update.current} → {update.latest}</p>}
+              {update.assigned && <p className="help">{t.update_assigned_notice(update.current, update.latest)}</p>}
               {cleanNotes(update.notes) && <pre className="notes">{cleanNotes(update.notes, 20)}</pre>}
               <div className="actions">
                 <button className="primary" onClick={install} disabled={busy}>
                   {t.downloading_installer(progress)}
                 </button>
-                <button onClick={() => openUrl(update.page)}>{t.view_release_notes}</button>
+                {isSafeGitHubUrl(update.page) && (
+                  <button onClick={() => openUrl(update.page)}>{t.view_release_notes}</button>
+                )}
               </div>
               <p className="help">{t.about_notice}</p>
             </>
@@ -163,7 +160,7 @@ function About({
 }
 
 function getEngines(lang: AppLanguage = "vi"): { id: string; hint: string }[] {
-  const t = useT(lang);
+  const t = getStrings(lang);
   return [
     {
       id: "google",
@@ -277,7 +274,17 @@ export default function Settings() {
   const [busy, setBusy] = useState(false);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [historyQuery, setHistoryQuery] = useState("");
-  const [historyVisibleCount, setHistoryVisibleCount] = useState(40);
+  const { visibleCount: historyVisibleCount, loadMore: loadMoreHistory, reset: resetHistoryPage } = usePagination(40);
+  const [confirmClear, setConfirmClear] = useState<"filtered" | "all" | null>(null);
+  const confirmTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const armConfirm = (kind: "filtered" | "all") => {
+    setConfirmClear(kind);
+    if (confirmTimer.current) clearTimeout(confirmTimer.current);
+    confirmTimer.current = setTimeout(() => setConfirmClear(null), 4000);
+  };
+  useEffect(() => () => { if (confirmTimer.current) clearTimeout(confirmTimer.current); }, []);
+  const nextProfileKey = useRef(1);
+  const profileKeys = useRef<number[]>([]);
   const [enhancedMode, setEnhancedMode] = useState<boolean>(() => {
     return localStorage.getItem("swipelate-enhanced-mode") === "true";
   });
@@ -314,10 +321,14 @@ export default function Settings() {
   }, []);
 
   useEffect(() => {
-    if (tab === "history") {
-      invoke<HistoryEntry[]>("history_list").then(setHistory);
-      setHistoryVisibleCount(40);
-    }
+    if (tab !== "history") return;
+    const loadHistory = () => invoke<HistoryEntry[]>("history_list").then(setHistory).catch(() => {});
+    loadHistory();
+    resetHistoryPage();
+    const unlisten = listen("history-changed", loadHistory);
+    return () => {
+      unlisten.then((off) => off());
+    };
   }, [tab]);
 
   if (!config) return null;
@@ -381,7 +392,7 @@ export default function Settings() {
     <div className="settings">
       <nav className="tabs">
         <h1>Swipelate</h1>
-        <div className="tab-list">
+        <div className="tab-list" role="tablist" aria-orientation="vertical">
           {(
             [
               ["general", t.tab_general],
@@ -394,7 +405,15 @@ export default function Settings() {
               ["about", t.tab_about],
             ] as [Tab, string][]
           ).map(([id, name]) => (
-            <button key={id} className={tab === id ? "tab active" : "tab"} onClick={() => setTab(id)}>
+            <button
+              key={id}
+              id={`tab-${id}`}
+              role="tab"
+              aria-selected={tab === id}
+              aria-controls={`panel-${id}`}
+              className={tab === id ? "tab active" : "tab"}
+              onClick={() => setTab(id)}
+            >
               {TAB_ICONS[id]}
               <span>{name}</span>
             </button>
@@ -425,7 +444,7 @@ export default function Settings() {
         </div>
       </nav>
 
-      <main className="pane">
+      <main className="pane" role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
         <div className="pane-top">
           <h2 className="pane-title">
             {tab === "general" && t.tab_general}
@@ -447,6 +466,7 @@ export default function Settings() {
 
         {tab === "general" && (
           <>
+            <FirstRunOfflineBanner appLang={appLang} onOpenEngine={() => setTab("engine")} />
             {/* Card 1: Ngôn ngữ dịch */}
             <div className="card-box">
               <h3>
@@ -489,30 +509,20 @@ export default function Settings() {
               </h3>
               <label className="row">
                 <span>{t.hotkey_selection}</span>
-                <input
-                  className="hotkey"
-                  value={formatHotkey(config.hotkey)}
-                  readOnly
-                  onKeyDown={(event) => {
-                    event.preventDefault();
-                    const shortcut = shortcutFrom(event);
-                    if (shortcut) update({ hotkey: shortcut });
-                  }}
+                <HotkeyInput
+                  value={config.hotkey}
+                  onChange={(hotkey) => update({ hotkey })}
                   title={t.hotkey_hint}
+                  invalidHint={t.hotkey_invalid}
                 />
               </label>
               <label className="row">
                 <span>{t.hotkey_ocr}</span>
-                <input
-                  className="hotkey"
-                  value={formatHotkey(config.ocr_hotkey)}
-                  readOnly
-                  onKeyDown={(event) => {
-                    event.preventDefault();
-                    const shortcut = shortcutFrom(event);
-                    if (shortcut) update({ ocr_hotkey: shortcut });
-                  }}
+                <HotkeyInput
+                  value={config.ocr_hotkey}
+                  onChange={(ocr_hotkey) => update({ ocr_hotkey })}
                   title={t.hotkey_hint}
+                  invalidHint={t.hotkey_invalid}
                 />
               </label>
               <label className="row">
@@ -572,63 +582,43 @@ export default function Settings() {
                   </h3>
                   <label className="row">
                     <span>{t.window_hotkey}</span>
-                    <input
-                      className="hotkey"
+                    <HotkeyInput
+                      value={config.window_hotkey}
                       title={t.hotkey_hint}
-                      readOnly
-                      value={formatHotkey(config.window_hotkey)}
-                      onKeyDown={(e) => {
-                        e.preventDefault();
-                        if (e.key === "Backspace" || e.key === "Delete") return update({ window_hotkey: "" });
-                        const shortcut = shortcutFrom(e);
-                        if (shortcut) update({ window_hotkey: shortcut });
-                      }}
+                      invalidHint={t.hotkey_invalid}
+                      clearable
+                      onChange={(window_hotkey) => update({ window_hotkey })}
                     />
                   </label>
                   <label className="row">
                     <span>{t.live_hotkey}</span>
-                    <input
-                      className="hotkey"
+                    <HotkeyInput
+                      value={config.live_hotkey}
                       title={t.hotkey_hint}
-                      readOnly
-                      value={formatHotkey(config.live_hotkey)}
-                      onKeyDown={(e) => {
-                        e.preventDefault();
-                        if (e.key === "Backspace" || e.key === "Delete") return update({ live_hotkey: "" });
-                        const shortcut = shortcutFrom(e);
-                        if (shortcut) update({ live_hotkey: shortcut });
-                      }}
+                      invalidHint={t.hotkey_invalid}
+                      clearable
+                      onChange={(live_hotkey) => update({ live_hotkey })}
                     />
                   </label>
                   <label className="row">
                     <span>{t.quit_hotkey}</span>
-                    <input
-                      className="hotkey"
+                    <HotkeyInput
+                      value={config.quit_hotkey}
                       title={t.hotkey_hint}
-                      readOnly
-                      value={formatHotkey(config.quit_hotkey)}
-                      onKeyDown={(e) => {
-                        e.preventDefault();
-                        if (e.key === "Backspace" || e.key === "Delete") return update({ quit_hotkey: "" });
-                        const shortcut = shortcutFrom(e);
-                        if (shortcut) update({ quit_hotkey: shortcut });
-                      }}
+                      invalidHint={t.hotkey_invalid}
+                      clearable
+                      onChange={(quit_hotkey) => update({ quit_hotkey })}
                     />
                   </label>
                   <label className="row">
                     <span>{t.clipboard_hotkey}</span>
-                    <input
-                      className="hotkey"
+                    <HotkeyInput
+                      value={config.clipboard_hotkey}
                       title={t.clipboard_hotkey_hint}
-                      readOnly
                       placeholder={t.clipboard_off}
-                      value={formatHotkey(config.clipboard_hotkey)}
-                      onKeyDown={(e) => {
-                        e.preventDefault();
-                        if (e.key === "Backspace" || e.key === "Delete") return update({ clipboard_hotkey: "" });
-                        const shortcut = shortcutFrom(e);
-                        if (shortcut) update({ clipboard_hotkey: shortcut });
-                      }}
+                      invalidHint={t.hotkey_invalid}
+                      clearable
+                      onChange={(clipboard_hotkey) => update({ clipboard_hotkey })}
                     />
                   </label>
                 </div>
@@ -735,22 +725,34 @@ export default function Settings() {
                     <span>{t.profiles_title}</span>
                     <span className="badge-tag accent">{t.enhanced_mode_badge}</span>
                   </h3>
-                  {config.profiles.map((profile, index) => (
-                    <ProfileRow
-                      key={index}
-                      profile={profile}
-                      appLang={appLang}
-                      t={t}
-                      onChange={(patch) =>
-                        update({ profiles: config.profiles.map((item, at) => (at === index ? { ...item, ...patch } : item)) })
-                      }
-                      onRemove={() => update({ profiles: config.profiles.filter((_, at) => at !== index) })}
-                    />
-                  ))}
+                  {(() => {
+                    while (profileKeys.current.length < config.profiles.length) {
+                      profileKeys.current.push(nextProfileKey.current++);
+                    }
+                    if (profileKeys.current.length > config.profiles.length) {
+                      profileKeys.current.length = config.profiles.length;
+                    }
+                    return config.profiles.map((profile, index) => (
+                      <ProfileRow
+                        key={profileKeys.current[index]}
+                        profile={profile}
+                        appLang={appLang}
+                        t={t}
+                        onChange={(patch) =>
+                          update({ profiles: config.profiles.map((item, at) => (at === index ? { ...item, ...patch } : item)) })
+                        }
+                        onRemove={() => {
+                          profileKeys.current.splice(index, 1);
+                          update({ profiles: config.profiles.filter((_, at) => at !== index) });
+                        }}
+                      />
+                    ));
+                  })()}
                   <button
                     onClick={async () => {
                       const app = (await invoke<string | null>("last_app")) ?? "";
                       const known = config.profiles.some((profile) => profile.app === app);
+                      profileKeys.current.push(nextProfileKey.current++);
                       update({ profiles: [...config.profiles, { app: known ? "" : app, engine: "", primary_lang: "", tone: "" }] });
                     }}
                   >
@@ -969,25 +971,35 @@ export default function Settings() {
                     <button
                       className="danger"
                       onClick={async () => {
+                        if (confirmClear !== "filtered") {
+                          armConfirm("filtered");
+                          return;
+                        }
+                        setConfirmClear(null);
                         const count = await invoke<number>("history_clear_matches", { query: historyQuery.trim() });
                         setHistoryQuery("");
-                        setHistoryVisibleCount(40);
+                        resetHistoryPage();
                         setStatus(t.settings_message_12(count));
                         setHistory(await invoke<HistoryEntry[]>("history_list"));
                       }}
                     >
-                      {t.clear_filtered(filteredHistory.length)}
+                      {confirmClear === "filtered" ? t.confirm_action_again : t.clear_filtered(filteredHistory.length)}
                     </button>
                   )}
                   <button
                     className="danger"
                     onClick={async () => {
+                      if (confirmClear !== "all") {
+                        armConfirm("all");
+                        return;
+                      }
+                      setConfirmClear(null);
                       await invoke("history_clear");
                       setHistory([]);
                       setStatus(t.settings_message_13);
                     }}
                   >
-                    {t.clear_all_history(history.length)}
+                    {confirmClear === "all" ? t.confirm_action_again : t.clear_all_history(history.length)}
                   </button>
                 </div>
                 <input
@@ -997,7 +1009,9 @@ export default function Settings() {
                   value={historyQuery}
                   onChange={(e) => {
                     setHistoryQuery(e.target.value);
-                    setHistoryVisibleCount(40);
+                    resetHistoryPage();
+                    setConfirmClear(null);
+                    if (confirmTimer.current) clearTimeout(confirmTimer.current);
                   }}
                 />
                 {filteredHistory.length === 0 ? (
@@ -1008,8 +1022,8 @@ export default function Settings() {
                       {t.showing_history(Math.min(historyVisibleCount, filteredHistory.length), filteredHistory.length)}
                     </p>
                     <ul className="history">
-                      {filteredHistory.slice(0, historyVisibleCount).map((entry) => (
-                        <li key={`${entry.at}-${entry.source}`}>
+                      {filteredHistory.slice(0, historyVisibleCount).map((entry, idx) => (
+                        <li key={`${entry.at}-${entry.from}-${entry.to}-${entry.kind ?? "tr"}-${entry.source}-${idx}`}>
                           <small>
                             {new Date(entry.at * 1000).toLocaleString(t.settings_message_14)} · {entry.from.toUpperCase()} → {entry.to.toUpperCase()} ·{" "}
                             {ENGINE_NAMES[entry.engine] ?? WRITING_ENGINE_NAMES[entry.engine] ?? entry.engine}
@@ -1022,7 +1036,7 @@ export default function Settings() {
                     </ul>
                     {filteredHistory.length > historyVisibleCount && (
                       <div className="pagination">
-                        <button onClick={() => setHistoryVisibleCount((c) => c + 40)}>
+                        <button onClick={loadMoreHistory}>
                           {t.load_more(40, filteredHistory.length - historyVisibleCount)}
                         </button>
                       </div>

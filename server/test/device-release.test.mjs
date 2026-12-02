@@ -11,6 +11,8 @@ async function setup(migrate = true) {
  if (migrate) {
    const sql = readFileSync(new URL("../device-release.sql", import.meta.url), "utf8");
    sqlite.exec(sql); sqlite.exec(sql);
+ } else {
+   sqlite.exec("DROP TABLE IF EXISTS device_release; DROP TABLE IF EXISTS device_release_audit;");
  }
  sqlite.prepare("INSERT INTO admin_sessions VALUES(?,?,?)").run(await sha256(token), Date.now(), Date.now()+60000);
  const ip = "198.51.100." + (++address);
@@ -127,4 +129,20 @@ test("rate limit applies even with changing invalid IDs and returns no data", as
  const y = await setup();
  const limited = await y.call("/update/channel?id=device-12345678", null, false, {PING_LIMITER:{limit: async () => ({success:false})}});
  assert.equal(limited.status,429); assert.deepEqual(await limited.json(),{});
+});
+test("unlocked device pin upgrades to newer global stable while locked rollback stays pinned", async () => {
+ const x = await setup();
+ x.sqlite.exec(readFileSync(new URL("../release-rollout.sql", import.meta.url), "utf8"));
+ x.sqlite.prepare("INSERT INTO release_rollout(id,tag,request_id) VALUES(1,'v0.1.44','req-stable-12345678')").run();
+ // Unlocked pin older than global stable resolves to global stable.
+ assert.equal((await x.call("/admin/device-release", assignment("v0.1.41"))).status, 200);
+ assert.deepEqual(await (await x.call("/update/channel?id=device-12345678", null, false)).json(), {tag:"v0.1.44"});
+ // Unlocked pin newer than global stable (e.g. beta) still stays on the pin.
+ assert.equal((await x.call("/admin/device-release", assignment("v0.1.45-beta.1"))).status, 200);
+ assert.deepEqual(await (await x.call("/update/channel?id=device-12345678", null, false)).json(), {tag:"v0.1.45-beta.1"});
+ // Explicitly locked rollback remains pinned even when global stable is newer.
+ assert.equal((await x.call("/admin/device-release", {...assignment("v0.1.41"), locked: true})).status, 200);
+ assert.deepEqual(await (await x.call("/update/channel?id=device-12345678", null, false)).json(), {tag:"v0.1.41", locked: true});
+ // Anonymous request without device ID still receives global stable.
+ assert.deepEqual(await (await x.call("/update/channel", null, false)).json(), {tag:"v0.1.44"});
 });

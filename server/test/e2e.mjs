@@ -19,10 +19,14 @@ const check = (name, ok, extra = "") => {
   console.log(`${ok ? "ok  " : "FAIL"} ${name}${extra ? `  (${extra})` : ""}`);
   if (!ok) failed += 1;
 };
-const call = async (method, path, body, token) => {
+const call = async (method, path, body, token, ip) => {
   const response = await fetch(BASE + path, {
     method,
-    headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    headers: {
+      "content-type": "application/json",
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+      ...(ip ? { "cf-connecting-ip": ip } : {}),
+    },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   return { status: response.status, data: await response.json().catch(() => null) };
@@ -90,18 +94,19 @@ check("code reached the mail log", !!code);
 
 const wrong = code === "000000" ? "111111" : "000000";
 let last;
-for (let i = 0; i < 5; i++) last = await call("POST", "/auth/verify", { email, code: wrong });
+for (let i = 0; i < 5; i++) last = await call("POST", "/auth/verify", { email, code: wrong }, undefined, "198.51.100.7");
 check("5 wrong codes lock the code", last.status === 429, last.data?.error);
-check("right code refused after lock", (await call("POST", "/auth/verify", { email, code })).status === 429);
+// Probe from another network so the per-network limiter cannot be what refuses it.
+check("right code refused after lock", (await call("POST", "/auth/verify", { email, code }, undefined, "198.51.100.8")).status === 429);
 
 // A fresh code works once.
 const email2 = `u${Date.now()}@example.com`;
 await call("POST", "/auth/start", { email: email2 });
 const code2 = await lastCode(email2);
-const signed = await call("POST", "/auth/verify", { email: email2, code: code2, device: "e2e" });
+const signed = await call("POST", "/auth/verify", { email: email2, code: code2, device: "e2e" }, undefined, "198.51.100.2");
 const token = signed.data?.token;
 check("right code gives a token", signed.status === 200 && typeof token === "string" && token.length >= 40);
-check("code works only once", (await call("POST", "/auth/verify", { email: email2, code: code2 })).status === 400);
+check("code works only once", (await call("POST", "/auth/verify", { email: email2, code: code2 }, undefined, "198.51.100.2")).status === 400);
 
 check("fake token refused by /me", (await call("GET", "/me", undefined, "x".repeat(43))).status === 401);
 check("fake token refused by /polish", (await call("POST", "/polish", { text: "Hi" }, "x".repeat(43))).status === 401);
@@ -217,7 +222,7 @@ if (process.env.PERSIST) {
 if (process.env.PERSIST) {
   const email3 = `v${Date.now()}@example.com`;
   await call("POST", "/auth/start", { email: email3 });
-  const token3 = (await call("POST", "/auth/verify", { email: email3, code: await lastCode(email3) })).data?.token;
+  const token3 = (await call("POST", "/auth/verify", { email: email3, code: await lastCode(email3) }, undefined, "198.51.100.3")).data?.token;
   execSync(
     `npx wrangler d1 execute quick-translate-stats --local --persist-to "${process.env.PERSIST}" --command "UPDATE users SET trial_left = 0 WHERE email = '${email3}'"`,
     { stdio: "ignore" },
@@ -241,7 +246,7 @@ if (process.env.PERSIST) {
       `INSERT INTO sessions (token_hash, user_id, device, created_at, last_seen) SELECT 'old-b', id, 'b', 1, 2000 FROM users WHERE email = '${email5}'; ` +
       `INSERT INTO otps (email, code_hash, expires_at, attempts, sent_at) VALUES ('${email5}', '${hash}', ${Date.now() + 600000}, 0, ${Date.now()})`,
   );
-  const third = await call("POST", "/auth/verify", { email: email5, code: "123456", device: "e2e" });
+  const third = await call("POST", "/auth/verify", { email: email5, code: "123456", device: "e2e" }, undefined, "198.51.100.4");
   check("third device signs out the oldest", third.status === 200 && third.data?.signed_out === 1, JSON.stringify(third.data));
   check("third device is signed in", (await call("GET", "/me", undefined, third.data?.token)).data?.max_devices === 2);
   globalThis.token5 = third.data?.token;

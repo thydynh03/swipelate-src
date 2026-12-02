@@ -6,7 +6,7 @@ use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 
 use crate::engine::Translation;
 use crate::settings::data_dir;
@@ -87,6 +87,7 @@ fn add_entry(app: &AppHandle, mut entry: Entry, max_entries: usize, retention_da
     entry.at = at;
     push_with_limits(&mut entries, entry, max_entries, retention_days, at);
     write(app, &entries);
+    let _ = app.emit_to("main", "history-changed", ());
 }
 
 fn limits(app: &AppHandle) -> (usize, u32) {
@@ -152,20 +153,28 @@ pub fn prune_on_start(app: &AppHandle) {
     });
 }
 
-#[tauri::command]
-pub fn history_list(app: AppHandle) -> Vec<Entry> {
+pub(crate) fn list(app: &AppHandle) -> Vec<Entry> {
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    read(&app)
+    read(app)
 }
 
 #[tauri::command]
-pub fn history_clear(app: AppHandle) {
+pub fn history_list(app: AppHandle, window: tauri::WebviewWindow) -> Result<Vec<Entry>, String> {
+    crate::require_window(&window, &["main"])?;
+    Ok(list(&app))
+}
+
+#[tauri::command]
+pub fn history_clear(app: AppHandle, window: tauri::WebviewWindow) -> Result<(), String> {
+    crate::require_window(&window, &["main"])?;
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let _ = fs::remove_file(path(&app));
+    Ok(())
 }
 
 #[tauri::command]
-pub fn history_clear_older_than(app: AppHandle, days: u32) -> Result<usize, String> {
+pub fn history_clear_older_than(app: AppHandle, window: tauri::WebviewWindow, days: u32) -> Result<usize, String> {
+    crate::require_window(&window, &["main"])?;
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut entries = read(&app);
     let original_len = entries.len();
@@ -180,7 +189,8 @@ pub fn history_clear_older_than(app: AppHandle, days: u32) -> Result<usize, Stri
 }
 
 #[tauri::command]
-pub fn history_clear_matches(app: AppHandle, query: String) -> Result<usize, String> {
+pub fn history_clear_matches(app: AppHandle, window: tauri::WebviewWindow, query: String) -> Result<usize, String> {
+    crate::require_window(&window, &["main"])?;
     let needle = query.trim().to_lowercase();
     if needle.is_empty() {
         return Ok(0);

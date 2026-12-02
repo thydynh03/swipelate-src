@@ -96,3 +96,23 @@ test("independent failures clear stale totals, recover on refresh and sign out o
     assert.equal(x.el("store-total").textContent, "Unavailable");
   } finally { x.dom.window.close(); }
 });
+
+test("downloads chart and #github-total share authenticated /admin/releases without calling api.github.com", async () => {
+  const x = setup();
+  try {
+    x.responses.github = {
+      downloads_total: 42,
+      downloads: [
+        { tag_name: "v0.1.43", published_at: "2026-11-20T00:00:00Z", html_url: "https://example.test/43", win: 10, mac: 2 },
+        { tag_name: "v0.1.44", published_at: "2026-12-01T00:00:00Z", html_url: "https://example.test/44", win: 25, mac: 5 },
+      ],
+    };
+    await x.w.statsLoad();
+    assert.equal(x.el("github-total").textContent, "42");
+    assert.equal(x.el("dl-tiles").querySelector('[data-k="total"]').textContent, "42");
+    assert.equal(x.calls.filter(c => String(c.url).includes("api.github.com")).length, 0);
+    const releaseCalls = x.calls.filter(c => String(c.url).includes("/admin/releases"));
+    assert.equal(releaseCalls.length, 1);
+    assert.equal(releaseCalls[0].options.headers.Authorization, "Bearer admin-test-token");
+  } finally { x.dom.window.close(); }
+});

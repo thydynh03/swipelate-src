@@ -7,6 +7,7 @@ import {sha256} from "../src/util.js";
 async function setup(migrate=true) {
  const {sqlite,DB}=database(), token="device-names-owner-session";
  if(migrate) { const sql=readFileSync(new URL("../device-names.sql",import.meta.url),"utf8"); sqlite.exec(sql); sqlite.exec(sql); }
+ else { sqlite.exec("DROP TABLE IF EXISTS device_names; DROP TABLE IF EXISTS device_names_audit;"); }
  sqlite.exec(readFileSync(new URL("../device-release.sql",import.meta.url),"utf8"));
  sqlite.prepare("INSERT INTO admin_sessions VALUES(?,?,?)").run(await sha256(token),Date.now(),Date.now()+60000);
  const call=async(path,body,auth=true)=>worker.fetch(new Request("https://test"+path,{method:body?"POST":"GET",headers:auth?{authorization:"Bearer "+token}:{},...(body?{body:JSON.stringify(body)}:{})}),{DB});

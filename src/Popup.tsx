@@ -260,8 +260,12 @@ export default function Popup() {
   const imageCopyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [copied, setCopied] = useState(false);
   const [saved, setSaved] = useState(false);
+  const savedRef = useRef(false);
+  savedRef.current = saved;
   const [saveError, setSaveError] = useState("");
   const [trail, setTrail] = useState<{ text: string; context: string | null }[]>([]);
+  const trailRef = useRef<{ text: string; context: string | null }[]>([]);
+  trailRef.current = trail;
   // The translation is being polished ("Trau chuốt" pressed).
   const [polishing, setPolishing] = useState(false);
   const card = useRef<HTMLDivElement>(null);
@@ -302,11 +306,29 @@ export default function Popup() {
             if (shownKey.current === key) setSaved(has);
           }, (error) => setSaveError(String(error)));
         }
-      } else if (prev.result.text !== next.result.text) {
-        setCopied(false);
+      } else {
+        if (prev.result.text !== next.result.text) setCopied(false);
+        // If user already bookmarked while partial, enrich the saved card once final details arrive.
+        if (prev.partial && !next.partial && savedRef.current) {
+          const senses = [...(next.result.dict || []), ...(next.result.definitions || [])];
+          const detail = [next.result.phonetic ?? "", ...senses.map((d) => `${d.pos}: ${d.terms.join(", ")}`)]
+            .filter(Boolean)
+            .join("\n");
+          void invoke("vocab_add", {
+            card: {
+              at: 0,
+              front: next.source,
+              back: next.result.text,
+              detail,
+              from: next.result.from,
+              to: next.result.to,
+            },
+          }).catch(() => {});
+        }
       }
       if (next.mode === "hidden" || next.mode === "icon") {
         setPinned(false);
+        trailRef.current = [];
         setTrail([]);
       }
     });
@@ -407,15 +429,21 @@ export default function Popup() {
   const lookup = (word: string) => {
     const clean = word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
     if (!clean) return;
-    setTrail((t) => [...t, { text: source, context: shownContext }]);
+    const next = [...trailRef.current, { text: source, context: shownContext }];
+    trailRef.current = next;
+    setTrail(next);
     // The sentence the word was clicked in gives it context.
     const sentence = result?.context?.sentence ?? source;
     invoke("popup_lookup", { text: clean, context: sentence.length <= 600 ? sentence : null });
   };
 
   const back = () => {
-    const previous = trail[trail.length - 1];
-    setTrail((t) => t.slice(0, -1));
+    const current = trailRef.current;
+    const previous = current[current.length - 1];
+    if (!previous) return;
+    const next = current.slice(0, -1);
+    trailRef.current = next;
+    setTrail(next);
     invoke("popup_lookup", { text: previous.text, context: previous.context, back: true });
   };
 
@@ -524,7 +552,7 @@ export default function Popup() {
               <button className="tool" onClick={() => speak(source, result.from)} title={t.popup_speak} aria-label={t.popup_speak}>
                 <IconSpeak size={16} />
               </button>
-              <button className={saved ? "tool on" : "tool"} onClick={toggleSave} title={saved ? t.popup_saved : t.popup_save} aria-label={saved ? t.popup_saved : t.popup_save}>
+              <button className={saved ? "tool on" : "tool"} onClick={toggleSave} aria-pressed={saved} title={saved ? t.popup_saved : t.popup_save} aria-label={saved ? t.popup_saved : t.popup_save}>
                 <IconBookmark size={16} filled={saved} />
               </button>
               <button className="tool" onClick={copy} title={t.popup_copy} aria-label={t.popup_copy}>
@@ -536,13 +564,14 @@ export default function Popup() {
             <button
               className={isPolishActive ? "tool on" : "tool"}
               onClick={togglePolish}
+              aria-pressed={isPolishActive}
               title={isPolishActive && state.mode === "polish" ? t.popup_tab_translate : t.polish_title}
               aria-label={state.mode === "polish" ? t.popup_tab_translate : t.polish_button}
             >
               {state.mode === "polish" ? <IconTranslate size={16} /> : <IconPolish size={16} />}
             </button>
           )}
-          <button className={pinned ? "tool on" : "tool"} onClick={togglePin} title={t.popup_pin} aria-label={t.popup_pin}>
+          <button className={pinned ? "tool on" : "tool"} onClick={togglePin} aria-pressed={pinned} title={t.popup_pin} aria-label={t.popup_pin}>
             <IconPin size={16} />
           </button>
           <button className="tool" onClick={() => invoke("popup_close")} title={t.popup_close} aria-label={t.popup_close}>

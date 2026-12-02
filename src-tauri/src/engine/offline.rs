@@ -75,31 +75,99 @@ struct Model {
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
-struct CachedModel {
-    model: Arc<Mutex<Model>>,
+struct CachedModel<T> {
+    model: Arc<Mutex<T>>,
     last_used: Instant,
     active: usize,
 }
 
-#[derive(Default)]
-struct ModelManager {
-    models: HashMap<PathBuf, CachedModel>,
+struct ModelCache<T> {
+    models: HashMap<PathBuf, CachedModel<T>>,
+    loading: HashMap<PathBuf, Arc<Mutex<()>>>,
 }
 
-static MANAGER: LazyLock<Mutex<ModelManager>> = LazyLock::new(|| Mutex::new(ModelManager::default()));
+impl<T> Default for ModelCache<T> {
+    fn default() -> Self {
+        Self { models: HashMap::new(), loading: HashMap::new() }
+    }
+}
 
-pub struct ModelGuard {
+static MANAGER: LazyLock<Mutex<ModelCache<Model>>> = LazyLock::new(|| Mutex::new(ModelCache::default()));
+
+struct ModelGuard<'a, T = Model> {
+    cache: &'a Mutex<ModelCache<T>>,
     path: PathBuf,
 }
 
-impl Drop for ModelGuard {
+impl<T> Drop for ModelGuard<'_, T> {
     fn drop(&mut self) {
-        let mut mgr = MANAGER.lock();
+        let mut mgr = self.cache.lock();
         if let Some(entry) = mgr.models.get_mut(&self.path) {
             entry.active = entry.active.saturating_sub(1);
             entry.last_used = Instant::now();
         }
     }
+}
+
+fn acquire_from_cache<'a, T>(
+    cache: &'a Mutex<ModelCache<T>>,
+    dir: &Path,
+    load: impl FnOnce(&Path) -> anyhow::Result<T>,
+) -> anyhow::Result<(Arc<Mutex<T>>, ModelGuard<'a, T>)> {
+    let now = Instant::now();
+    let load_lock = {
+        let mut mgr = cache.lock();
+        if let Some(entry) = mgr.models.get_mut(dir) {
+            entry.active += 1;
+            entry.last_used = now;
+            return Ok((entry.model.clone(), ModelGuard { cache, path: dir.to_path_buf() }));
+        }
+        mgr.loading.entry(dir.to_path_buf()).or_insert_with(|| Arc::new(Mutex::new(()))).clone()
+    };
+
+    // Single-flight: only one thread loads a given model directory at a time.
+    let _flight = load_lock.lock();
+    {
+        let mut mgr = cache.lock();
+        if let Some(entry) = mgr.models.get_mut(dir) {
+            entry.active += 1;
+            entry.last_used = Instant::now();
+            return Ok((entry.model.clone(), ModelGuard { cache, path: dir.to_path_buf() }));
+        }
+    }
+
+    let loaded = load(dir);
+    let mut mgr = cache.lock();
+    if Arc::strong_count(&load_lock) == 2 {
+        mgr.loading.remove(dir);
+    }
+    let model = match loaded {
+        Ok(model) => Arc::new(Mutex::new(model)),
+        Err(err) => return Err(err),
+    };
+    if let Some(entry) = mgr.models.get_mut(dir) {
+        entry.active += 1;
+        entry.last_used = Instant::now();
+        return Ok((entry.model.clone(), ModelGuard { cache, path: dir.to_path_buf() }));
+    }
+    mgr.models.insert(
+        dir.to_path_buf(),
+        CachedModel { model: model.clone(), last_used: Instant::now(), active: 1 },
+    );
+    Ok((model, ModelGuard { cache, path: dir.to_path_buf() }))
+}
+
+fn try_evict_from_cache<T>(cache: &Mutex<ModelCache<T>>, dir: &Path) -> Result<(), String> {
+    let mut mgr = cache.lock();
+    if mgr.models.get(dir).is_some_and(|entry| entry.active > 0) {
+        return Err(crate::i18n::text(
+            "Model đang được dùng để dịch, thử xoá lại sau giây lát",
+            "This model is currently in use for translation; try removing it again shortly",
+        ).into());
+    }
+    mgr.models.remove(dir);
+    mgr.loading.remove(dir);
+    Ok(())
 }
 
 /// Unloads any offline model that has not been used for `max_idle` and has no active inference.
@@ -117,46 +185,49 @@ pub fn prune_idle_models(max_idle: Duration) {
     });
 }
 
-fn acquire_model(dir: &Path) -> anyhow::Result<(Arc<Mutex<Model>>, ModelGuard)> {
-    let now = Instant::now();
-    {
-        let mut mgr = MANAGER.lock();
-        if let Some(entry) = mgr.models.get_mut(dir) {
-            entry.active += 1;
-            entry.last_used = now;
-            return Ok((entry.model.clone(), ModelGuard { path: dir.to_path_buf() }));
-        }
-    }
+fn acquire_model(dir: &Path) -> anyhow::Result<(Arc<Mutex<Model>>, ModelGuard<'static, Model>)> {
+    acquire_from_cache(&MANAGER, dir, |dir| {
+        prune_idle_models(Duration::from_secs(300));
+        let config: Value = serde_json::from_str(&fs::read_to_string(dir.join("config.json"))?)?;
+        let id = |key: &str| config.get(key).and_then(Value::as_i64).ok_or_else(|| anyhow!("{}", crate::ui_format!("config.json thiếu {key}", "config.json is missing {key}")));
+        let env = super::ort_env()?;
+        let session = |file: &str| -> anyhow::Result<Session> {
+            Session::builder(&env)
+                .map_err(|e| anyhow!("{e}"))?
+                .commit_from_file(dir.join(file))
+                .map_err(|e| anyhow!("{}", crate::ui_format!("Không nạp được {file}: {e}", "Could not load {file}: {e}")))
+        };
+        Ok(Model {
+            encoder: session("encoder_model_quantized.onnx")?,
+            decoder: session("decoder_model_quantized.onnx")?,
+            tokenizer: load_tokenizer(&dir.join("tokenizer.json"))?,
+            start_token: id("decoder_start_token_id")?,
+            eos_token: id("eos_token_id")?,
+            pad_token: id("pad_token_id")?,
+        })
+    })
+}
 
-    prune_idle_models(Duration::from_secs(300));
-    let config: Value = serde_json::from_str(&fs::read_to_string(dir.join("config.json"))?)?;
-    let id = |key: &str| config.get(key).and_then(Value::as_i64).ok_or_else(|| anyhow!("{}", crate::ui_format!("config.json thiếu {key}", "config.json is missing {key}")));
-    let env = super::ort_env()?;
-    let session = |file: &str| -> anyhow::Result<Session> {
-        Session::builder(&env)
-            .map_err(|e| anyhow!("{e}"))?
-            .commit_from_file(dir.join(file))
-            .map_err(|e| anyhow!("{}", crate::ui_format!("Không nạp được {file}: {e}", "Could not load {file}: {e}")))
-    };
-    let model = Model {
-        encoder: session("encoder_model_quantized.onnx")?,
-        decoder: session("decoder_model_quantized.onnx")?,
-        tokenizer: load_tokenizer(&dir.join("tokenizer.json"))?,
-        start_token: id("decoder_start_token_id")?,
-        eos_token: id("eos_token_id")?,
-        pad_token: id("pad_token_id")?,
-    };
-    let model = Arc::new(Mutex::new(model));
-    let mut mgr = MANAGER.lock();
-    mgr.models.insert(
-        dir.to_path_buf(),
-        CachedModel {
-            model: model.clone(),
-            last_used: now,
-            active: 1,
-        },
-    );
-    Ok((model, ModelGuard { path: dir.to_path_buf() }))
+fn encoder_width(shape: &[i64], data_len: usize, seq_len: usize) -> anyhow::Result<usize> {
+    if shape.len() < 3 || shape[2] <= 0 {
+        bail!("Invalid encoder output shape: {shape:?}");
+    }
+    let width = usize::try_from(shape[2]).map_err(|_| anyhow!("Invalid encoder hidden width"))?;
+    let expected = seq_len.checked_mul(width).ok_or_else(|| anyhow!("Encoder output size overflow"))?;
+    if data_len < expected {
+        bail!("Encoder output too short: got {data_len}, expected at least {expected}");
+    }
+    Ok(width)
+}
+
+fn last_token_logits<'a>(shape: &[i64], logits: &'a [f32], step: usize) -> anyhow::Result<&'a [f32]> {
+    if step == 0 || shape.len() < 3 || shape[2] <= 0 {
+        bail!("Invalid decoder logits shape: {shape:?}");
+    }
+    let vocab = usize::try_from(shape[2]).map_err(|_| anyhow!("Invalid decoder vocab size"))?;
+    let start = (step - 1).checked_mul(vocab).ok_or_else(|| anyhow!("Decoder logits offset overflow"))?;
+    let end = step.checked_mul(vocab).ok_or_else(|| anyhow!("Decoder logits slice overflow"))?;
+    logits.get(start..end).ok_or_else(|| anyhow!("Decoder logits too short: got {}, expected at least {end}", logits.len()))
 }
 
 /// The converted repos ship a SentencePiece "Precompiled" normalizer with an
@@ -197,7 +268,8 @@ impl Model {
                 ])
                 .map_err(|e| anyhow!("encoder: {e}"))?;
             let (shape, data) = outputs[0].try_extract_tensor::<f32>().map_err(|e| anyhow!("{e}"))?;
-            (data.to_vec(), shape[2] as usize)
+            let width = encoder_width(shape, data.len(), n)?;
+            (data.to_vec(), width)
         };
 
         let max_new = (n * 2 + 16).min(400);
@@ -213,8 +285,7 @@ impl Model {
                 ])
                 .map_err(|e| anyhow!("decoder: {e}"))?;
             let (shape, logits) = outputs[0].try_extract_tensor::<f32>().map_err(|e| anyhow!("{e}"))?;
-            let vocab = shape[2] as usize;
-            let last = &logits[(t - 1) * vocab..t * vocab];
+            let last = last_token_logits(shape, logits, t)?;
             // An empty translation is never right: no end-of-sentence first.
             let banned: &[usize] = if t == 1 { &[self.pad_token as usize, self.eos_token as usize] } else { &[self.pad_token as usize] };
             let next = argmax(last, banned) as i64;
@@ -392,15 +463,21 @@ impl Drop for DownloadGuard {
     }
 }
 
-#[tauri::command]
-pub fn offline_downloads() -> Vec<Progress> {
+fn active_downloads() -> Vec<Progress> {
     DOWNLOADS.lock().values().cloned().collect()
 }
 
 #[tauri::command]
-pub fn offline_models(app: AppHandle) -> Vec<ModelInfo> {
+pub fn offline_downloads(window: tauri::WebviewWindow) -> Result<Vec<Progress>, String> {
+    crate::require_window(&window, &["main"])?;
+    Ok(active_downloads())
+}
+
+#[tauri::command]
+pub fn offline_models(app: AppHandle, window: tauri::WebviewWindow) -> Result<Vec<ModelInfo>, String> {
+    crate::require_window(&window, &["main"])?;
     let root = models_dir(&app);
-    PAIRS
+    Ok(PAIRS
         .iter()
         .map(|(from, to)| ModelInfo {
             id: format!("{from}-{to}"),
@@ -416,7 +493,7 @@ pub fn offline_models(app: AppHandle) -> Vec<ModelInfo> {
             size_mb: super::ocr_vi::APPROX_SIZE_MB,
             installed: super::ocr_vi::installed(&root),
         }))
-        .collect()
+        .collect())
 }
 
 fn pair_of(id: &str) -> Result<(&'static str, &'static str), String> {
@@ -478,7 +555,8 @@ pub async fn download_files(
 }
 
 #[tauri::command]
-pub fn offline_download(app: AppHandle, id: String) -> Result<(), String> {
+pub fn offline_download(app: AppHandle, window: tauri::WebviewWindow, id: String) -> Result<(), String> {
+    crate::require_window(&window, &["main"])?;
     let (from, to) = pair_of(&id)?;
     if !try_begin_download(&id) {
         return Ok(());
@@ -517,10 +595,11 @@ pub fn offline_download(app: AppHandle, id: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn offline_remove(app: AppHandle, id: String) -> Result<(), String> {
+pub fn offline_remove(app: AppHandle, window: tauri::WebviewWindow, id: String) -> Result<(), String> {
+    crate::require_window(&window, &["main"])?;
     let (from, to) = pair_of(&id)?;
     let dir = model_dir(&models_dir(&app), from, to);
-    MANAGER.lock().models.remove(&dir);
+    try_evict_from_cache(&MANAGER, &dir)?;
     super::ocr_vi::unload();
     if dir.exists() {
         fs::remove_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -587,7 +666,7 @@ mod tests {
         assert!(try_begin_download(id));
         let guard = DownloadGuard(id.into());
         drop(guard);
-        assert!(!offline_downloads().iter().any(|p| p.id == id));
+        assert!(!active_downloads().iter().any(|p| p.id == id));
         assert!(try_begin_download(id));
         record_download_progress(&Progress {
             id: id.into(), done: 0, total: 1000,
@@ -606,6 +685,61 @@ mod tests {
         finish_download(id);
         assert!(try_begin_download(id));
         finish_download(id);
+    }
+
+    #[test]
+    fn single_flight_loads_model_once_and_blocks_removal_while_active() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let cache: &'static Mutex<ModelCache<usize>> = Box::leak(Box::new(Mutex::new(ModelCache::default())));
+        let loads = Arc::new(AtomicUsize::new(0));
+        let path = PathBuf::from("en-vi-single-flight");
+        let barrier = Arc::new(std::sync::Barrier::new(4));
+
+        let handles: Vec<_> = (0..4)
+            .map(|_| {
+                let loads = loads.clone();
+                let path = path.clone();
+                let barrier = barrier.clone();
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    let (model, guard) = acquire_from_cache(cache, &path, |_| {
+                        std::thread::sleep(Duration::from_millis(40));
+                        Ok(loads.fetch_add(1, Ordering::SeqCst) + 1)
+                    })
+                    .unwrap();
+                    let val = *model.lock();
+                    // While a guard is held, removal must be refused.
+                    assert!(try_evict_from_cache(cache, &path).is_err());
+                    drop(guard);
+                    val
+                })
+            })
+            .collect();
+
+        let values: Vec<usize> = handles.into_iter().map(|h| h.join().unwrap()).collect();
+        assert_eq!(loads.load(Ordering::SeqCst), 1);
+        assert_eq!(values, [1, 1, 1, 1]);
+        assert_eq!(cache.lock().models.get(&path).unwrap().active, 0);
+        // Once all guards drop, removal succeeds cleanly.
+        assert!(try_evict_from_cache(cache, &path).is_ok());
+        assert!(!cache.lock().models.contains_key(&path));
+    }
+
+    #[test]
+    fn validates_tensor_shapes_and_logit_bounds_without_panicking() {
+        assert_eq!(encoder_width(&[1, 3, 512], 3 * 512, 3).unwrap(), 512);
+        assert!(encoder_width(&[1, 3], 1024, 3).is_err());
+        assert!(encoder_width(&[1, 3, 0], 1024, 3).is_err());
+        assert!(encoder_width(&[1, 3, -4], 1024, 3).is_err());
+        assert!(encoder_width(&[1, 3, 512], 512, 3).is_err());
+
+        let logits = vec![0.1, 0.2, 0.3, 0.4, 0.5, 0.6];
+        assert_eq!(last_token_logits(&[1, 2, 3], &logits, 2).unwrap(), &[0.4, 0.5, 0.6]);
+        assert!(last_token_logits(&[1, 2], &logits, 2).is_err());
+        assert!(last_token_logits(&[1, 2, 0], &logits, 1).is_err());
+        assert!(last_token_logits(&[1, 2, -3], &logits, 1).is_err());
+        assert!(last_token_logits(&[1, 2, 3], &logits, 0).is_err());
+        assert!(last_token_logits(&[1, 3, 3], &logits, 3).is_err());
     }
 
     /// Downloads the real en→vi and vi→en models (about 210 MB) and translates.

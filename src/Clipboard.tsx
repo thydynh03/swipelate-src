@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { AppLanguage, useT } from "./i18n";
+import { AppLanguage, getStrings, useT } from "./i18n";
 
 type Item = {
   id: number;
@@ -11,6 +11,9 @@ type Item = {
   pinned: boolean;
   /** True when this entry is a screenshot / image copied to the clipboard. */
   image?: boolean;
+  /** Original image dimensions (language-neutral metadata). */
+  image_width?: number | null;
+  image_height?: number | null;
   /** Base64 data URL (data:image/png;base64,...) for screenshot preview. */
   image_data?: string | null;
   /** Rich text HTML when available, preserving fonts, colors, and styles. */
@@ -18,6 +21,17 @@ type Item = {
   app: string | null;
   at: number;
 };
+
+function imageLabel(item: Item, t: ReturnType<typeof useT>): string {
+  if (item.image_width && item.image_height) {
+    return t.clipboard_image_dims(item.image_width, item.image_height);
+  }
+  const dims = item.text.trim().match(/^(?:\[(?:Ảnh|Image)\s+)?(\d+)×(\d+)\]?$/);
+  if (dims) {
+    return t.clipboard_image_dims(Number(dims[1]), Number(dims[2]));
+  }
+  return t.clipboard_image_plain;
+}
 
 const MAC = navigator.userAgent.includes("Mac");
 /** How the command key is written on this system. */
@@ -217,7 +231,7 @@ function HtmlPreview({ html, text }: { html: string; text: string }) {
   );
 }
 
-function TextPreview({ text }: { text: string }) {
+export function TextPreview({ text }: { text: string }) {
   return <div className="preview-text">{text}</div>;
 }
 
@@ -226,7 +240,7 @@ function RichPreview({ item, appLang, t }: { item: Item | undefined; appLang: Ap
   if (!item) return <div className="board-preview" />;
   const kind = detectKind(item);
   const content = (() => {
-    if (kind === "image") return <ImagePreview t={t} src={item.image_data} text={item.text} app={item.app} />;
+    if (kind === "image") return <ImagePreview t={t} src={item.image_data} text={imageLabel(item, t)} app={item.app} />;
     if (kind === "rich" && item.html) return <HtmlPreview html={item.html} text={item.text} />;
     if (kind === "url") return <UrlPreview url={item.text.trim()} />;
     if (kind === "code") return <CodePreview code={item.text.slice(0, 8000)} />;
@@ -245,7 +259,7 @@ function RichPreview({ item, appLang, t }: { item: Item | undefined; appLang: Ap
 // ---------------------------------------------------------------- timing
 
 function ago(at: number, lang: AppLanguage): string {
-  const t = useT(lang);
+  const t = getStrings(lang);
   if (!at) return "";
   const minutes = Math.floor((Date.now() - at) / 60000);
   if (minutes < 1) return t.clipboard_message_1;
@@ -261,7 +275,10 @@ export default function Clipboard() {
   const [query, setQuery] = useState("");
   const [notice, setNotice] = useState("");
   const [active, setActive] = useState(0);
+  const [confirmClear, setConfirmClear] = useState(false);
+  const confirmTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [appLang, setAppLang] = useState<AppLanguage>("vi");
+  useEffect(() => () => { if (confirmTimer.current) clearTimeout(confirmTimer.current); }, []);
   const search = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const follow = useRef<number | null>(null);
@@ -315,6 +332,8 @@ export default function Clipboard() {
       setQuery("");
       setNotice("");
       setActive(0);
+      setConfirmClear(false);
+      if (confirmTimer.current) clearTimeout(confirmTimer.current);
       load();
       invoke<{ app_language?: string }>("get_settings").then((s) => {
         if (s.app_language === "en" || s.app_language === "vi") setAppLang(s.app_language as AppLanguage);
@@ -332,9 +351,11 @@ export default function Clipboard() {
 
   const [recent, pinned] = useMemo(() => {
     const wanted = query.trim().toLowerCase();
-    const found = wanted ? items.filter((item) => item.text.toLowerCase().includes(wanted)) : items;
+    const found = wanted
+      ? items.filter((item) => (item.image ? imageLabel(item, t) : item.text).toLowerCase().includes(wanted))
+      : items;
     return [found.filter((item) => !item.pinned), found.filter((item) => item.pinned)];
-  }, [items, query]);
+  }, [items, query, t]);
   const shown = useMemo(() => [...recent, ...pinned], [recent, pinned]);
   useEffect(() => {
     const moved = shown.findIndex((item) => item.id === follow.current);
@@ -405,6 +426,9 @@ export default function Clipboard() {
     return (
       <div
         key={item.id}
+        id={`clip-opt-${item.id}`}
+        role="option"
+        aria-selected={position === index}
         className={position === index ? "board-item active" : "board-item"}
         onMouseMove={() => select(position)}
         onClick={() => paste(item)}
@@ -416,7 +440,7 @@ export default function Clipboard() {
             kindBadge(k)
           )}
         </span>
-        <span className="board-line">{item.text.trim().slice(0, 200)}</span>
+        <span className="board-line">{item.image ? imageLabel(item, t) : item.text.trim().slice(0, 200)}</span>
         {position < 9 && (
           <kbd>
             {MOD}
@@ -449,6 +473,11 @@ export default function Clipboard() {
           ref={search}
           autoFocus
           spellCheck={false}
+          role="combobox"
+          aria-expanded={shown.length > 0}
+          aria-controls="clipboard-listbox"
+          aria-activedescendant={current ? `clip-opt-${current.id}` : undefined}
+          aria-label={t.clipboard_search_ph}
           placeholder={t.clipboard_search_ph}
           value={query}
           onChange={(event) => {
@@ -465,10 +494,10 @@ export default function Clipboard() {
           <div className="board-empty">{items.length === 0 ? t.clipboard_empty : t.clipboard_no_matches}</div>
         ) : (
           <>
-            <div className="board-list" ref={list}>
-              {recent.length > 0 && <div className="board-section">{t.clipboard_recent}</div>}
+            <div id="clipboard-listbox" className="board-list" ref={list} role="listbox" aria-label={t.clipboard_recent}>
+              {recent.length > 0 && <div className="board-section" role="presentation">{t.clipboard_recent}</div>}
               {recent.map((item, position) => row(item, position))}
-              {pinned.length > 0 && <div className="board-section">{t.clipboard_pinned}</div>}
+              {pinned.length > 0 && <div className="board-section" role="presentation">{t.clipboard_pinned}</div>}
               {pinned.map((item, position) => row(item, recent.length + position))}
             </div>
             {/* Splitter bar in the middle: drag to resize columns */}
@@ -485,20 +514,34 @@ export default function Clipboard() {
       </div>
       {notice && <div role="status" style={{ padding: "6px 10px" }}>{notice}</div>}
       <div className="board-foot">
-        <button onClick={() => invoke("clipboard_clear")}>{t.clipboard_clear}</button>
-        <button onClick={() => paste(current)}>
+        <button
+          disabled={items.every((item) => item.pinned)}
+          onClick={() => {
+            if (!confirmClear) {
+              setConfirmClear(true);
+              if (confirmTimer.current) clearTimeout(confirmTimer.current);
+              confirmTimer.current = setTimeout(() => setConfirmClear(false), 4000);
+              return;
+            }
+            setConfirmClear(false);
+            void invoke("clipboard_clear");
+          }}
+        >
+          {confirmClear ? t.confirm_action_again : t.clipboard_clear}
+        </button>
+        <button disabled={!current} onClick={() => paste(current)}>
           {t.clipboard_paste}<kbd>↵</kbd>
         </button>
         {!current?.image && (
-          <button onClick={() => translate(current)}>
+          <button disabled={!current} onClick={() => translate(current)}>
             {t.clipboard_translate}<kbd>{MOD}T</kbd>
           </button>
         )}
-        <button onClick={() => pin(current)}>
+        <button disabled={!current} onClick={() => pin(current)}>
           {current?.pinned ? t.clipboard_unpin : t.clipboard_pin}
           <kbd>{MOD}P</kbd>
         </button>
-        <button onClick={() => remove(current)}>
+        <button disabled={!current} onClick={() => remove(current)}>
           {t.clipboard_remove}<kbd>{MOD}⌫</kbd>
         </button>
       </div>

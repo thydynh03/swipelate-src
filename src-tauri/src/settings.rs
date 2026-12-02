@@ -1,5 +1,6 @@
 use std::fs;
-use std::path::PathBuf;
+use std::io::Write;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
@@ -220,9 +221,87 @@ pub fn load(app: &AppHandle) -> Settings {
     settings
 }
 
-pub fn save(app: &AppHandle, settings: &Settings) -> anyhow::Result<()> {
-    fs::write(path(app), serde_json::to_string_pretty(settings)?)?;
+/// Writes `settings.json` atomically with restricted file permissions so
+/// stored API keys and session tokens are only readable by the current user.
+fn write_private_file(target: &Path, bytes: &[u8]) -> anyhow::Result<()> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+
+    let parent = target.parent().unwrap_or_else(|| Path::new("."));
+    fs::create_dir_all(parent)?;
+    let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp = parent.join(format!(
+        "{}.tmp.{}.{}",
+        target.file_name().and_then(|n| n.to_str()).unwrap_or("settings.json"),
+        std::process::id(),
+        seq
+    ));
+
+    let write_res = (|| -> anyhow::Result<()> {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+            let mut file = fs::OpenOptions::new()
+                .create(true)
+                .truncate(true)
+                .write(true)
+                .mode(0o600)
+                .open(&tmp)?;
+            file.write_all(bytes)?;
+            file.sync_all()?;
+            fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600))?;
+        }
+        #[cfg(not(unix))]
+        {
+            let mut file = fs::OpenOptions::new()
+                .create(true)
+                .truncate(true)
+                .write(true)
+                .open(&tmp)?;
+            file.write_all(bytes)?;
+            file.sync_all()?;
+        }
+        Ok(())
+    })();
+
+    if let Err(err) = write_res {
+        let _ = fs::remove_file(&tmp);
+        return Err(err);
+    }
+
+    fs::rename(&tmp, target).inspect_err(|_| {
+        let _ = fs::remove_file(&tmp);
+    })?;
+
+    #[cfg(windows)]
+    restrict_windows_acl(target);
+
     Ok(())
+}
+
+#[cfg(windows)]
+fn restrict_windows_acl(path: &Path) {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    let user = match (std::env::var("USERDOMAIN"), std::env::var("USERNAME")) {
+        (Ok(domain), Ok(name)) if !domain.trim().is_empty() && !name.trim().is_empty() => {
+            format!("{domain}\\{name}")
+        }
+        (_, Ok(name)) if !name.trim().is_empty() => name,
+        _ => return,
+    };
+
+    let _ = std::process::Command::new("icacls")
+        .arg(path)
+        .args(["/inheritance:r", "/grant:r", &format!("{user}:(F)"), "*S-1-5-18:(F)"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output();
+}
+
+pub fn save(app: &AppHandle, settings: &Settings) -> anyhow::Result<()> {
+    let json = serde_json::to_string_pretty(settings)?;
+    write_private_file(&path(app), json.as_bytes())
 }
 
 #[cfg(test)]
@@ -266,6 +345,23 @@ mod tests {
         assert!(s5.is_ok(), "Command+Q: {:?}", s5.err());
         assert!(s6.is_ok(), "Cmd+Shift+V: {:?}", s6.err());
         assert!(s7.is_ok(), "Option+Shift+V: {:?}", s7.err());
+    }
+
+    #[test]
+    fn write_private_file_persists_and_overwrites() {
+        let dir = std::env::temp_dir().join(format!("swipelate-settings-test-{}", std::process::id()));
+        let file = dir.join("settings.json");
+        write_private_file(&file, br#"{"engine":"google"}"#).unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), r#"{"engine":"google"}"#);
+        write_private_file(&file, br#"{"engine":"offline"}"#).unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), r#"{"engine":"offline"}"#);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(&file).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+        let _ = fs::remove_dir_all(&dir);
     }
 }
 

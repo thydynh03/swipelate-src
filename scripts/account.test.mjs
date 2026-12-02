@@ -63,6 +63,26 @@ test("invalid grace dates are hidden and valid Pro dates remain visible", async 
   globalThis.invokeMock = async () => ({ plan: "pro", pro_until: "2026-12-20T12:00:00Z", remaining: 1, monthly_limit: 2 });
   const pro = await mount(Account, props);
   assert.match(pro.container.textContent, /account_until/);
-  assert.match(pro.container.textContent, /20\/12\/2026/);
+  const expectedDate = new Date("2026-12-20T12:00:00Z").toLocaleDateString("en-US");
+  assert.ok(pro.container.textContent.includes(expectedDate), `expected ${expectedDate}`);
   await pro.close();
+});
+
+test("in-flight refresh cannot restore account state after logout", async () => {
+  let resolveMe;
+  globalThis.invokeMock = (name) => {
+    if (name === "account_me") return new Promise((resolve) => { resolveMe = resolve; });
+    if (name === "account_logout") return Promise.resolve();
+    return Promise.resolve();
+  };
+  const view = await mount(Account, { config: { account_email: "fake@example.test", app_language: "en" }, t });
+  const signOutBtn = [...view.container.querySelectorAll("button")].find((b) => b.textContent === "account_sign_out");
+  assert.ok(signOutBtn);
+  await act(async () => { signOutBtn.click(); });
+  // Stale account_me resolves after logout started -> must be ignored.
+  await act(async () => {
+    resolveMe({ plan: "pro", pro_until: "2026-12-20T12:00:00Z", remaining: 10, monthly_limit: 3000 });
+  });
+  assert.doesNotMatch(view.container.textContent, /3,000/);
+  await view.close();
 });

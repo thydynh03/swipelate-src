@@ -262,6 +262,7 @@ enum TargetAction {
     Keep,
     Clear,
     Foreground,
+    Specific(isize),
 }
 
 fn resolve_target(action: TargetAction, foreground: impl FnOnce() -> isize) -> Option<isize> {
@@ -269,6 +270,7 @@ fn resolve_target(action: TargetAction, foreground: impl FnOnce() -> isize) -> O
         TargetAction::Keep => None,
         TargetAction::Clear => Some(0),
         TargetAction::Foreground => Some(foreground()),
+        TargetAction::Specific(handle) => Some(handle),
     }
 }
 
@@ -284,14 +286,15 @@ pub fn translate_selected(app: &AppHandle, text: String, context: Option<String>
     translate_with_html(app, text, None, context, Some(anchor), false, TargetAction::Foreground, None);
 }
 
-fn translate_selected_rich(app: &AppHandle, text: String, html: Option<String>, context: Option<String>, anchor: Rect) {
-    translate_with_html(app, text, html, context, Some(anchor), true, TargetAction::Foreground, None);
-}
-
-/// Like `translate_text`; a short `text` is also explained through `context`,
-/// the sentence it was selected in.
-pub fn translate_in_context(app: &AppHandle, text: String, context: Option<String>, anchor: Option<Rect>) {
-    translate_with_html(app, text, None, context, anchor, false, TargetAction::Clear, None);
+fn translate_selected_rich(
+    app: &AppHandle,
+    text: String,
+    html: Option<String>,
+    context: Option<String>,
+    anchor: Rect,
+    target: isize,
+) {
+    translate_with_html(app, text, html, context, Some(anchor), true, TargetAction::Specific(target), None);
 }
 
 fn translate_with_html(
@@ -471,15 +474,19 @@ fn read_selection() -> (Option<String>, Option<String>, Option<String>, Rect, Re
 
 /// Translates the current selection.
 pub fn translate_selection(app: &AppHandle) {
+    // Capture the foreground window before read_selection() sleeps on Ctrl/Cmd+C.
+    let target = platform::foreground_handle();
     let app = app.clone();
     std::thread::spawn(move || match read_selection() {
-        (Some(text), html, context, anchor, _) => translate_selected_rich(&app, text, html, context, anchor),
+        (Some(text), html, context, anchor, _) => translate_selected_rich(&app, text, html, context, anchor, target),
         (None, _, _, _, pointer) => show_error(&app, crate::i18n::text("Không tìm thấy văn bản đang bôi đen.", "No selected text found."), Some(pointer)),
     });
 }
 
 /// Opens the card on the "Polish" tab for the current selection, without translating it.
 pub fn polish_selection(app: &AppHandle) {
+    // Capture the foreground window before read_selection() sleeps on Ctrl/Cmd+C.
+    let target = platform::foreground_handle();
     let app = app.clone();
     std::thread::spawn(move || match read_selection() {
         (Some(text), _, _, anchor, _) => {
@@ -494,11 +501,24 @@ pub fn polish_selection(app: &AppHandle) {
                 }
                 return;
             }
-            state(&app).popup.lock().target = platform::foreground_handle();
+            state(&app).popup.lock().target = target;
             show_polish(&app, cleaned, Some(anchor));
         }
         (None, _, _, _, pointer) => show_error(&app, crate::i18n::text("Không tìm thấy văn bản đang bôi đen.", "No selected text found."), Some(pointer)),
     });
+}
+
+fn prepare_polish(popup: &mut PopupState, anchor: Option<Rect>) -> (u64, Rect) {
+    // Only a fresh selection (which supplies an anchor) starts a new stack;
+    // switching to the Polish tab inside an open popup keeps the Back trail intact.
+    if let Some(anchor) = anchor {
+        popup.lookup_targets.clear();
+        popup.anchor = anchor;
+    }
+    popup.mode = Mode::Card;
+    popup.pending = None;
+    popup.next_result();
+    (popup.generation, popup.anchor)
 }
 
 /// Shows `text` on the "Polish" tab; the card runs the polish itself.
@@ -507,13 +527,7 @@ fn show_polish(app: &AppHandle, text: String, anchor: Option<Rect>) {
     if text.is_empty() { return; }
     let (generation, anchor) = {
         let mut popup = state(app).popup.lock();
-        popup.mode = Mode::Card;
-        popup.pending = None;
-        if let Some(anchor) = anchor {
-            popup.anchor = anchor;
-        }
-        popup.next_result();
-        (popup.generation, popup.anchor)
+        prepare_polish(&mut popup, anchor)
     };
     publish(app, generation, json!({ "mode": "polish", "source": text }));
     place(app, anchor, CARD_WIDTH, LOADING_HEIGHT);
@@ -566,21 +580,29 @@ pub fn popup_pin(app: AppHandle, pinned: bool) {
     state(&app).popup.lock().pinned = pinned;
 }
 
+fn apply_lookup_stack(popup: &mut PopupState, has_text: bool, back: bool) -> bool {
+    if back {
+        popup.target = popup.lookup_targets.pop().unwrap_or(0);
+        return has_text;
+    }
+    if !has_text {
+        return false;
+    }
+    let target = popup.target;
+    popup.lookup_targets.push(target);
+    popup.target = 0;
+    true
+}
+
 /// Translates a word or phrase picked inside the card, in the same card.
 #[tauri::command]
 pub fn popup_lookup(app: AppHandle, text: String, context: Option<String>, back: Option<bool>) {
     let text = text.trim().to_string();
-    if !text.is_empty() {
-        {
-            let mut popup = state(&app).popup.lock();
-            if back.unwrap_or(false) {
-                popup.target = popup.lookup_targets.pop().unwrap_or(0);
-            } else {
-                let target = popup.target;
-                popup.lookup_targets.push(target);
-                popup.target = 0;
-            }
-        }
+    let should_translate = {
+        let mut popup = state(&app).popup.lock();
+        apply_lookup_stack(&mut popup, !text.is_empty(), back.unwrap_or(false))
+    };
+    if should_translate {
         translate_with_html(&app, text, None, context, None, false, TargetAction::Keep, None);
     }
 }
@@ -684,10 +706,17 @@ pub fn popup_copy_image(app: AppHandle, generation: u64) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn copy_text(text: String) -> Result<(), String> {
-    arboard::Clipboard::new()
-        .and_then(|mut clipboard| clipboard.set_text(text))
-        .map_err(|e| e.to_string())
+pub fn copy_text(text: String, internal: Option<bool>) -> Result<(), String> {
+    let write = || {
+        arboard::Clipboard::new()
+            .and_then(|mut clipboard| clipboard.set_text(text))
+            .map_err(|e| e.to_string())
+    };
+    if internal.unwrap_or(true) {
+        crate::clipboard::own(write)
+    } else {
+        write()
+    }
 }
 
 #[cfg(test)]
@@ -764,6 +793,47 @@ mod tests {
         assert_eq!(resolve_target(TargetAction::Keep, || 42), None);
         assert_eq!(resolve_target(TargetAction::Clear, || 42), Some(0));
         assert_eq!(resolve_target(TargetAction::Foreground, || 42), Some(42));
+        assert_eq!(resolve_target(TargetAction::Specific(99), || 42), Some(99));
+    }
+
+    #[test]
+    fn prepare_polish_clears_lookup_only_for_fresh_selection() {
+        let mut popup = PopupState {
+            target: 77,
+            lookup_targets: vec![11, 22],
+            ..Default::default()
+        };
+        // Opening polish view from inside an existing popup preserves the Back target stack.
+        prepare_polish(&mut popup, None);
+        assert_eq!(popup.lookup_targets, vec![11, 22]);
+        assert_eq!(popup.target, 77);
+        assert_eq!(popup.mode, Mode::Card);
+
+        // Fresh polish selection (with anchor) resets stale lookup targets.
+        let anchor = Rect { left: 0, top: 0, right: 100, bottom: 20 };
+        prepare_polish(&mut popup, Some(anchor));
+        assert!(popup.lookup_targets.is_empty());
+    }
+
+    #[test]
+    fn lookup_stack_pops_even_when_back_text_is_empty() {
+        let mut popup = PopupState { target: 55, ..Default::default() };
+        assert!(!apply_lookup_stack(&mut popup, false, false));
+        assert!(popup.lookup_targets.is_empty());
+        assert_eq!(popup.target, 55);
+
+        assert!(apply_lookup_stack(&mut popup, true, false));
+        assert_eq!(popup.lookup_targets, vec![55]);
+        assert_eq!(popup.target, 0);
+
+        // Going back with empty text still restores target and pops stack.
+        assert!(!apply_lookup_stack(&mut popup, false, true));
+        assert!(popup.lookup_targets.is_empty());
+        assert_eq!(popup.target, 55);
+
+        // Extra back on empty stack resets target cleanly without panic.
+        assert!(!apply_lookup_stack(&mut popup, false, true));
+        assert_eq!(popup.target, 0);
     }
 
     #[test]

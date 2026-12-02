@@ -73,6 +73,16 @@ unsafe fn copy_attribute(element: AXUIElementRef, name: &'static str) -> Option<
     (status == kAXErrorSuccess && !value.is_null()).then_some(value)
 }
 
+unsafe fn is_secure_field(element: AXUIElementRef) -> bool {
+    if let Some(subrole) = copy_attribute(element, "AXSubrole") {
+        let secure = CFGetTypeID(subrole) == CFString::type_id()
+            && CFString::wrap_under_get_rule(subrole as CFStringRef).to_string() == "AXSecureTextField";
+        CFRelease(subrole);
+        return secure;
+    }
+    false
+}
+
 /// Reads the selected text of the focused UI element through the
 /// Accessibility API, with its on-screen bounds when the app provides them.
 pub fn selection_via_accessibility() -> Option<Selection> {
@@ -82,6 +92,10 @@ pub fn selection_via_accessibility() -> Option<Selection> {
         CFRelease(system as CFTypeRef);
         let focused = focused?;
         let element = focused as AXUIElementRef;
+        if is_secure_field(element) {
+            CFRelease(focused);
+            return None;
+        }
 
         let text = copy_attribute(element, kAXSelectedTextAttribute).and_then(|value| {
             let text = (CFGetTypeID(value) == CFString::type_id())
@@ -139,13 +153,8 @@ const MAX_VALUE_CHARS: usize = 200_000;
 /// The element's whole text (AXValue), when it is a string of sensible size.
 unsafe fn value_text(element: AXUIElementRef) -> Option<String> {
     // Never read password fields.
-    if let Some(subrole) = copy_attribute(element, "AXSubrole") {
-        let secure = CFGetTypeID(subrole) == CFString::type_id()
-            && CFString::wrap_under_get_rule(subrole as CFStringRef).to_string() == "AXSecureTextField";
-        CFRelease(subrole);
-        if secure {
-            return None;
-        }
+    if is_secure_field(element) {
+        return None;
     }
     let value = copy_attribute(element, kAXValueAttribute)?;
     let text = (CFGetTypeID(value) == CFString::type_id())
@@ -269,9 +278,16 @@ const KEY_C: u16 = 8;
 /// then restore its previous text.
 pub fn selection_via_copy() -> Option<Copied> {
     let mut clipboard = arboard::Clipboard::new().ok()?;
-    let saved = clipboard.get_text().ok();
-    let saved_html = clipboard_html();
-    let saved_image = if saved.is_none() { clipboard.get_image().ok() } else { None };
+    let concealed_before = clipboard_concealed();
+    let (saved, saved_html, saved_image) = if concealed_before {
+        // Never snapshot and restore concealed pasteboard entries without ConcealedType.
+        (None, None, None)
+    } else {
+        let saved = clipboard.get_text().ok();
+        let saved_html = clipboard_html();
+        let saved_image = if saved.is_none() { clipboard.get_image().ok() } else { None };
+        (saved, saved_html, saved_image)
+    };
     let before = clipboard_change();
 
     let source = CGEventSource::new(CGEventSourceStateID::CombinedSessionState).ok()?;
@@ -286,6 +302,10 @@ pub fn selection_via_copy() -> Option<Copied> {
     while Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(20));
         if clipboard_change() == before { continue; }
+        if clipboard_concealed() {
+            text = None;
+            break;
+        }
         if let Ok(copied) = clipboard.get_text() {
             if !copied.is_empty() {
                 text = Some(copied);
@@ -296,9 +316,10 @@ pub fn selection_via_copy() -> Option<Copied> {
     let text = text.filter(|t| !t.trim().is_empty());
     let html = text.as_ref().and_then(|_| clipboard_html());
     if let Some(previous) = saved {
-        if let Some(html) = saved_html {
-            let _ = set_clipboard_html(&html, &previous);
-        } else {
+        let restored = saved_html
+            .as_deref()
+            .is_some_and(|html| set_clipboard_html(html, &previous).is_ok());
+        if !restored {
             let _ = clipboard.set_text(previous);
         }
     } else if let Some(image) = saved_image {

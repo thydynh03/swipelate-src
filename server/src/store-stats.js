@@ -1,15 +1,10 @@
 import { adminOnly } from "./admin.js";
-import { json, sha256 } from "./util.js";
+import { noStoreJson as reply, sha256 } from "./util.js";
 
 const RESOURCE = "https://manage.devcenter.microsoft.com";
 const ENDPOINT = `${RESOURCE}/v1.0/my/analytics/appacquisitions`;
 const DAY = 86400000;
 const TTL = 6 * 60 * 60;
-const reply = (body, status = 200) => {
-  const response = json(body, status);
-  response.headers.set("cache-control", "no-store");
-  return response;
-};
 
 async function acquisitions(token, app, startDate, endDate, aggregationLevel) {
   const rows = [];

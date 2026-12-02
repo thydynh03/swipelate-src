@@ -60,11 +60,12 @@ fn backup_id() -> Option<String> {
 #[cfg(not(windows))]
 fn store_backup_id(_id: &str) {}
 
-/// No identifier is created or sent when usage statistics are disabled.
-pub(crate) fn channel_request(app: &AppHandle) -> Option<(String, String)> {
-    if !app.state::<AppState>().settings.read().usage_stats { return None; }
+/// Channel endpoint plus an optional install ID; no identifier is created or sent
+/// when usage statistics are disabled, while global stable rollout still works.
+pub(crate) fn channel_request(app: &AppHandle) -> Option<(String, Option<String>)> {
     let endpoint = ENDPOINT.map(str::trim).filter(|s| !s.is_empty())?;
-    Some((format!("{}/update/channel", endpoint.trim_end_matches('/')), install_id(app)))
+    let id = app.state::<AppState>().settings.read().usage_stats.then(|| install_id(app));
+    Some((format!("{}/update/channel", endpoint.trim_end_matches('/')), id))
 }
 
 fn new_id() -> String {
@@ -88,7 +89,10 @@ fn valid_id(id: &str) -> bool {
 }
 
 #[tauri::command]
-pub fn device_id(app: AppHandle) -> String { install_id(&app) }
+pub fn device_id(app: AppHandle, window: tauri::WebviewWindow) -> Result<String, String> {
+    crate::require_window(&window, &["main"])?;
+    Ok(install_id(&app))
+}
 
 fn body(id: &str, share_name: bool, name: impl FnOnce() -> String) -> serde_json::Value {
     let mut value = serde_json::json!({

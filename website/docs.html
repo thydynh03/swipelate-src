@@ -173,6 +173,7 @@
             <tr><td data-i18n="doc-k-act-4"><kbd>Alt</kbd><kbd>E</kbd></td><td data-i18n="doc-k-res-4">Dịch cả cửa sổ đang mở: bản dịch phủ lên từng đoạn chữ. Bấm chuột hoặc <kbd>Esc</kbd> để đóng</td></tr>
             <tr><td data-i18n="doc-k-act-5"><kbd>Alt</kbd><kbd>R</kbd></td><td data-i18n="doc-k-res-5">Bật hoặc tắt dịch thời gian thực (toàn màn hình hoặc một vùng)</td></tr>
             <tr><td data-i18n="doc-k-act-11"><kbd>Alt</kbd><kbd>T</kbd></td><td data-i18n="doc-k-res-11">Trau chuốt vùng đang bôi đen: sửa ngữ pháp hoặc viết lại theo giọng, không dịch (macOS: <kbd>Option</kbd><kbd>T</kbd>)</td></tr>
+            <tr><td data-i18n="doc-k-act-12"><kbd>Alt</kbd><kbd>X</kbd></td><td data-i18n="doc-k-res-12">Tạm dừng hoặc tiếp tục dịch tự động (macOS: <kbd>Option</kbd><kbd>X</kbd>; đổi hoặc xoá trong Cài đặt)</td></tr>
             <tr><td data-i18n="doc-k-act-6">Bấm một từ trong câu gốc của popup</td><td data-i18n="doc-k-res-6">Tra riêng từ đó</td></tr>
             <tr><td data-i18n="doc-k-act-7">Giữ <kbd>Ctrl</kbd> và để chuột trên văn bản</td><td data-i18n="doc-k-res-7">Dịch cả câu dưới con trỏ, từ đầu câu đến hết câu; tuỳ chọn chỉ dịch một từ (bật trong Cài đặt; trên macOS dùng phím <kbd>Control</kbd>)</td></tr>
             <tr><td data-i18n="doc-k-act-8">Bấm biểu tượng ở khay hệ thống</td><td data-i18n="doc-k-res-8">Bật hoặc tắt nhanh; biểu tượng chuyển xám khi tắt. Phím tắt vẫn dùng được lúc tắt</td></tr>
@@ -296,7 +297,7 @@
           </tbody>
         </table>
       </div>
-      <p data-i18n="doc-p-data-desc">Thư mục này chứa cài đặt, lịch sử dịch (tối đa 500 mục, tắt được), bộ từ vựng (<code>vocab.json</code>) và model offline. API key được lưu dạng văn bản thường trong tệp cài đặt, vì vậy đừng chia sẻ thư mục này. Nội dung bạn dịch không bao giờ được gửi về máy chủ của tác giả.</p>
+      <p data-i18n="doc-p-data-desc">Thư mục này chứa cài đặt, lịch sử dịch (mặc định tối đa 500 mục trong 30 ngày, tuỳ chỉnh hoặc tắt được trong Cài đặt), bộ từ vựng (<code>vocab.json</code>) và model offline. API key được lưu trong tệp cài đặt chỉ dành cho tài khoản hiện tại, vì vậy đừng chia sẻ thư mục này. Nội dung bạn dịch không bao giờ được gửi về máy chủ của tác giả.</p>
 
       <h3 id="thong-ke" data-i18n="doc-h3-stats">Thống kê ẩn danh</h3>
       <p data-i18n="doc-p-stats">Để đếm số người dùng, ứng dụng gửi một mã ngẫu nhiên của máy, số phiên bản, tên hệ điều hành (từ phiên bản 0.1.43 gửi tên máy mặc định tắt, chỉ gửi khi bật “Gửi tên máy cho quản trị viên” tại Cài đặt → Giới thiệu cùng thống kê sử dụng; các phiên bản trước 0.1.43 có gửi thêm tên máy tính): lần đầu 10 phút sau mỗi lần mở, sau đó mỗi 24 giờ khi còn chạy (lỗi thì thử lại sau một giờ). Mỗi máy chỉ được tính một lần mỗi ngày. Trang web này cũng đếm lượt khách theo một mã ngẫu nhiên lưu trong trình duyệt, tối đa một lần mỗi ngày, và bỏ qua nếu trình duyệt bật Do Not Track. Endpoint /ping không lưu nội dung dịch hay email; để chống spam, nó giữ mã băm của dải mạng theo ngày và ghi địa chỉ IP, vị trí ước đoán cùng thông tin trình duyệt trong 30 ngày (chỉ người quản lý xem được). Tắt trong ứng dụng ở Cài đặt → Chung → <strong>Gửi thống kê ẩn danh</strong>. Xem thêm <a href="stats.html">Thống kê</a> và <a href="privacy.html#thong-ke">Chính sách quyền riêng tư</a>.</p>
@@ -315,7 +316,7 @@
       <p data-i18n="doc-p-tr3">Thường do mất mạng trong khi chưa tải model offline. Tải model cho chiều dịch bạn dùng, hoặc kiểm tra kết nối.</p>
       <h3 data-i18n="doc-h3-tr4">Phím tắt không phản hồi</h3>
       <p data-i18n="doc-p-tr4-1">Tổ hợp phím có thể đã bị phần mềm khác chiếm. Đổi sang tổ hợp khác trong Cài đặt.</p>
-      <p data-i18n="doc-p-tr4-2">Nếu vẫn chưa được, hãy <a href="contact.html?topic=bug">gửi báo lỗi</a>, kèm phiên bản hệ điều hành và tên ứng dụng bạn đang bôi đen. Trên Windows, nhật ký nằm ở <code>%TEMP%\swipelate.log</code>.</p>
+      <p data-i18n="doc-p-tr4-2">Nếu vẫn chưa được, hãy <a href="contact.html?topic=bug">gửi báo lỗi</a>, kèm phiên bản hệ điều hành và tên ứng dụng bạn đang bôi đen. Nhật ký nằm ở <code>%TEMP%\swipelate.log</code> (Windows) hoặc <code>$TMPDIR/swipelate.log</code> (macOS).</p>
 
       <h2 id="go-cai" data-i18n="doc-h2-uninstall">Gỡ cài đặt</h2>
       <p data-i18n="doc-p-uninstall">Windows: <strong>Settings → Apps → Installed apps</strong>, tìm Swipelate và chọn Uninstall. macOS: kéo ứng dụng từ Applications vào Thùng rác. Muốn xoá cả cài đặt và model offline thì xoá thêm thư mục dữ liệu nêu ở trên.</p>

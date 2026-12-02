@@ -3,7 +3,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { DraftInput } from "./DraftField";
 import { POLISH_TONES, Settings as Config, WRITING_ENGINE_NAMES } from "./types";
 import { useT } from "./i18n";
-import { formatHotkey, shortcutFrom } from "./hotkey";
+import { HotkeyInput } from "./HotkeyInput";
 
 type Props = {
   config: Config;
@@ -25,17 +25,12 @@ export default function Writing({ config, update, t }: Props) {
         <p className="hint">{t.writing_intro}</p>
         <label className="row">
           <span>{t.polish_hotkey}</span>
-          <input
-            className="hotkey"
+          <HotkeyInput
+            value={config.polish_hotkey}
             title={t.clipboard_hotkey_hint}
-            readOnly
-            value={formatHotkey(config.polish_hotkey)}
-            onKeyDown={(e) => {
-              e.preventDefault();
-              if (e.key === "Backspace" || e.key === "Delete") return update({ polish_hotkey: "" });
-              const shortcut = shortcutFrom(e);
-              if (shortcut) update({ polish_hotkey: shortcut });
-            }}
+            invalidHint={t.hotkey_invalid}
+            clearable
+            onChange={(polish_hotkey) => update({ polish_hotkey })}
           />
         </label>
         <label className="row">
