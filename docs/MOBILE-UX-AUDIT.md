@@ -36,3 +36,28 @@
 - `flutter analyze`: không có issue.
 - `flutter test --no-pub`: 10 test pass, bao gồm tương phản cả hai theme, đổi theme giữ state, dịch → phản hồi, giới hạn/chức năng Trau chuốt, iOS purchase policy và reader cache/failed images.
 - Không đổi thứ tự engine; không emoji mới; icon UI dùng Material Icons. Chỉ commit cục bộ, không push/deploy.
+
+## Đã sửa — B2/B3, C1/C5 (2026-12-02)
+
+- Tiếp tục diff của phiên bị ngắt trên `feat/mobile-ux-c`; commit code sớm tại `f37c882`. Dùng lại theme tokens, nền trung tính và màu logo làm accent.
+- B2/B3: có nút, ô nhập, thanh ngôn ngữ, thẻ kết quả, toast và trạng thái rỗng/đang tải/lỗi dùng chung. Nút và OCR marker tối thiểu 48dp, thêm nhãn semantics; settings cuộn được, thanh ngôn ngữ xếp dọc khi chữ lớn, picker tránh bàn phím. Attribution Google có nền sáng riêng để đọc được trong theme tối; thay ký hiệu hai chiều bị Android hiển thị thành emoji bằng chữ.
+- C1: tự dịch sau 450ms, chờ IME hoàn tất, bỏ kết quả request cũ; dán, đổi chiều một chạm, copy/chia sẻ/nghe đọc Android. Đếm và giới hạn 5.000 Unicode code point; lưu tối đa 20 bản dịch trên thiết bị (hiện 5 mục gần nhất, có xóa), đưa 6 ngôn ngữ gần đây lên đầu.
+- C5: `QuickTranslateActivity` trong suốt, launch mode standard, sheet gọn trên app nguồn; text share và PROCESS_TEXT không dựng HomeScreen. Có copy, đóng/quay lại, mở trong app; chỉ PROCESS_TEXT cho sửa mới có Thay thế và trả `RESULT_OK`/`EXTRA_PROCESS_TEXT`. Giữ luồng chia sẻ ảnh qua OCR.
+- Audit P2: sửa hướng dẫn phạm vi reader; kiểm tra trạng thái polish bằng OPTIONS trước đăng nhập, hiển thị rõ khi server chưa bật. Camera/crop, tiến trình reader và quản lý dung lượng gói offline vẫn thuộc C2/C3/C6.
+- Kiểm tra lại: `flutter analyze` không issue; `flutter test` **23 pass**, gồm debounce/IME, stale response, paste/swap/history, giới hạn Unicode, retry, compact entry, nhãn và vùng chạm, bố cục 200% cả hai theme và bàn phím. `flutter build apk --debug --no-pub` thành công, đã cài lại trên `emulator-5554` (API 35).
+- Chụp bản cuối bằng `adb exec-out screencap -p` qua Python ghi bytes. Đã thử PROCESS_TEXT từ app probe có sẵn: Hello → Xin chào, app nguồn nhận result code -1; readonly ẩn Thay thế, đóng trả code 0. Share text mở sheet, copy hiện clipboard preview. Không có lỗi overflow/Flutter exception trong log kiểm tra.
+
+| Màn hình | Sáng | Tối |
+| --- | --- | --- |
+| Dịch | [Ảnh](mobile-ux-c/final-light-translate.png) | [Ảnh](mobile-ux-c/final-dark-translate.png) |
+| Ngôn ngữ | [Ảnh](mobile-ux-c/final-light-languages.png) | [Ảnh](mobile-ux-c/final-dark-languages.png) |
+| Cài đặt | [Ảnh](mobile-ux-c/final-light-settings.png) | [Ảnh](mobile-ux-c/final-dark-settings.png) |
+| Đọc web | [Ảnh](mobile-ux-c/final-light-reader.png) | [Ảnh](mobile-ux-c/final-dark-reader.png) |
+| Trau chuốt | [Ảnh](mobile-ux-c/final-light-writing.png) | [Ảnh](mobile-ux-c/final-dark-writing.png) |
+| PROCESS_TEXT | [Ảnh](mobile-ux-c/final-light-quick-process.png) | [Ảnh](mobile-ux-c/final-dark-quick-process.png) |
+| Share text | [Đang dịch](mobile-ux-c/final-light-quick-share.png) | [Kết quả](mobile-ux-c/final-dark-quick-share.png) |
+| OCR ảnh chia sẻ | [Đang nhận diện](mobile-ux-c/final-light-photo.png) | [Hai vùng chữ](mobile-ux-c/final-dark-photo.png) |
+
+Ảnh 200% của ba tab và settings: `mobile-ux-c/final-{light,dark}-200-*.png`. [Kết quả trả về app nguồn](mobile-ux-c/final-process-result.png), [readonly](mobile-ux-c/final-light-quick-readonly.png), [copy](mobile-ux-c/final-light-copy-toast.png), [mở trong app giữ văn bản nguồn](mobile-ux-c/final-open-in-app.png). OCR ảnh thử nhận đúng hai vùng chữ; đã mở app từ sheet và xác nhận bản dịch. Ảnh không có tiền tố `final-` là bằng chứng trung gian giữ từ phiên trước, có thể chưa chứa các sửa cuối.
+
+Giới hạn: semantics/touch target được kiểm tra tự động; chưa nghe và duyệt bằng TalkBack thật, chưa xác nhận âm thanh TTS, iOS, landscape hay hiệu năng production. Không tải lại model, không gửi OTP và không thay engine/server.
