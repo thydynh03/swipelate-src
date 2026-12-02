@@ -162,8 +162,8 @@ export async function listUsers(request, env) {
 /** GET /admin/polish-logs?q=&before=&limit=: account/time and token counts only. */
 export async function listPolishLogs(request, env) {
   const params = new URL(request.url).searchParams;
-  const limit = Math.min(Math.max(Number(params.get("limit")) || 50, 1), 200);
-  const before = Number(params.get("before")) || Number.MAX_SAFE_INTEGER;
+  const limit = Math.min(Math.max(Math.trunc(Number(params.get("limit"))) || 50, 1), 200);
+  const before = Math.trunc(Number(params.get("before"))) || Number.MAX_SAFE_INTEGER;
   const q = (params.get("q") || "").trim().slice(0, 100);
   const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
   const { results } = await env.DB.prepare(
@@ -180,7 +180,7 @@ export async function listPolishLogs(request, env) {
 /** GET /admin/visitors?kind=app|web|&limit=: who pinged lately, with the admin's own IP to tell them apart. */
 export async function listVisitors(request, env) {
   const params = new URL(request.url).searchParams;
-  const limit = Math.min(Math.max(Number(params.get("limit")) || 200, 1), 1000);
+  const limit = Math.min(Math.max(Math.trunc(Number(params.get("limit"))) || 200, 1), 1000);
   const kind = ["app", "web"].includes(params.get("kind")) ? params.get("kind") : "";
   const { results } = await env.DB.prepare(
     "SELECT day, kind, v.id, at, ip, country, city, isp, ua, version, os, name, o.id IS NOT NULL AS mine FROM visitors v LEFT JOIN owner_ids o ON o.id = v.id WHERE ?1 = '' OR kind = ?1 ORDER BY at DESC LIMIT ?2",
@@ -192,7 +192,7 @@ export async function listVisitors(request, env) {
 
 /** POST /admin/mine {id, mine}: mark a machine as the owner's. Its past counts are removed and new ones are not kept. */
 export async function markMine(request, env) {
-  const body = await request.json().catch(() => null);
+  const body = await readJson(request, 256);
   const id = typeof body?.id === "string" ? body.id : "";
   if (!/^[A-Za-z0-9-]{8,64}$/.test(id)) return json({ error: "bad request" }, 400);
   if (body.mine) {
@@ -210,8 +210,8 @@ export async function markMine(request, env) {
 /** GET /admin/contact?status=new|done|all&before=&limit=: messages from the contact form, newest first. */
 export async function listContact(request, env) {
   const params = new URL(request.url).searchParams;
-  const limit = Math.min(Math.max(Number(params.get("limit")) || 50, 1), 200);
-  const before = Number(params.get("before")) || Number.MAX_SAFE_INTEGER;
+  const limit = Math.min(Math.max(Math.trunc(Number(params.get("limit"))) || 50, 1), 200);
+  const before = Math.trunc(Number(params.get("before"))) || Number.MAX_SAFE_INTEGER;
   const status = ["new", "done"].includes(params.get("status")) ? params.get("status") : "";
   const { results } = await env.DB.prepare(
     "SELECT id, at, topic, name, email, message, version, lang, status FROM contact_messages " +

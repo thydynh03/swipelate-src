@@ -126,3 +126,30 @@ test("PayOS webhook rejects missing, non-numeric, negative, fractional or insuff
   assert.equal(sqlite.prepare("SELECT pro_until FROM users WHERE id=1").get().pro_until,0);
  }
 });
+
+import worker from "../src/index.js";
+test("admin list endpoints truncate float limits and /admin/mine caps body size", async () => {
+ const {sqlite,DB}=database(), token="admin-float-limit-session-token";
+ const now=Date.now();
+ sqlite.prepare("INSERT INTO admin_sessions VALUES(?,?,?)").run(await sha256(token),now,now+60000);
+ sqlite.prepare("INSERT INTO users(id,email,created_at) VALUES(1,'u@example.test',?)").run(now);
+ for (let i=1;i<=12;i++) {
+  sqlite.prepare("INSERT INTO polish_logs(user_id,at,tone,lang,input,source,output,input_tokens,output_tokens) VALUES(1,?,'','','','','',10,5)").run(now+i);
+  sqlite.prepare("INSERT INTO visitors(day,kind,id,at) VALUES('2026-12-01','app',?,?)").run(`dev-000000${i}`,now+i);
+  sqlite.prepare("INSERT INTO contact_messages(at,topic,name,email,message,version,lang,sender,status) VALUES(?,'bug','','','msg','','vi','s','new')").run(now+i);
+ }
+ const get = (path) => worker.fetch(new Request(`https://test.local${path}`, {headers:{authorization:`Bearer ${token}`}}), {DB});
+ const logs = await get("/admin/polish-logs?limit=10.5&before=999999.9");
+ assert.equal(logs.status, 200); assert.equal((await logs.json()).logs.length, 10);
+ const vis = await get("/admin/visitors?limit=10.5");
+ assert.equal(vis.status, 200); assert.equal((await vis.json()).visitors.length, 10);
+ const msg = await get("/admin/contact?limit=10.5&before=999999.9");
+ assert.equal(msg.status, 200); assert.equal((await msg.json()).messages.length, 10);
+
+ const huge = await worker.fetch(new Request("https://test.local/admin/mine", {
+  method:"POST",
+  headers:{authorization:`Bearer ${token}`,"content-type":"application/json"},
+  body: JSON.stringify({id:"device-12345678",mine:true,pad:"x".repeat(300)}),
+ }), {DB});
+ assert.equal(huge.status, 400);
+});
