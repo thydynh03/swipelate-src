@@ -73,3 +73,5 @@
 - 2026-12-02: Admin drawer close was exposed on desktop by the later icon button display rule. Keep drawer visibility rules after base button styles; constrain grid children and controls with min-width: 0 and width: 100%. Rendered EN regression checks must include generated summaries, errors, and accessible attributes; translate cached label maps at render time.
 
 - 2026-12-02 release rollout: interrupted edits contained Vietnamese replaced by literal question marks. Use UTF-8 file patches and inspect rendered VI/EN strings. Keep an uncertain request ID and payload unchanged for retries, freeze the reason field, and prevent cancel/reselection during submission. D1 and GitHub cannot share a transaction; persist intent and explicit synchronization status, and reconcile interrupted pending requests before another rollout.
+
+- 2026-12-02: New admin picker labels must be added to admin-i18n.js as well as markup; the all-view English DOM regression caught untranslated picker labels. Keep CRLF files unchanged; use git -c core.whitespace=cr-at-eol diff --check to distinguish CRLF from real trailing spaces.

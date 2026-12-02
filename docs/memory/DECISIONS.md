@@ -53,3 +53,5 @@
 - 2026-12-02 admin redesign: device release assignments live in #/channels with searchable client pagination (25/50/100); visitor device buttons navigate there. Preserve original IDs, bearer authentication, sessionStorage and text-only server values.
 
 - 2026-12-02: All tag builds stay prerelease/non-latest until owner promotion. Global stable follows device overrides; append-only rollout intent atomically updates D1, append-only result records GitHub synchronization. Pending operations serialize rollouts; interrupted requests require owner reconciliation rather than risking a stale retry overriding a newer release.
+
+- 2026-12-02: Device display names prefer admin-only nickname, then latest visitor computer name, then short ID. Nickname migration is owner-run, additive and atomically audited; missing tables preserve device selection. Computer-name telemetry requires a separate default-OFF setting plus usage statistics; About exposes the local install ID for copying without sending it.
