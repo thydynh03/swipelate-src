@@ -28,6 +28,9 @@
     const duration = n => `${n} ${en ? (n === 1 ? 'month' : 'months') : 'tháng'}`;
     if (cost) cost.textContent = `${money(p.month.amount)} / ${duration(p.month.months)} · ${money(p.year.amount)} / ${duration(p.year.months)}`;
     if (extra) extra.textContent = `${en ? '1,000 extra uses' : '1.000 lượt thêm'}: ${money(p.topup.amount)}`;
+    document.querySelectorAll('[data-live-month]').forEach(el => { el.textContent = money(p.month.amount); });
+    document.querySelectorAll('[data-live-year]').forEach(el => { el.textContent = money(p.year.amount); });
+    document.querySelectorAll('[data-live-topup]').forEach(el => { el.textContent = money(p.topup.amount); });
   };
   window.addEventListener('swipelate-lang-changed', render);
   render();
