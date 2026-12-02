@@ -1,0 +1,232 @@
+{
+  "version": 1,
+  "day_ms": 86400000,
+  "keys": [
+    { "front": "  Hello  ", "to": "VI", "expected": "vi|hello" },
+    { "front": "Café", "to": "en", "expected": "en|café" },
+    { "front": "Xin Chào", "to": " En ", "expected": "en|xin chào" }
+  ],
+  "sm2": [
+    {
+      "name": "new card grade 0 (Again)",
+      "now": 1700000000000,
+      "srs": null,
+      "grade": 0,
+      "expected": { "algo": "sm2", "reps": 0, "ivl": 0, "ease": 2.3, "due": 1700000060000, "lapses": 1, "last_reviewed_at": 1700000000000 }
+    },
+    {
+      "name": "new card grade 1 (Hard)",
+      "now": 1700000000000,
+      "srs": null,
+      "grade": 1,
+      "expected": { "algo": "sm2", "reps": 1, "ivl": 1, "ease": 2.35, "due": 1700086400000, "lapses": 0, "last_reviewed_at": 1700000000000 }
+    },
+    {
+      "name": "new card grade 2 (Good)",
+      "now": 1700000000000,
+      "srs": null,
+      "grade": 2,
+      "expected": { "algo": "sm2", "reps": 1, "ivl": 1, "ease": 2.5, "due": 1700086400000, "lapses": 0, "last_reviewed_at": 1700000000000 }
+    },
+    {
+      "name": "new card grade 3 (Easy)",
+      "now": 1700000000000,
+      "srs": null,
+      "grade": 3,
+      "expected": { "algo": "sm2", "reps": 1, "ivl": 4, "ease": 2.65, "due": 1700345600000, "lapses": 0, "last_reviewed_at": 1700000000000 }
+    },
+    {
+      "name": "reps=1 card grade 2 (Good -> 3 days)",
+      "now": 1700086400000,
+      "srs": { "algo": "sm2", "reps": 1, "ivl": 1, "ease": 2.5, "due": 1700086400000, "lapses": 0, "last_reviewed_at": 1700000000000 },
+      "grade": 2,
+      "expected": { "algo": "sm2", "reps": 2, "ivl": 3, "ease": 2.5, "due": 1700345600000, "lapses": 0, "last_reviewed_at": 1700086400000 }
+    },
+    {
+      "name": "mature card grade 2 (Good -> ivl * ease)",
+      "now": 1700345600000,
+      "srs": { "algo": "sm2", "reps": 2, "ivl": 3, "ease": 2.5, "due": 1700345600000, "lapses": 0, "last_reviewed_at": 1700086400000 },
+      "grade": 2,
+      "expected": { "algo": "sm2", "reps": 3, "ivl": 7.5, "ease": 2.5, "due": 1700993600000, "lapses": 0, "last_reviewed_at": 1700345600000 }
+    },
+    {
+      "name": "mature card grade 1 (Hard -> ivl * 1.2)",
+      "now": 1700345600000,
+      "srs": { "algo": "sm2", "reps": 2, "ivl": 3, "ease": 2.5, "due": 1700345600000, "lapses": 0, "last_reviewed_at": 1700086400000 },
+      "grade": 1,
+      "expected": { "algo": "sm2", "reps": 3, "ivl": 3.6, "ease": 2.35, "due": 1700656640000, "lapses": 0, "last_reviewed_at": 1700345600000 }
+    },
+    {
+      "name": "mature card grade 3 (Easy -> ivl * ease * 1.3)",
+      "now": 1700345600000,
+      "srs": { "algo": "sm2", "reps": 2, "ivl": 3, "ease": 2.5, "due": 1700345600000, "lapses": 0, "last_reviewed_at": 1700086400000 },
+      "grade": 3,
+      "expected": { "algo": "sm2", "reps": 3, "ivl": 9.8, "ease": 2.65, "due": 1701192320000, "lapses": 0, "last_reviewed_at": 1700345600000 }
+    },
+    {
+      "name": "mature card forgotten clamps ease at 1.3 and increments lapses",
+      "now": 1700500000000,
+      "srs": { "algo": "sm2", "reps": 4, "ivl": 12, "ease": 1.35, "due": 1700500000000, "lapses": 2, "last_reviewed_at": 1700345600000 },
+      "grade": 0,
+      "expected": { "algo": "sm2", "reps": 0, "ivl": 0, "ease": 1.3, "due": 1700500060000, "lapses": 3, "last_reviewed_at": 1700500000000 }
+    }
+  ],
+  "merge": [
+    {
+      "name": "newer text wins while preserving newer SRS from the other device",
+      "local": {
+        "key": "vi|apple",
+        "front": "apple",
+        "back": "táo",
+        "detail": "",
+        "from": "en",
+        "to": "vi",
+        "created_at": 1000,
+        "updated_at": 2000,
+        "deleted_at": null,
+        "srs": { "algo": "sm2", "reps": 3, "ivl": 7.5, "ease": 2.5, "due": 9000, "lapses": 0, "last_reviewed_at": 5000 }
+      },
+      "remote": {
+        "key": "vi|apple",
+        "front": "apple",
+        "back": "quả táo",
+        "detail": "noun: fruit",
+        "from": "en",
+        "to": "vi",
+        "created_at": 1500,
+        "updated_at": 6000,
+        "deleted_at": null,
+        "srs": { "algo": "sm2", "reps": 1, "ivl": 1, "ease": 2.5, "due": 4000, "lapses": 0, "last_reviewed_at": 3000 }
+      },
+      "expected": {
+        "key": "vi|apple",
+        "front": "apple",
+        "back": "quả táo",
+        "detail": "noun: fruit",
+        "from": "en",
+        "to": "vi",
+        "created_at": 1000,
+        "updated_at": 6000,
+        "deleted_at": null,
+        "srs": { "algo": "sm2", "reps": 3, "ivl": 7.5, "ease": 2.5, "due": 9000, "lapses": 0, "last_reviewed_at": 5000 }
+      }
+    },
+    {
+      "name": "equal last_reviewed_at breaks tie by higher reps",
+      "local": {
+        "key": "vi|book",
+        "front": "book",
+        "back": "sách",
+        "detail": "",
+        "from": "en",
+        "to": "vi",
+        "created_at": 1000,
+        "updated_at": 2000,
+        "deleted_at": null,
+        "srs": { "algo": "sm2", "reps": 2, "ivl": 3, "ease": 2.5, "due": 6000, "lapses": 0, "last_reviewed_at": 4000 }
+      },
+      "remote": {
+        "key": "vi|book",
+        "front": "book",
+        "back": "sách",
+        "detail": "",
+        "from": "en",
+        "to": "vi",
+        "created_at": 1000,
+        "updated_at": 2000,
+        "deleted_at": null,
+        "srs": { "algo": "sm2", "reps": 4, "ivl": 10, "ease": 2.5, "due": 12000, "lapses": 0, "last_reviewed_at": 4000 }
+      },
+      "expected": {
+        "key": "vi|book",
+        "front": "book",
+        "back": "sách",
+        "detail": "",
+        "from": "en",
+        "to": "vi",
+        "created_at": 1000,
+        "updated_at": 2000,
+        "deleted_at": null,
+        "srs": { "algo": "sm2", "reps": 4, "ivl": 10, "ease": 2.5, "due": 12000, "lapses": 0, "last_reviewed_at": 4000 }
+      }
+    },
+    {
+      "name": "newer soft-delete tombstone propagates",
+      "local": {
+        "key": "vi|cat",
+        "front": "cat",
+        "back": "mèo",
+        "detail": "",
+        "from": "en",
+        "to": "vi",
+        "created_at": 1000,
+        "updated_at": 2000,
+        "deleted_at": null,
+        "srs": null
+      },
+      "remote": {
+        "key": "vi|cat",
+        "front": "cat",
+        "back": "mèo",
+        "detail": "",
+        "from": "en",
+        "to": "vi",
+        "created_at": 1000,
+        "updated_at": 5000,
+        "deleted_at": 5000,
+        "srs": null
+      },
+      "expected": {
+        "key": "vi|cat",
+        "front": "cat",
+        "back": "mèo",
+        "detail": "",
+        "from": "en",
+        "to": "vi",
+        "created_at": 1000,
+        "updated_at": 5000,
+        "deleted_at": 5000,
+        "srs": null
+      }
+    },
+    {
+      "name": "re-adding deleted card with newer updated_at resurrects it and keeps SRS",
+      "local": {
+        "key": "vi|dog",
+        "front": "dog",
+        "back": "chó",
+        "detail": "",
+        "from": "en",
+        "to": "vi",
+        "created_at": 1000,
+        "updated_at": 5000,
+        "deleted_at": 5000,
+        "srs": { "algo": "sm2", "reps": 2, "ivl": 3, "ease": 2.5, "due": 8000, "lapses": 0, "last_reviewed_at": 3000 }
+      },
+      "remote": {
+        "key": "vi|dog",
+        "front": "dog",
+        "back": "con chó",
+        "detail": "",
+        "from": "en",
+        "to": "vi",
+        "created_at": 7000,
+        "updated_at": 7000,
+        "deleted_at": null,
+        "srs": null
+      },
+      "expected": {
+        "key": "vi|dog",
+        "front": "dog",
+        "back": "con chó",
+        "detail": "",
+        "from": "en",
+        "to": "vi",
+        "created_at": 1000,
+        "updated_at": 7000,
+        "deleted_at": null,
+        "srs": { "algo": "sm2", "reps": 2, "ivl": 3, "ease": 2.5, "due": 8000, "lapses": 0, "last_reviewed_at": 3000 }
+      }
+    }
+  ]
+}
