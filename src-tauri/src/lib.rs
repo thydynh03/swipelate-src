@@ -8,6 +8,7 @@ use tauri::menu::{CheckMenuItemBuilder, MenuBuilder, MenuItemBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, WindowEvent};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+use tauri_plugin_opener::OpenerExt;
 
 mod account;
 mod capture;
@@ -333,6 +334,7 @@ struct TrayItems {
     ocr: tauri::menu::MenuItem<tauri::Wry>,
     live: tauri::menu::MenuItem<tauri::Wry>,
     open: tauri::menu::MenuItem<tauri::Wry>,
+    report: tauri::menu::MenuItem<tauri::Wry>,
     quit: tauri::menu::MenuItem<tauri::Wry>,
     latest: Mutex<Option<String>>,
     auto: tauri::menu::CheckMenuItem<tauri::Wry>,
@@ -348,7 +350,7 @@ pub fn show_update_in_tray(app: &AppHandle, latest: &str) {
     sync_tray(app);
 }
 
-fn tray_labels(settings: &Settings, paused: bool, latest: Option<&str>) -> [String; 8] {
+fn tray_labels(settings: &Settings, paused: bool, latest: Option<&str>) -> [String; 9] {
     let en = settings.app_language == "en";
     let text = |vi: &str, english: &str| if en { english.to_string() } else { vi.to_string() };
     let on = settings.auto_trigger && !paused;
@@ -363,6 +365,7 @@ fn tray_labels(settings: &Settings, paused: bool, latest: Option<&str>) -> [Stri
             .unwrap_or_else(|| text("Kiểm tra cập nhật…", "Check for updates...")),
         text("Thoát", "Quit"),
         format!("Swipelate: {state} ({})", text("bấm để đổi", "click to toggle")),
+        text("Báo lỗi", "Report a bug"),
     ]
 }
 
@@ -380,6 +383,7 @@ fn sync_tray(app: &AppHandle) {
         let _ = items.open.set_text(&labels[4]);
         if let Some(update) = &items.update { let _ = update.set_text(&labels[5]); }
         let _ = items.quit.set_text(&labels[6]);
+        let _ = items.report.set_text(&labels[8]);
         let _ = items.auto.set_checked(on);
         labels
     } else { tray_labels(&settings, paused, None) };
@@ -422,6 +426,18 @@ fn format_tray_hotkey(hotkey: &str) -> String {
     }
 }
 
+fn bug_report_url(version: &str, os: &str) -> String {
+    let mut url = reqwest::Url::parse("https://swipelate.com/contact.html").expect("static contact URL");
+    url.query_pairs_mut().append_pair("topic", "bug").append_pair("v", version).append_pair("os", os);
+    url.into()
+}
+
+#[tauri::command]
+fn open_bug_report(app: AppHandle) -> Result<(), String> {
+    let url = bug_report_url(&app.package_info().version.to_string(), std::env::consts::OS);
+    app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
+}
+
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let settings = app.state::<AppState>().settings.read().clone();
     let translate = MenuItemBuilder::with_id("translate", format!("Dịch vùng bôi đen ({})", format_tray_hotkey(&settings.hotkey))).build(app)?;
@@ -432,13 +448,14 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         .build(app)?;
     let open = MenuItemBuilder::with_id("settings", "Cài đặt…").build(app)?;
     let update = (!store::packaged()).then(|| MenuItemBuilder::with_id("update", "Kiểm tra cập nhật…").build(app)).transpose()?;
+    let report = MenuItemBuilder::with_id("report", "Báo lỗi").build(app)?;
     let quit = MenuItemBuilder::with_id("quit", "Thoát").build(app)?;
     let mut menu = MenuBuilder::new(app).items(&[&translate, &ocr, &live, &auto]).separator().item(&open);
     if let Some(update) = &update {
         menu = menu.item(update);
     }
-    let menu = menu.item(&quit).build()?;
-    app.manage(TrayItems { translate, ocr, live, open, quit, auto, update, latest: Mutex::new(None) });
+    let menu = menu.item(&report).separator().item(&quit).build()?;
+    app.manage(TrayItems { translate, ocr, live, open, report, quit, auto, update, latest: Mutex::new(None) });
 
     let mut tray = TrayIconBuilder::with_id("main")
         .menu(&menu)
@@ -457,6 +474,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
             "ocr" => capture::start(app),
             "live" => capture::toggle_live(app),
             "settings" => show_settings(app),
+            "report" => { let _ = open_bug_report(app.clone()); }
             "update" => {
                 // The About tab shows the version check and the install button.
                 show_settings(app);
@@ -493,6 +511,7 @@ pub fn run() {
         ))
         .invoke_handler(tauri::generate_handler![
             telemetry::device_id,
+            open_bug_report,
             get_settings,
             save_settings,
             translate_now,
@@ -678,6 +697,18 @@ mod tray_tests {
         assert_eq!(labels[5], "Update to 9.9.9...");
         assert!(labels[7].contains("paused"));
         assert_ne!(vietnamese[3], labels[3]);
+        assert_eq!(vietnamese[8], "Báo lỗi");
+        assert_eq!(labels[8], "Report a bug");
+    }
+    #[test]
+    fn bug_report_contains_only_public_metadata() {
+        for os in ["windows", "macos"] {
+            let url = reqwest::Url::parse(&bug_report_url("0.1.44-beta.1+test", os)).unwrap();
+            assert_eq!(url.origin().ascii_serialization(), "https://swipelate.com");
+            assert_eq!(url.path(), "/contact.html");
+            let pairs: Vec<_> = url.query_pairs().collect();
+            assert_eq!(pairs, vec![("topic".into(), "bug".into()), ("v".into(), "0.1.44-beta.1+test".into()), ("os".into(), os.into())]);
+        }
     }
     #[test]
     fn tray_click_resumes_paused_auto_translation() {

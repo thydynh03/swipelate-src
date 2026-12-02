@@ -1,8 +1,9 @@
-// contact.html: gửi form tới POST /contact của máy chủ Swipelate (server/src/contact.js).
+// Shared by contact.html and the homepage bug report: gửi form tới POST /contact của máy chủ Swipelate (server/src/contact.js).
 (function () {
   const form = document.getElementById("contact-form");
   if (!form) return;
-  const opened = Date.now();
+  let opened = Date.now();
+  let submitting = false;
   const $ = (id) => document.getElementById(id);
   const status = $("c-status");
   const message = $("c-message");
@@ -31,10 +32,19 @@
     status.hidden = false;
   };
 
-  const topic = new URLSearchParams(location.search).get("topic");
-  if (topic && [...$("c-topic").options].some((o) => o.value === topic)) $("c-topic").value = topic;
-  const version = new URLSearchParams(location.search).get("version");
-  if (version) $("c-version").value = version.slice(0, 24);
+  const params = new URLSearchParams(location.search);
+  const topic = form.dataset.topic || params.get("topic");
+  if (topic && [...$("c-topic").options].some((o) => o.value === topic)) {
+    $("c-topic").value = topic;
+    [...$("c-topic").options].forEach((o) => { o.defaultSelected = o.value === topic; });
+  }
+  const version = params.get("v") ?? params.get("version") ?? "";
+  if (version.length <= 24 && /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(version)) {
+    $("c-version").value = $("c-version").defaultValue = version;
+    $("c-version").readOnly = true;
+  }
+  const os = params.get("os");
+  if (["windows", "macos"].includes(os)) $("c-os").value = $("c-os").defaultValue = os;
 
   const count = () => ($("c-count").textContent = [...message.value].length);
   message.addEventListener("input", count);
@@ -42,6 +52,7 @@
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
+    if (submitting) return;
     const t = say[lang()];
     const text = message.value.trim();
     const email = $("c-email").value.trim();
@@ -50,6 +61,7 @@
     const url = (window.QT_STATS_URL || "").replace(/\/$/, "");
     if (!url) return show(t.offline);
 
+    submitting = true;
     $("c-send").disabled = true;
     show(t.sending);
     try {
@@ -62,6 +74,8 @@
           email,
           name: $("c-name").value.trim(),
           version: $("c-version").value.trim(),
+          ...($("c-version").readOnly ? { app_version: $("c-version").value } : {}),
+          os: $("c-os").value,
           website: $("c-website").value,
           elapsed: Date.now() - opened,
           lang: lang(),
@@ -70,15 +84,17 @@
       const data = await response.json().catch(() => ({}));
       if (response.ok) {
         form.reset();
+        opened = Date.now();
         count();
         show(t.sent, true);
       } else {
-        // Server messages are Vietnamese; show them as they are.
+        // The server uses the submitted language for validation errors.
         show(`${t.failed}: ${data.error || response.status}`);
       }
     } catch {
       show(t.offline);
     } finally {
+      submitting = false;
       $("c-send").disabled = false;
     }
   });

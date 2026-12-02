@@ -42,13 +42,24 @@ export function validate(body, ui = body?.lang === "en" ? "en" : "vi") {
   if ((message.match(/https?:\/\/|www\./gi) || []).length > MAX_LINKS) return { error: text(ui, "contact_links"), status: 400 };
   const email = fieldText(body?.email, LIMITS.email + 1).toLowerCase();
   if (email && (email.length > LIMITS.email || !EMAIL.test(email))) return { error: text(ui, "email_invalid"), status: 400 };
+  const appVersion = body?.app_version;
+  if (appVersion != null && (typeof appVersion !== "string" || appVersion.length > LIMITS.version ||
+      (appVersion !== "" && !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(appVersion)))) {
+    return { error: text(ui, "bad_request"), status: 400 };
+  }
+  const os = body?.os ?? "";
+  if (typeof os !== "string" || !["", "windows", "macos"].includes(os)) {
+    return { error: text(ui, "bad_request"), status: 400 };
+  }
+  const version = appVersion ?? fieldText(body?.version, LIMITS.version).replace(/[^\w.+-]/g, "");
   return {
     message: {
       topic,
       name: clean(fieldText(body?.name, LIMITS.name)),
       email,
       message,
-      version: fieldText(body?.version, LIMITS.version).replace(/[^\w.+-]/g, ""),
+      // Keep OS visible in the existing inbox and notification without a D1 migration.
+      version: [version, os].filter(Boolean).join(" / "),
       lang: body?.lang === "en" ? "en" : "vi",
     },
   };
@@ -57,7 +68,7 @@ export function validate(body, ui = body?.lang === "en" ? "en" : "vi") {
 /** Có dấu hiệu máy gửi: điền ô bẫy, hoặc gửi chưa đầy 3 giây sau khi mở trang. */
 export const looksAutomated = (body) => !!String(body?.website ?? "").trim() || !(Number(body?.elapsed) >= MIN_FILL_MS);
 
-/** POST /contact {topic, name, email, message, version, lang, website, elapsed} */
+/** POST /contact {topic, name, email, message, version?, app_version?, os?, lang, website, elapsed} */
 export async function contact(request, env) {
   const network = clientNetwork(request);
   if (perMinute(network) || (await limited(env.CONTACT_LIMITER, network))) {

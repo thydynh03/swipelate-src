@@ -193,3 +193,12 @@ export function IconSparkles({ className = "", size = 16 }: IconProps) {
 export const IconTranslate = IconBrand;
 export const IconPolish = IconPen;
 
+
+export function IconBug({ className = "", size = 16 }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={className}>
+      <rect x="7" y="7" width="10" height="14" rx="5" />
+      <path d="M9 7V5a3 3 0 0 1 6 0v2M12 11v10M7 11H3m14 0h4M7 16H3m14 0h4M8 8 5 5m11 3 3-3" />
+    </svg>
+  );
+}
