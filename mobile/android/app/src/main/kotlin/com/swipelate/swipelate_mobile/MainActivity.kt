@@ -15,6 +15,7 @@ class MainActivity : FlutterActivity() {
     private val worker = Executors.newSingleThreadExecutor()
     private var channel: MethodChannel? = null
     private var ready = false
+    private var shareGeneration = 0L
     private var pending: Map<String, String>? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -48,6 +49,7 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun receive(intent: Intent) {
+        val generation = ++shareGeneration
         when (intent.action) {
             Intent.ACTION_PROCESS_TEXT -> deliverText(intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT))
             Intent.ACTION_SEND -> {
@@ -62,7 +64,7 @@ class MainActivity : FlutterActivity() {
                         deliver(mapOf("error" to "Ứng dụng nguồn chưa gửi ảnh hợp lệ."))
                         return
                     }
-                    worker.execute { receiveImage(uri) }
+                    worker.execute { receiveImage(uri, generation) }
                 } else {
                     deliverText(intent.getCharSequenceExtra(Intent.EXTRA_TEXT))
                 }
@@ -80,7 +82,7 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun receiveImage(uri: Uri) {
+    private fun receiveImage(uri: Uri, generation: Long) {
         var file: File? = null
         val payload = try {
             val destination = File.createTempFile("share-", ".img", cacheDir)
@@ -105,7 +107,7 @@ class MainActivity : FlutterActivity() {
             mapOf("error" to "Không mở được ảnh. Hãy thử ảnh nhỏ hơn 18 MB.")
         }
         runOnUiThread {
-            if (isDestroyed) file?.delete() else deliver(payload)
+            if (isDestroyed || generation != shareGeneration) file?.delete() else deliver(payload)
         }
     }
 
