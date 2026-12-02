@@ -54,6 +54,7 @@ pub fn start(app: &AppHandle) {
 
 #[tauri::command]
 pub fn capture_cancel(app: AppHandle) {
+    let _lifecycle = CAPTION_LIFECYCLE.lock();
     end_live(&app);
     SESSION.fetch_add(1, Ordering::SeqCst);
     if let Some(window) = app.get_webview_window(LABEL) {
@@ -386,11 +387,7 @@ fn end_live(app: &AppHandle) {
 /// asks whether to follow the whole screen or a region the user drags.
 /// Ends live translation, or the chooser before it, when either is on.
 pub fn stop(app: &AppHandle) {
-    if LIVE.load(Ordering::SeqCst) {
-        end_live(app);
-    } else if CHOOSING.load(Ordering::SeqCst) {
-        capture_cancel(app.clone());
-    }
+    capture_cancel(app.clone());
 }
 
 pub fn toggle_live(app: &AppHandle) {
@@ -717,7 +714,8 @@ impl Listening {
 /// into text, and the translation of the latest sentences is shown next to them.
 #[tauri::command]
 pub fn live_listen(app: AppHandle, language: Option<String>) {
-    if !CHOOSING.swap(false, Ordering::SeqCst) {
+    let _lifecycle = CAPTION_LIFECYCLE.lock();
+    if crate::PAUSED.load(Ordering::SeqCst) || !CHOOSING.swap(false, Ordering::SeqCst) {
         return;
     }
     let Some(window) = app.get_webview_window(LABEL) else { return };
@@ -727,7 +725,6 @@ pub fn live_listen(app: AppHandle, language: Option<String>) {
     if download {
         log(format!("live: speech pack for {language:?} missing, Live Captions offers the download"));
     }
-    let _lifecycle = CAPTION_LIFECYCLE.lock();
     let session = SESSION.fetch_add(1, Ordering::SeqCst) + 1;
     let opened = match platform::start_live_captions_owned(session) {
         Ok(opened) => opened,
@@ -737,6 +734,10 @@ pub fn live_listen(app: AppHandle, language: Option<String>) {
             return;
         }
     };
+    if crate::PAUSED.load(Ordering::SeqCst) || SESSION.load(Ordering::SeqCst) != session {
+        if opened { platform::close_live_captions_owned(session); }
+        return;
+    }
     let screen = *SCREEN.lock();
     LIVE.store(true, Ordering::SeqCst);
     platform::hide_overlay(&window);

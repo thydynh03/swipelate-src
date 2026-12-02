@@ -164,7 +164,7 @@ fn toggle_pause(app: &AppHandle) {
     let paused = !PAUSED.fetch_xor(true, std::sync::atomic::Ordering::SeqCst);
     if paused {
         app.state::<AppState>().gesture.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        capture::capture_cancel(app.clone());
+        capture::stop(app);
         popup::dismiss(app);
     }
     log(format!("pause shortcut: {}", if paused { "paused" } else { "resumed" }));
