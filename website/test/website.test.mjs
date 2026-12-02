@@ -113,3 +113,64 @@ test("docs.html and license.html wrap every prose table in .table-scroll and sit
   assert.match(css, /\.table-scroll\s*\{[^}]*overflow-x:\s*auto[^}]*max-width:\s*100%/);
   assert.match(css, /@media\s*\(max-width:\s*760px\)\s*\{[\s\S]*?\.prose td code\s*\{[^}]*overflow-wrap:\s*anywhere/);
 });
+
+function contrastRatio(hexA, hexB) {
+  const lum = (hex) => {
+    const [r, g, b] = hex.replace("#", "").match(/../g).map((x) => {
+      const c = parseInt(x, 16) / 255;
+      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const a = lum(hexA);
+  const b = lum(hexB);
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}
+
+test("site.css and learn.css status/grade colors meet WCAG AA 4.5:1 in both light and dark modes", () => {
+  const siteCss = read("assets/site.css");
+  const lightBlock = siteCss.match(/:root\s*\{([^}]+)\}/)?.[1] || "";
+  const darkBlock = siteCss.match(/:root\[data-theme="dark"\]\s*\{([^}]+)\}/)?.[1] || "";
+  const pick = (block, name) => block.match(new RegExp(`--${name}:\\s*(#[0-9a-fA-F]{6})`))?.[1];
+
+  const lightWarn = pick(lightBlock, "warn");
+  const lightTone = pick(lightBlock, "tone");
+  const lightPaper = pick(lightBlock, "paper");
+  const darkWarn = pick(darkBlock, "warn");
+  const darkTone = pick(darkBlock, "tone");
+  const darkPaper = pick(darkBlock, "paper");
+  assert.ok(lightWarn && darkWarn);
+  assert.ok(contrastRatio(lightWarn, lightTone) >= 4.5, "light --warn on --tone must be >= 4.5:1");
+  assert.ok(contrastRatio(lightWarn, lightPaper) >= 4.5, "light --warn on --paper must be >= 4.5:1");
+  assert.ok(contrastRatio(darkWarn, darkTone) >= 4.5, "dark --warn on --tone must be >= 4.5:1");
+  assert.ok(contrastRatio(darkWarn, darkPaper) >= 4.5, "dark --warn on --paper must be >= 4.5:1");
+  assert.match(siteCss, /\.win-net\.off\s*\{[^}]*color:\s*var\(--warn\)/);
+  assert.match(siteCss, /\.pop-note\s*\{[^}]*color:\s*var\(--warn\)/);
+
+  const learnCss = read("assets/learn.css");
+  const lightCard = pick(lightBlock, "card");
+  const darkCard = pick(darkBlock, "card");
+  for (const g of ["0", "1", "2", "3"]) {
+    const lightColor = learnCss.match(new RegExp(`^\\.grades \\[data-grade="${g}"\\]\\s*\\{\\s*color:\\s*(#[0-9a-fA-F]{6})`, "m"))?.[1];
+    const darkColor = learnCss.match(new RegExp(`:root\\[data-theme="dark"\\]\\s*\\.grades \\[data-grade="${g}"\\]\\s*\\{\\s*color:\\s*(#[0-9a-fA-F]{6})`))?.[1];
+    assert.ok(lightColor && darkColor, `missing grade ${g} color`);
+    assert.ok(contrastRatio(lightColor, lightCard) >= 4.5, `light grade ${g} (${lightColor}) on ${lightCard} must be >= 4.5:1`);
+    assert.ok(contrastRatio(darkColor, darkCard) >= 4.5, `dark grade ${g} (${darkColor}) on ${darkCard} must be >= 4.5:1`);
+  }
+});
+
+test("stats.css styles .admin-body .link-btn with accent, handles narrow 375px topbars, and mobile nav includes download", () => {
+  const statsCss = read("assets/stats.css");
+  assert.match(statsCss, /\.admin-body\s+\.link-btn\s*\{[^}]*color:\s*var\(--accent\)/);
+  assert.match(statsCss, /@media\s*\(max-width:\s*480px\)\s*\{[\s\S]*?\.admin-shell\.is-authed\s+\.admin-topbar[\s\S]*?flex-wrap:\s*wrap/);
+
+  const siteCss = read("assets/site.css");
+  assert.match(siteCss, /\.nav\s+\.nav-mobile-download\s*\{\s*display:\s*none;\s*\}/);
+  assert.match(siteCss, /@media\s*\(max-width:\s*700px\)[\s\S]*?\.nav\s+\.nav-mobile-download\s*\{\s*display:\s*inline-block;\s*\}/);
+
+  for (const page of ["index.html", "contact.html", "docs.html", "license.html", "pricing.html", "privacy.html", "terms.html"]) {
+    const dom = new JSDOM(read(page));
+    const link = dom.window.document.querySelector('#site-nav a.nav-mobile-download[data-i18n="nav-download"]');
+    assert.ok(link, `${page} #site-nav must include mobile download link`);
+  }
+});

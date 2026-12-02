@@ -91,7 +91,7 @@
 .admin-body button:disabled { opacity: .5; cursor: not-allowed; }
 .admin-body :is(.primary-btn, .gate-submit) { background: var(--ink); color: var(--paper); border-color: var(--ink); }
 .admin-body :is(.primary-btn, .gate-submit):hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 85%, var(--paper)); }
-.admin-body .link-btn { background: transparent; border-color: transparent; }
+.admin-body .link-btn { background: transparent; border-color: transparent; color: var(--accent); }
 .admin-body .icon-btn { width: 32px; height: 32px; padding: 0; flex-shrink: 0; }
 .admin-body :is(input:not([type="checkbox"]), select, textarea) {
   box-sizing: border-box;
@@ -1493,5 +1493,26 @@
   .topbar-right { flex: 0 0 auto; gap: 6px; }
   .sidebar-toggle { flex-shrink: 0; }
   .admin-topbar { gap: 6px; padding-inline: 8px; }
+  .admin-body .tool-btn { padding: 4px 8px; }
+  .report-nav a { white-space: nowrap; }
+}
+
+@media (max-width: 480px) {
+  .admin-shell.is-authed .admin-topbar {
+    height: auto;
+    min-height: var(--topbar-h);
+    flex-wrap: wrap;
+    padding: 6px 10px;
+    gap: 6px;
+  }
+  .admin-shell.is-authed .topbar-left {
+    flex: 1 1 100%;
+  }
+  .admin-shell.is-authed .topbar-right {
+    width: 100%;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
 }
 
