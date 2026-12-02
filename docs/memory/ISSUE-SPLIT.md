@@ -1,0 +1,6 @@
+# Chia issue (02/12/2026) — macOS #128–#147 thuộc nguyenductien-qnm, không đụng
+Codex (worktree ../qt-codex): server #148, #151–#163, #188 → desktop #164–#178, #189, #190 → feature #191, #192
+agy  (worktree ../qt-agy):   website/docs #149, #150, #179–#187 → flashcard #196–#203 (theo thứ tự) → feature #193, #194
+#195 đã đóng (làm trong PR #206).
+Mỗi lượt ~5 issue, commit theo từng issue "Fixes #N", Claude mở PR, chờ CI rồi merge.
+Lượt 1: Codex #151–#155 (fix/server-sec-1), agy #150, #179–#182 (fix/website-1).
