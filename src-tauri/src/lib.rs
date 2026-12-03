@@ -691,6 +691,7 @@ pub fn run() {
             account::account_start,
             account::account_verify,
             account::account_me,
+            account::account_preferences,
             account::account_logout,
             account::account_checkout,
             account::account_redeem,

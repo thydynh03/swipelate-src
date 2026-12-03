@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:swipelate_mobile/app.dart';
@@ -50,6 +51,7 @@ class TestApi extends SwipelateApi {
 void main() {
   late SharedPreferences prefs;
   setUp(() async {
+    FlutterSecureStorage.setMockInitialValues({});
     SharedPreferences.setMockInitialValues({
       'ui_locale': 'vi',
       'onboarding_completed_v1': true,
@@ -347,7 +349,7 @@ void main() {
     });
   }
   testWidgets(
-    'translation errors offer retry and disabled polish never shows login',
+    'translation errors offer retry, and the AI switch leaves sign-in available',
     (tester) async {
       final api = TestApi()..fail = true;
       await show(tester, api);
@@ -381,8 +383,13 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.textContaining('chưa được bật'), findsOneWidget);
-      expect(find.text('Gửi mã đăng nhập'), findsNothing);
+      expect(
+        find.textContaining('Các giọng AI hiện chưa khả dụng'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Đăng nhập'));
+      await tester.pumpAndSettle();
+      expect(find.text('Gửi mã đăng nhập'), findsOneWidget);
     },
   );
 }

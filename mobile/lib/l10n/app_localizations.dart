@@ -107,7 +107,7 @@ abstract class AppLocalizations {
   /// No description provided for @quotaExceeded.
   ///
   /// In en, this message translates to:
-  /// **'The daily online limit of 20,000 characters has been reached, or too many requests were sent. Try again later. Use the downloaded English–Vietnamese offline pack; if needed, download it in Settings when connected.'**
+  /// **'The online limit has been reached or too many requests were sent. Try again later. To translate English–Vietnamese, use the offline pack or download it in Settings.'**
   String get quotaExceeded;
 
   /// No description provided for @serverUnavailable.
@@ -689,8 +689,26 @@ abstract class AppLocalizations {
   /// No description provided for @polishDisabled.
   ///
   /// In en, this message translates to:
-  /// **'Mobile writing assistance is not enabled yet. You can still use Translate; no sign-in is needed.'**
+  /// **'AI writing tones are temporarily unavailable. Grammar fixes are still available.'**
   String get polishDisabled;
+
+  /// No description provided for @grammarProvider.
+  ///
+  /// In en, this message translates to:
+  /// **'Grammar fixes may send the draft to'**
+  String get grammarProvider;
+
+  /// No description provided for @grammarUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'LanguageTool is unavailable. Try again later.'**
+  String get grammarUnavailable;
+
+  /// No description provided for @grammarLanguageUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'LanguageTool does not support grammar fixes for this language.'**
+  String get grammarLanguageUnavailable;
 
   /// No description provided for @checkingPolish.
   ///
@@ -1555,6 +1573,312 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Take a photo to recognize and translate text.'**
   String get cameraPermission;
+
+  /// No description provided for @vocabTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Vocabulary'**
+  String get vocabTitle;
+
+  /// No description provided for @vocabSave.
+  ///
+  /// In en, this message translates to:
+  /// **'Save to vocabulary'**
+  String get vocabSave;
+
+  /// No description provided for @vocabUnsave.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove card'**
+  String get vocabUnsave;
+
+  /// No description provided for @vocabFull.
+  ///
+  /// In en, this message translates to:
+  /// **'Your deck has reached the 5,000-card limit.'**
+  String get vocabFull;
+
+  /// No description provided for @vocabLocalError.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not read or save the local deck.'**
+  String get vocabLocalError;
+
+  /// No description provided for @vocabSignIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in on the Polish tab to sync.'**
+  String get vocabSignIn;
+
+  /// No description provided for @vocabDifferentAccount.
+  ///
+  /// In en, this message translates to:
+  /// **'This deck is linked to another Swipelate account.'**
+  String get vocabDifferentAccount;
+
+  /// No description provided for @vocabSyncMore.
+  ///
+  /// In en, this message translates to:
+  /// **'Sync progress was saved. Sync again to get the remaining cards.'**
+  String get vocabSyncMore;
+
+  /// No description provided for @vocabSyncError.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not sync the deck. Your local cards are still available.'**
+  String get vocabSyncError;
+
+  /// No description provided for @vocabSelectText.
+  ///
+  /// In en, this message translates to:
+  /// **'Select a word or short passage on the page first.'**
+  String get vocabSelectText;
+
+  /// No description provided for @vocabReaderButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Translate and save selected text'**
+  String get vocabReaderButton;
+
+  /// No description provided for @vocabClose.
+  ///
+  /// In en, this message translates to:
+  /// **'Close'**
+  String get vocabClose;
+
+  /// No description provided for @vocabRemoved.
+  ///
+  /// In en, this message translates to:
+  /// **'Card removed'**
+  String get vocabRemoved;
+
+  /// No description provided for @vocabUndo.
+  ///
+  /// In en, this message translates to:
+  /// **'Undo'**
+  String get vocabUndo;
+
+  /// No description provided for @vocabStudy.
+  ///
+  /// In en, this message translates to:
+  /// **'Review'**
+  String get vocabStudy;
+
+  /// No description provided for @vocabQuiz.
+  ///
+  /// In en, this message translates to:
+  /// **'Quiz'**
+  String get vocabQuiz;
+
+  /// No description provided for @vocabQuizMinimum.
+  ///
+  /// In en, this message translates to:
+  /// **'Add at least four distinct answers to start a quiz.'**
+  String get vocabQuizMinimum;
+
+  /// No description provided for @vocabReverse.
+  ///
+  /// In en, this message translates to:
+  /// **'Reverse front and back'**
+  String get vocabReverse;
+
+  /// No description provided for @vocabSyncing.
+  ///
+  /// In en, this message translates to:
+  /// **'Syncing your deck…'**
+  String get vocabSyncing;
+
+  /// No description provided for @vocabLocalOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'This deck is stored on this device. Choose Sync to share it with your Swipelate account.'**
+  String get vocabLocalOnly;
+
+  /// No description provided for @vocabSyncNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Sync'**
+  String get vocabSyncNow;
+
+  /// No description provided for @vocabStopSync.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn off sync'**
+  String get vocabStopSync;
+
+  /// No description provided for @vocabSearch.
+  ///
+  /// In en, this message translates to:
+  /// **'Search cards'**
+  String get vocabSearch;
+
+  /// No description provided for @vocabEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'Save a translation to create your first card.'**
+  String get vocabEmpty;
+
+  /// No description provided for @vocabNoMatch.
+  ///
+  /// In en, this message translates to:
+  /// **'No matching cards.'**
+  String get vocabNoMatch;
+
+  /// No description provided for @vocabAgain.
+  ///
+  /// In en, this message translates to:
+  /// **'Again'**
+  String get vocabAgain;
+
+  /// No description provided for @vocabHard.
+  ///
+  /// In en, this message translates to:
+  /// **'Hard'**
+  String get vocabHard;
+
+  /// No description provided for @vocabGood.
+  ///
+  /// In en, this message translates to:
+  /// **'Good'**
+  String get vocabGood;
+
+  /// No description provided for @vocabEasy.
+  ///
+  /// In en, this message translates to:
+  /// **'Easy'**
+  String get vocabEasy;
+
+  /// No description provided for @vocabFinished.
+  ///
+  /// In en, this message translates to:
+  /// **'Session complete'**
+  String get vocabFinished;
+
+  /// No description provided for @vocabShowFront.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap to show front'**
+  String get vocabShowFront;
+
+  /// No description provided for @vocabReveal.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap to reveal answer'**
+  String get vocabReveal;
+
+  /// No description provided for @vocabOneMinute.
+  ///
+  /// In en, this message translates to:
+  /// **'1 minute'**
+  String get vocabOneMinute;
+
+  /// No description provided for @vocabCorrect.
+  ///
+  /// In en, this message translates to:
+  /// **'Correct'**
+  String get vocabCorrect;
+
+  /// No description provided for @vocabNext.
+  ///
+  /// In en, this message translates to:
+  /// **'Next'**
+  String get vocabNext;
+
+  /// No description provided for @vocabDueCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} due'**
+  String vocabDueCount(int count);
+
+  /// No description provided for @vocabNewCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} new'**
+  String vocabNewCount(int count);
+
+  /// No description provided for @vocabTotal.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} cards'**
+  String vocabTotal(int count);
+
+  /// No description provided for @vocabStreak.
+  ///
+  /// In en, this message translates to:
+  /// **'{count}-day streak'**
+  String vocabStreak(int count);
+
+  /// No description provided for @vocabSynced.
+  ///
+  /// In en, this message translates to:
+  /// **'Synced on {date}'**
+  String vocabSynced(String date);
+
+  /// No description provided for @vocabScore.
+  ///
+  /// In en, this message translates to:
+  /// **'{score}/{total} correct'**
+  String vocabScore(int score, int total);
+
+  /// No description provided for @vocabReviewed.
+  ///
+  /// In en, this message translates to:
+  /// **'Reviewed {count} cards'**
+  String vocabReviewed(int count);
+
+  /// No description provided for @vocabProgress.
+  ///
+  /// In en, this message translates to:
+  /// **'{current}/{total}'**
+  String vocabProgress(int current, int total);
+
+  /// No description provided for @vocabNextDays.
+  ///
+  /// In en, this message translates to:
+  /// **'{days} days'**
+  String vocabNextDays(num days);
+
+  /// No description provided for @vocabAnswer.
+  ///
+  /// In en, this message translates to:
+  /// **'Correct answer: {answer}'**
+  String vocabAnswer(String answer);
+
+  /// No description provided for @accountTargetChoose.
+  ///
+  /// In en, this message translates to:
+  /// **'Select a target language in Translate before saving.'**
+  String get accountTargetChoose;
+
+  /// No description provided for @accountTargetEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'The account has no saved target language supported on this device.'**
+  String get accountTargetEmpty;
+
+  /// No description provided for @accountTargetSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Target language saved to your account.'**
+  String get accountTargetSaved;
+
+  /// No description provided for @accountTargetApplied.
+  ///
+  /// In en, this message translates to:
+  /// **'Account target language applied.'**
+  String get accountTargetApplied;
+
+  /// No description provided for @accountTargetUpload.
+  ///
+  /// In en, this message translates to:
+  /// **'Save target language'**
+  String get accountTargetUpload;
+
+  /// No description provided for @accountTargetDownload.
+  ///
+  /// In en, this message translates to:
+  /// **'Apply language from account'**
+  String get accountTargetDownload;
 }
 
 class _AppLocalizationsDelegate

@@ -68,6 +68,19 @@ class SwipelateApi {
       }
       // Classify status before decoding: proxies can return HTML or an empty body.
       if (response.statusCode == 429) {
+        if (path == '/v1/mobile/translate') {
+          try {
+            final body = jsonDecode(utf8.decode(response.bodyBytes));
+            if (body is Json &&
+                (body['code'] == 'mobile_network_quota' ||
+                    body['code'] == 'mobile_global_quota') &&
+                body['error'] is String) {
+              throw ApiError(body['error'] as String, 429);
+            }
+          } on FormatException {
+            // Keep the generic message for empty and non-JSON responses.
+          }
+        }
         throw ApiError(messages.quotaExceeded, 429);
       }
       if (response.statusCode >= 500) {
@@ -114,6 +127,88 @@ class SwipelateApi {
       rethrow;
     } on Exception {
       throw ApiError(messages.polishCheckError);
+    }
+  }
+
+  Future<Json> checkGrammar(String text, String language) async {
+    try {
+      final response = await _client
+          .post(
+            Uri.https('api.languagetool.org', '/v2/check'),
+            body: {
+              'text': text,
+              'language': switch (language) {
+                'en' => 'en-US',
+                'de' => 'de-DE',
+                'pt' => 'pt-PT',
+                _ => language,
+              },
+            },
+          )
+          .timeout(const Duration(seconds: 15));
+      if (response.statusCode == 400) {
+        throw ApiError(messages.grammarLanguageUnavailable, 400);
+      }
+      if (response.statusCode != 200) {
+        throw ApiError(messages.grammarUnavailable);
+      }
+      final data = jsonDecode(utf8.decode(response.bodyBytes));
+      if (data is! Json || data['matches'] is! List) {
+        throw ApiError(messages.grammarUnavailable);
+      }
+      final matches =
+          <({int start, int end, String replacement, String why})>[];
+      for (final match in (data['matches'] as List).whereType<Json>()) {
+        final offset = match['offset'];
+        final length = match['length'];
+        final replacements = match['replacements'];
+        if (offset is! int ||
+            length is! int ||
+            offset < 0 ||
+            length < 0 ||
+            offset + length > text.length ||
+            replacements is! List ||
+            replacements.isEmpty) {
+          continue;
+        }
+        final suggestion = replacements.first;
+        if (suggestion is! Json || suggestion['value'] is! String) continue;
+        final shortMessage = match['shortMessage'];
+        final message = match['message'];
+        matches.add((
+          start: offset,
+          end: offset + length,
+          replacement: suggestion['value'] as String,
+          why: shortMessage is String && shortMessage.isNotEmpty
+              ? shortMessage
+              : message is String
+              ? message
+              : '',
+        ));
+      }
+      matches.sort((a, b) => a.start.compareTo(b.start));
+      final result = StringBuffer();
+      final changes = <Json>[];
+      var cursor = 0;
+      for (final match in matches) {
+        if (match.start < cursor) continue;
+        final original = text.substring(match.start, match.end);
+        if (original == match.replacement) continue;
+        result.write(text.substring(cursor, match.start));
+        result.write(match.replacement);
+        changes.add({
+          'from': original,
+          'to': match.replacement,
+          'why': match.why,
+        });
+        cursor = match.end;
+      }
+      result.write(text.substring(cursor));
+      return {'text': result.toString(), 'changes': changes};
+    } on ApiError {
+      rethrow;
+    } on Exception {
+      throw ApiError(messages.grammarUnavailable);
     }
   }
 

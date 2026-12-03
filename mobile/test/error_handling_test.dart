@@ -47,11 +47,31 @@ void main() {
               (e) => e.message,
               'quota and recovery',
               allOf(
-                contains('20.000'),
+                contains('hạn mức trực tuyến'),
                 contains('offline'),
                 contains('Cài đặt'),
               ),
             ),
+      ),
+    );
+  });
+  test('translation quota preserves the specific server message', () async {
+    final api = NoPackApi(
+      MockClient(
+        (_) async => http.Response(
+          '{"code":"mobile_network_quota","error":"Your network has reached its daily limit."}',
+          429,
+        ),
+      ),
+    );
+    await expectLater(
+      api.translate(['hello']),
+      throwsA(
+        isA<ApiError>().having(
+          (error) => error.message,
+          'network quota message',
+          startsWith('Your network has reached its daily limit.'),
+        ),
       ),
     );
   });

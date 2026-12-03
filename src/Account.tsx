@@ -2,17 +2,18 @@
 // upgrade to Pro. Translation stays free; Pro is only for AI rewriting.
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Account as AccountInfo, Settings as Config } from "./types";
+import { Account as AccountInfo, LANGUAGES, Settings as Config } from "./types";
 import { useT } from "./i18n";
 
 type Props = {
   config: Config;
   t: ReturnType<typeof useT>;
+  applyPreferences?: (patch: Partial<Config>) => Promise<unknown>;
 };
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
-export default function Account({ config, t }: Props) {
+export default function Account({ config, t, applyPreferences }: Props) {
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [sent, setSent] = useState(false);
@@ -103,6 +104,31 @@ export default function Account({ config, t }: Props) {
       setAccount(updated);
       setPromo("");
       setNote(t.account_promo_done);
+    });
+
+  const preferences = (upload: boolean) =>
+    run(async () => {
+      const remote = await invoke<{ target_language: string | null; excluded_apps: string[] | null }>(
+        "account_preferences", { upload },
+      );
+      if (upload) {
+        setNote(t.account_prefs_uploaded);
+        return;
+      }
+      const patch: Partial<Config> = {};
+      if (remote.target_language && LANGUAGES.some(([code]) => code === remote.target_language)) {
+        patch.primary_lang = remote.target_language;
+        if (remote.target_language === config.secondary_lang && remote.target_language !== config.primary_lang) {
+          patch.secondary_lang = config.primary_lang;
+        }
+      }
+      if (remote.excluded_apps) patch.excluded_apps = remote.excluded_apps;
+      if (!Object.keys(patch).length) {
+        setNote(t.account_prefs_empty);
+        return;
+      }
+      await applyPreferences?.(patch);
+      setNote(t.account_prefs_applied);
     });
 
   if (!signedIn) {
@@ -245,6 +271,15 @@ export default function Account({ config, t }: Props) {
           {t.account_promo_apply}
         </button>
       </label>
+      {applyPreferences && (
+        <>
+          <p className="hint">{t.account_prefs_help}</p>
+          <div className="account-actions">
+            <button disabled={busy} onClick={() => preferences(true)}>{t.account_prefs_upload}</button>
+            <button disabled={busy} onClick={() => preferences(false)}>{t.account_prefs_download}</button>
+          </div>
+        </>
+      )}
       {note && <p className="hint">{note}</p>}
       {error && <p className="error">{error}</p>}
     </div>

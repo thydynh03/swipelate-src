@@ -266,6 +266,7 @@ export async function sync(request, env) {
 
   const now = Date.now();
   const since = Number.isFinite(Number(body.since)) && Number(body.since) >= 0 ? Math.trunc(Number(body.since)) : 0;
+  const sinceKey = typeof body.since_key === "string" && body.since_key.length <= 1024 ? body.since_key : null;
   const rawCards = body.cards == null ? [] : body.cards;
   const rawStats = body.stats == null ? [] : body.stats;
   if (!Array.isArray(rawCards) || !Array.isArray(rawStats)) {
@@ -423,10 +424,10 @@ export async function sync(request, env) {
     env.DB.prepare(
       `SELECT card_key, front, back, detail, from_lang, to_lang, srs_json, created_at, updated_at, deleted_at
        FROM vocab_cards
-       WHERE user_id = ? AND updated_at > ?
+       WHERE user_id = ?1 AND (updated_at > ?2 OR (updated_at = ?2 AND card_key > ?3))
        ORDER BY updated_at ASC, card_key ASC
-       LIMIT ?`,
-    ).bind(user.id, since, MAX_SYNC_BATCH + 1),
+       LIMIT ?4`,
+    ).bind(user.id, since, sinceKey, MAX_SYNC_BATCH + 1),
     env.DB.prepare(
       `SELECT day, reviewed, correct, new_learned, updated_at
        FROM vocab_stats

@@ -1050,7 +1050,9 @@ export default function Settings() {
 
         {tab === "writing" && <Writing config={config} update={update} t={t} />}
 
-        {tab === "account" && <Account config={config} t={t} />}
+        {tab === "account" && (
+          <Account config={config} t={t} applyPreferences={(patch) => syncRef.current!.update(patch)} />
+        )}
 
         {tab === "subtitles" && <Subtitles lang={appLang} />}
 

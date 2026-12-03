@@ -6,9 +6,9 @@ import beta from "../src/mobile-beta.js";
 import { sha256 } from "../src/util.js";
 
 
-const request = (path, body, token) => new Request("https://worker.example" + path, {
+const request = (path, body, token, ip = "192.0.2.4") => new Request("https://worker.example" + path, {
   method: "POST",
-  headers: { "Content-Type": "application/json", "CF-Connecting-IP": "192.0.2.4",
+  headers: { "Content-Type": "application/json", "CF-Connecting-IP": ip,
     ...(token ? { Authorization: "Bearer " + token } : {}) },
   body: JSON.stringify(body),
 });
@@ -16,7 +16,8 @@ const request = (path, body, token) => new Request("https://worker.example" + pa
 test("mobile translation groups by direction, respects daily cap and stores only counts", async t => {
   const { sqlite, DB } = database();
   const production = database();
-  const env = { DB: production.DB, MOBILE_DB: DB, GOOGLE_TRANSLATION_KEY: "test-key", MOBILE_TRANSLATION_DAILY_CHARS: "40", MOBILE_API: "on" };
+  const env = { DB: production.DB, MOBILE_DB: DB, GOOGLE_TRANSLATION_KEY: "test-key",
+    MOBILE_TRANSLATION_DAILY_CHARS: "40", MOBILE_TRANSLATION_PER_NETWORK_CHARS: "30", MOBILE_API: "on" };
   const fetchMock = t.mock.method(globalThis, "fetch", async (url, init) => {
     assert.equal(init.headers["x-goog-api-key"], "test-key");
     const input = JSON.parse(init.body);
@@ -38,8 +39,17 @@ test("mobile translation groups by direction, respects daily cap and stores only
   assert.equal(fetchMock.mock.callCount(), 3);
   const second = await worker.fetch(request(path, body), env);
   assert.equal(second.status, 429);
+  assert.equal((await second.json()).code, "mobile_network_quota");
   assert.equal(fetchMock.mock.callCount(), 3);
-  assert.deepEqual(sqlite.prepare("SELECT chars FROM mobile_translation_usage WHERE bucket = 'total'").get().chars, 30);
+
+  const otherNetwork = "192.0.2.5";
+  const globalLimit = await worker.fetch(request(path, body, undefined, otherNetwork), env);
+  assert.equal(globalLimit.status, 429);
+  assert.equal((await globalLimit.json()).code, "mobile_global_quota");
+  assert.equal(fetchMock.mock.callCount(), 3);
+  const smaller = await worker.fetch(request(path, { items: ["Hello"] }, undefined, otherNetwork), env);
+  assert.equal(smaller.status, 200);
+  assert.equal(sqlite.prepare("SELECT chars FROM mobile_translation_usage WHERE bucket = 'total'").get().chars, 40);
   assert.equal((await beta.fetch(request(path, { items: ["  "] }), env)).status, 400);
   assert.equal(production.sqlite.prepare("SELECT COUNT(*) AS count FROM mobile_translation_usage").get().count, 0);
   assert.equal((await beta.fetch(new Request("https://worker.example/admin/overview"), env)).status, 404);

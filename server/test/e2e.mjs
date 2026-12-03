@@ -235,7 +235,7 @@ if (process.env.PERSIST) {
   globalThis.token3 = token3;
 }
 
-// Two devices at most: signing in on a third signs out the one used longest ago.
+// Four devices at most: signing in on a fifth signs out the one used longest ago.
 // The code is put in D1 directly (sign-in codes are limited to 5 a minute).
 if (process.env.PERSIST) {
   const email5 = `w${Date.now()}@example.com`;
@@ -244,12 +244,14 @@ if (process.env.PERSIST) {
     `INSERT INTO users (email, trial_left, created_at) VALUES ('${email5}', 30, 1); ` +
       `INSERT INTO sessions (token_hash, user_id, device, created_at, last_seen) SELECT 'old-a', id, 'a', 1, 1000 FROM users WHERE email = '${email5}'; ` +
       `INSERT INTO sessions (token_hash, user_id, device, created_at, last_seen) SELECT 'old-b', id, 'b', 1, 2000 FROM users WHERE email = '${email5}'; ` +
+      `INSERT INTO sessions (token_hash, user_id, device, created_at, last_seen) SELECT 'old-c', id, 'c', 1, 3000 FROM users WHERE email = '${email5}'; ` +
+      `INSERT INTO sessions (token_hash, user_id, device, created_at, last_seen) SELECT 'old-d', id, 'd', 1, 4000 FROM users WHERE email = '${email5}'; ` +
       `INSERT INTO otps (email, code_hash, expires_at, attempts, sent_at) VALUES ('${email5}', '${hash}', ${Date.now() + 600000}, 0, ${Date.now()})`,
   );
-  const third = await call("POST", "/auth/verify", { email: email5, code: "123456", device: "e2e" }, undefined, "198.51.100.4");
-  check("third device signs out the oldest", third.status === 200 && third.data?.signed_out === 1, JSON.stringify(third.data));
-  check("third device is signed in", (await call("GET", "/me", undefined, third.data?.token)).data?.max_devices === 2);
-  globalThis.token5 = third.data?.token;
+  const fifth = await call("POST", "/auth/verify", { email: email5, code: "123456", device: "e2e" }, undefined, "198.51.100.4");
+  check("fifth device signs out the oldest", fifth.status === 200 && fifth.data?.signed_out === 1, JSON.stringify(fifth.data));
+  check("fifth device is signed in", (await call("GET", "/me", undefined, fifth.data?.token)).data?.max_devices === 4);
+  globalThis.token5 = fifth.data?.token;
   globalThis.email5 = email5;
 }
 

@@ -83,6 +83,7 @@ MOBILE_POLISH = "off"
 MOBILE_TRANSLATION_PROVIDER = "desktop-google"
 # Shared global UTC-day budget (also used by beta); auto/auto counts twice.
 MOBILE_TRANSLATION_DAILY_CHARS = "20000"
+MOBILE_TRANSLATION_PER_NETWORK_CHARS = "5000"
 MAIL_PROVIDER = "resend"
 MAIL_FROM = "Swipelate <no-reply@swipelate.com>"
 PUBLIC_SITE = "https://swipelate.com"

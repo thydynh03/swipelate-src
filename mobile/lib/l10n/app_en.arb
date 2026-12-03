@@ -1,7 +1,7 @@
 {
   "@@locale": "en",
   "serviceDisabled": "Mobile service is not enabled on the server yet. Try again later.",
-  "quotaExceeded": "The daily online limit of 20,000 characters has been reached, or too many requests were sent. Try again later. Use the downloaded English–Vietnamese offline pack; if needed, download it in Settings when connected.",
+  "quotaExceeded": "The online limit has been reached or too many requests were sent. Try again later. To translate English–Vietnamese, use the offline pack or download it in Settings.",
   "serverUnavailable": "The server is temporarily unavailable. Try again later.",
   "serviceUnavailable": "The service is temporarily unavailable.",
   "networkError": "Cannot connect to the service. Check your internet connection and try again.",
@@ -98,7 +98,10 @@
   "polishTooLong": "Polish supports up to 1,000 characters per request.",
   "comparisonTooLong": "The text is too long to compare.",
   "polishDescription": "Improve your wording and check its meaning before replying.",
-  "polishDisabled": "Mobile writing assistance is not enabled yet. You can still use Translate; no sign-in is needed.",
+  "polishDisabled": "AI writing tones are temporarily unavailable. Grammar fixes are still available.",
+  "grammarProvider": "Grammar fixes may send the draft to",
+  "grammarUnavailable": "LanguageTool is unavailable. Try again later.",
+  "grammarLanguageUnavailable": "LanguageTool does not support grammar fixes for this language.",
   "checkingPolish": "Checking the writing service…",
   "polishNotChecked": "The writing service could not be checked.",
   "loadAccount": "Load account details",
@@ -287,5 +290,132 @@
   "connectionRetry": "Cannot connect. Try again.",
   "googleResult": "Translation · Google",
   "photoPermission": "Choose an image to recognize and translate text.",
-  "cameraPermission": "Take a photo to recognize and translate text."
+  "cameraPermission": "Take a photo to recognize and translate text.",
+  "vocabTitle": "Vocabulary",
+  "vocabSave": "Save to vocabulary",
+  "vocabUnsave": "Remove card",
+  "vocabFull": "Your deck has reached the 5,000-card limit.",
+  "vocabLocalError": "Could not read or save the local deck.",
+  "vocabSignIn": "Sign in on the Polish tab to sync.",
+  "vocabDifferentAccount": "This deck is linked to another Swipelate account.",
+  "vocabSyncMore": "Sync progress was saved. Sync again to get the remaining cards.",
+  "vocabSyncError": "Could not sync the deck. Your local cards are still available.",
+  "vocabSelectText": "Select a word or short passage on the page first.",
+  "vocabReaderButton": "Translate and save selected text",
+  "vocabClose": "Close",
+  "vocabRemoved": "Card removed",
+  "vocabUndo": "Undo",
+  "vocabStudy": "Review",
+  "vocabQuiz": "Quiz",
+  "vocabQuizMinimum": "Add at least four distinct answers to start a quiz.",
+  "vocabReverse": "Reverse front and back",
+  "vocabSyncing": "Syncing your deck…",
+  "vocabLocalOnly": "This deck is stored on this device. Choose Sync to share it with your Swipelate account.",
+  "vocabSyncNow": "Sync",
+  "vocabStopSync": "Turn off sync",
+  "vocabSearch": "Search cards",
+  "vocabEmpty": "Save a translation to create your first card.",
+  "vocabNoMatch": "No matching cards.",
+  "vocabAgain": "Again",
+  "vocabHard": "Hard",
+  "vocabGood": "Good",
+  "vocabEasy": "Easy",
+  "vocabFinished": "Session complete",
+  "vocabShowFront": "Tap to show front",
+  "vocabReveal": "Tap to reveal answer",
+  "vocabOneMinute": "1 minute",
+  "vocabCorrect": "Correct",
+  "vocabNext": "Next",
+  "vocabDueCount": "{count} due",
+  "@vocabDueCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "vocabNewCount": "{count} new",
+  "@vocabNewCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "vocabTotal": "{count} cards",
+  "@vocabTotal": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "vocabStreak": "{count}-day streak",
+  "@vocabStreak": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "vocabSynced": "Synced on {date}",
+  "@vocabSynced": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "vocabScore": "{score}/{total} correct",
+  "@vocabScore": {
+    "placeholders": {
+      "score": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "vocabReviewed": "Reviewed {count} cards",
+  "@vocabReviewed": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "vocabProgress": "{current}/{total}",
+  "@vocabProgress": {
+    "placeholders": {
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "vocabNextDays": "{days} days",
+  "@vocabNextDays": {
+    "placeholders": {
+      "days": {
+        "type": "num"
+      }
+    }
+  },
+  "vocabAnswer": "Correct answer: {answer}",
+  "@vocabAnswer": {
+    "placeholders": {
+      "answer": {
+        "type": "String"
+      }
+    }
+  },
+  "accountTargetChoose": "Select a target language in Translate before saving.",
+  "accountTargetEmpty": "The account has no saved target language supported on this device.",
+  "accountTargetSaved": "Target language saved to your account.",
+  "accountTargetApplied": "Account target language applied.",
+  "accountTargetUpload": "Save target language",
+  "accountTargetDownload": "Apply language from account"
 }

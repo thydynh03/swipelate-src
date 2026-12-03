@@ -5,6 +5,7 @@ import { redeem, start, verify } from "../src/account.js";
 import { login } from "../src/admin.js";
 import { checkout } from "../src/billing.js";
 import beta from "../src/mobile-beta.js";
+import worker from "../src/index.js";
 import { minuteCounter, sha256 } from "../src/util.js";
 
 const email = "auth@example.test";
@@ -16,6 +17,62 @@ async function seed(sqlite, attempts = 0) {
   sqlite.prepare("INSERT OR REPLACE INTO otps VALUES (?, ?, ?, ?, ?)")
     .run(email, await sha256(`${email}:123456`), now + 600000, attempts, now);
 }
+
+test("four platforms keep their sessions until a fifth device signs out the oldest", async () => {
+  const { sqlite, DB } = database();
+  const env = { DB };
+  const devices = ["Windows", "macOS", "Android", "PWA", "iOS"];
+  const tokens = [];
+  for (const [index, device] of devices.entries()) {
+    await seed(sqlite);
+    const response = await verify(request({ email, code: "123456", device }, `192.0.2.${70 + index}`), env);
+    assert.equal(response.status, 200);
+    const session = await response.json();
+    assert.equal(session.signed_out, index === 4 ? 1 : 0);
+    tokens.push(session.token);
+    sqlite.prepare("UPDATE sessions SET last_seen = ?, created_at = ? WHERE token_hash = ?")
+      .run(Date.now() - 50_000 + index, Date.now() - 50_000 + index, await sha256(session.token));
+  }
+  for (const [index, token] of tokens.entries()) {
+    const response = await worker.fetch(new Request("https://local.test/me", {
+      headers: { Authorization: `Bearer ${token}` },
+    }), env);
+    assert.equal(response.status, index === 0 ? 401 : 200);
+    if (index > 0) assert.equal((await response.json()).max_devices, 4);
+  }
+});
+
+test("account preferences are private, limited to explicit settings, and patch across platforms", async () => {
+  const { sqlite, DB } = database();
+  const now = Date.now();
+  const desktop = "desktop-device-token-00000000";
+  const mobile = "mobile-device-token-000000000";
+  const other = "other-account-token-000000000";
+  sqlite.prepare("INSERT INTO users (id,email,created_at) VALUES (1,?,?),(2,?,?)")
+    .run("owner@example.test", now, "other@example.test", now);
+  const insert = sqlite.prepare("INSERT INTO sessions VALUES(?,?,?, ?, ?)");
+  insert.run(await sha256(desktop), 1, "Windows", now, now);
+  insert.run(await sha256(mobile), 1, "Android", now, now);
+  insert.run(await sha256(other), 2, "Windows", now, now);
+
+  const call = (token, body, entry = worker) => entry.fetch(new Request("https://local.test/v1/account/preferences", {
+    method: body === undefined ? "GET" : "POST",
+    headers: { "Content-Type": "application/json", ...(token && { Authorization: `Bearer ${token}` }) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  }), { DB });
+
+  assert.equal((await call(null)).status, 401);
+  assert.equal((await call(desktop, { target_language: "en", history: ["private"] })).status, 400);
+  assert.equal((await call(desktop, { target_language: "auto" })).status, 400);
+  assert.equal((await call(desktop, { target_language: "en", excluded_apps: ["paint.exe"] })).status, 200);
+  assert.equal((await call(mobile, { target_language: "vi" }, beta)).status, 200);
+  const shared = await call(desktop);
+  assert.equal(shared.headers.get("cache-control"), "no-store");
+  assert.deepEqual(await shared.json(), { target_language: "vi", excluded_apps: ["paint.exe"] });
+  assert.deepEqual(await (await call(other)).json(), { target_language: null, excluded_apps: null });
+  assert.equal((await call(desktop, { excluded_apps: [] })).status, 200);
+  assert.deepEqual(await (await call(mobile)).json(), { target_language: "vi", excluded_apps: [] });
+});
 // Hashing the supplied guess is immediately followed by comparison; blocked
 // requests must never reach either. Count only guesses, not token/secret hashes.
 function comparisons(t, matches) {

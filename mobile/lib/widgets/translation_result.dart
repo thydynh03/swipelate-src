@@ -15,11 +15,13 @@ class TranslationResult extends StatelessWidget {
     required this.result,
     this.onReply,
     this.onReplace,
+    this.bookmark,
     this.compact = false,
   });
   final Translation result;
   final ValueChanged<String>? onReply;
   final VoidCallback? onReplace;
+  final Widget? bookmark;
   final bool compact;
 
   Future<void> _action(BuildContext context, String method) async {
@@ -108,6 +110,7 @@ class TranslationResult extends StatelessWidget {
                 icon: const Icon(Icons.edit_outlined, size: 16),
                 label: Text(context.l10n.composeReply),
               ),
+            ?bookmark,
           ],
         ),
       ],
