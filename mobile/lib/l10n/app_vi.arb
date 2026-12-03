@@ -1,7 +1,7 @@
 {
   "@@locale": "vi",
   "serviceDisabled": "Dịch vụ mobile chưa được bật trên máy chủ. Hãy thử lại sau.",
-  "quotaExceeded": "Đã hết hạn mức dịch trực tuyến 20.000 ký tự/ngày hoặc gửi quá nhiều yêu cầu. Hãy thử lại sau. Dùng gói offline Anh – Việt đã tải; nếu chưa có, mở Cài đặt để tải khi có mạng.",
+  "quotaExceeded": "Đã chạm hạn mức trực tuyến hoặc gửi quá nhiều yêu cầu. Hãy thử lại sau. Để dịch Anh – Việt, bạn có thể dùng gói offline hoặc tải gói trong Cài đặt.",
   "serverUnavailable": "Máy chủ đang tạm ngưng. Hãy thử lại sau.",
   "serviceUnavailable": "Dịch vụ đang tạm ngưng.",
   "networkError": "Không kết nối được dịch vụ. Kiểm tra kết nối mạng rồi thử lại.",
@@ -98,7 +98,10 @@
   "polishTooLong": "Mỗi lần Trau chuốt tối đa 1.000 ký tự.",
   "comparisonTooLong": "Văn bản đối chiếu quá dài.",
   "polishDescription": "Sửa câu và kiểm tra lại nghĩa trước khi trả lời khách.",
-  "polishDisabled": "Trau chuốt trên điện thoại chưa được bật. Bạn vẫn có thể dùng tab Dịch; chưa cần đăng nhập.",
+  "polishDisabled": "Các giọng AI hiện chưa khả dụng. Bạn vẫn có thể dùng Sửa lỗi.",
+  "grammarProvider": "Sửa lỗi có thể gửi bản nháp tới",
+  "grammarUnavailable": "Hiện chưa kết nối được LanguageTool. Hãy thử lại sau.",
+  "grammarLanguageUnavailable": "LanguageTool chưa hỗ trợ sửa lỗi cho ngôn ngữ này.",
   "checkingPolish": "Đang kiểm tra dịch vụ trau chuốt…",
   "polishNotChecked": "Chưa kiểm tra được dịch vụ trau chuốt.",
   "loadAccount": "Tải thông tin tài khoản",
@@ -242,5 +245,132 @@
   "connectionRetry": "Không kết nối được. Hãy thử lại.",
   "googleResult": "Bản dịch · Google",
   "photoPermission": "Chọn một ảnh để nhận diện và dịch chữ.",
-  "cameraPermission": "Chụp ảnh để nhận diện và dịch chữ."
+  "cameraPermission": "Chụp ảnh để nhận diện và dịch chữ.",
+  "vocabTitle": "Từ vựng",
+  "vocabSave": "Lưu từ vựng",
+  "vocabUnsave": "Bỏ lưu thẻ",
+  "vocabFull": "Bộ thẻ đã đạt giới hạn 5.000 thẻ.",
+  "vocabLocalError": "Không đọc hoặc lưu được bộ thẻ trên máy.",
+  "vocabSignIn": "Đăng nhập ở tab Trau chuốt để đồng bộ.",
+  "vocabDifferentAccount": "Bộ thẻ này đã liên kết với một tài khoản Swipelate khác.",
+  "vocabSyncMore": "Đã lưu tiến độ đồng bộ. Hãy đồng bộ lại để tải các thẻ còn lại.",
+  "vocabSyncError": "Chưa đồng bộ được bộ thẻ. Thẻ trên máy vẫn sử dụng được.",
+  "vocabSelectText": "Hãy chọn từ hoặc đoạn ngắn trên trang trước.",
+  "vocabReaderButton": "Dịch và lưu đoạn đã chọn",
+  "vocabClose": "Đóng",
+  "vocabRemoved": "Đã bỏ lưu thẻ",
+  "vocabUndo": "Hoàn tác",
+  "vocabStudy": "Ôn tập",
+  "vocabQuiz": "Trắc nghiệm",
+  "vocabQuizMinimum": "Cần ít nhất bốn đáp án khác nhau để làm trắc nghiệm.",
+  "vocabReverse": "Đảo mặt trước và mặt sau",
+  "vocabSyncing": "Đang đồng bộ bộ thẻ…",
+  "vocabLocalOnly": "Bộ thẻ lưu trên thiết bị này. Chọn Đồng bộ để dùng chung với tài khoản Swipelate.",
+  "vocabSyncNow": "Đồng bộ",
+  "vocabStopSync": "Tắt đồng bộ",
+  "vocabSearch": "Tìm thẻ",
+  "vocabEmpty": "Lưu một bản dịch để tạo thẻ đầu tiên.",
+  "vocabNoMatch": "Không tìm thấy thẻ phù hợp.",
+  "vocabAgain": "Quên",
+  "vocabHard": "Khó",
+  "vocabGood": "Nhớ",
+  "vocabEasy": "Dễ",
+  "vocabFinished": "Đã hoàn thành",
+  "vocabShowFront": "Chạm để lật lại",
+  "vocabReveal": "Chạm để xem đáp án",
+  "vocabOneMinute": "1 phút",
+  "vocabCorrect": "Đúng rồi",
+  "vocabNext": "Câu tiếp theo",
+  "vocabDueCount": "{count} cần ôn",
+  "@vocabDueCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "vocabNewCount": "{count} thẻ mới",
+  "@vocabNewCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "vocabTotal": "{count} thẻ",
+  "@vocabTotal": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "vocabStreak": "{count} ngày liên tiếp",
+  "@vocabStreak": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "vocabSynced": "Đã đồng bộ ngày {date}",
+  "@vocabSynced": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "vocabScore": "Đúng {score}/{total} câu",
+  "@vocabScore": {
+    "placeholders": {
+      "score": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "vocabReviewed": "Đã ôn {count} thẻ",
+  "@vocabReviewed": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "vocabProgress": "{current}/{total}",
+  "@vocabProgress": {
+    "placeholders": {
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "vocabNextDays": "{days} ngày",
+  "@vocabNextDays": {
+    "placeholders": {
+      "days": {
+        "type": "num"
+      }
+    }
+  },
+  "vocabAnswer": "Đáp án đúng: {answer}",
+  "@vocabAnswer": {
+    "placeholders": {
+      "answer": {
+        "type": "String"
+      }
+    }
+  },
+  "accountTargetChoose": "Chọn một ngôn ngữ đích trong tab Dịch trước khi lưu.",
+  "accountTargetEmpty": "Tài khoản chưa lưu ngôn ngữ đích mà thiết bị này hỗ trợ.",
+  "accountTargetSaved": "Đã lưu ngôn ngữ đích vào tài khoản.",
+  "accountTargetApplied": "Đã áp dụng ngôn ngữ đích từ tài khoản.",
+  "accountTargetUpload": "Lưu ngôn ngữ đích",
+  "accountTargetDownload": "Áp dụng ngôn ngữ từ tài khoản"
 }

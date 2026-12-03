@@ -14,6 +14,8 @@ const MESSAGES = {
   not_signed_in: ["Chưa đăng nhập", "Not signed in."],
   bad_request: ["Yêu cầu không hợp lệ", "Invalid request."],
   too_fast: ["Gọi quá nhanh, thử lại sau một phút", "Too many requests. Try again in a minute."],
+  mobile_network_quota: ["Mạng của bạn đã chạm hạn mức dịch trực tuyến trong ngày.", "Your network has reached its daily online translation limit."],
+  mobile_global_quota: ["Dịch trực tuyến đã chạm hạn mức chung trong ngày.", "The service has reached its shared daily online translation limit."],
 
   auth_too_many: ["Gửi mã quá nhiều lần, thử lại sau một phút", "Too many codes requested. Try again in a minute."],
   otp_daily_cap: ["Hệ thống đang gửi quá nhiều mã đăng nhập hôm nay, thử lại sau", "Too many sign-in codes sent today. Try again later."],

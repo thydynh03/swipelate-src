@@ -45,6 +45,8 @@ void main() {
     await tester.enterText(find.byType(TextField), 'Keep this draft.');
     await tester.tap(find.text('Trau chuốt'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Đăng nhập'));
+    await tester.pumpAndSettle();
 
     for (final brightness in [Brightness.dark, Brightness.light]) {
       dispatcher.platformBrightnessTestValue = brightness;
@@ -117,6 +119,8 @@ void main() {
     expect(find.text('Đơn hàng đã đến.'), findsOneWidget);
     await tester.ensureVisible(find.text('Soạn phản hồi'));
     await tester.tap(find.text('Soạn phản hồi'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Đăng nhập'));
     await tester.pumpAndSettle();
     expect(find.text('Gửi mã đăng nhập'), findsOneWidget);
   });

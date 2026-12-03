@@ -20,6 +20,7 @@ MOBILE_API = "on"
 MOBILE_POLISH = "off"
 MOBILE_TRANSLATION_PROVIDER = "desktop-google"
 MOBILE_TRANSLATION_DAILY_CHARS = "20000"
+MOBILE_TRANSLATION_PER_NETWORK_CHARS = "5000"
 ```
 
 Giữ `main = "src/index.js"`, `DB = quick-translate-stats`
@@ -252,8 +253,8 @@ không tuyên bố đã khoá toàn dịch vụ chỉ bằng gate production.
 - 20.000 là trần ký tự tính hạn mức cho **toàn bộ ngày UTC**, reset 00:00 UTC
   (07:00 Việt Nam), không phải mỗi người. `source=auto,target=auto` tính gấp
   đôi: tối đa khoảng 10.000 ký tự nguồn/ngày nếu toàn bộ request ở chế độ này.
-  Mỗi request tối đa 20 mục/5.000 code point. Giới hạn mạng cũng tối đa
-  20.000 ở cấu hình này, nên một người có thể dùng hết quota toàn dịch vụ.
+  Mỗi request tối đa 20 mục và 5.000 ký tự Unicode, trong phạm vi hạn mức còn lại.
+  Mỗi mạng dùng tối đa 5.000 ký tự tính hạn mức mỗi ngày trên cả hai Worker.
 - Beta và production dùng chung `MOBILE_DB` và bucket `total`; beta dừng
   ở 10.000, production ở 20.000 trên cùng counter, không cộng thành 30.000.
   Chưa reset hay xoá quota khi mở production.

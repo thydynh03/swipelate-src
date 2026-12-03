@@ -12,9 +12,12 @@ import 'package:webview_flutter/webview_flutter.dart';
 
 import '../services.dart';
 import '../services/reader_cache.dart';
+import '../services/vocab_store.dart';
 import '../theme/tokens.dart';
 import '../widgets/translation_attribution.dart';
 import '../widgets/offline_notice.dart';
+import '../widgets/app_components.dart';
+import '../widgets/vocab_bookmark.dart';
 
 const _storyPath = 'assets/story/index.html';
 const _panelPath = 'assets/story/panel.png';
@@ -59,10 +62,12 @@ class ReaderView extends StatefulWidget {
     required this.active,
     required this.api,
     required this.cache,
+    this.vocab,
   });
   final bool active;
   final SwipelateApi api;
   final ReaderCache cache;
+  final VocabStore? vocab;
 
   @override
   State<ReaderView> createState() => _ReaderViewState();
@@ -85,6 +90,7 @@ class _ReaderViewState extends State<ReaderView> {
   int _revision = 0;
   int _pageProgress = 0;
   bool _configuring = false, _translating = false;
+  bool _openingSelection = false;
   final _translatedIds = <String>{};
   bool _hasOffline = false;
   OcrScript _script = OcrScript.japanese;
@@ -92,6 +98,63 @@ class _ReaderViewState extends State<ReaderView> {
   bool get _supported =>
       _chapter != null &&
       (_fixture(_chapter!) || _verifiedHosts.contains(_chapter!.host));
+
+  Future<void> _bookmarkSelection() async {
+    final store = widget.vocab;
+    if (store == null || !_supported || _openingSelection) return;
+    setState(() => _openingSelection = true);
+    final revision = _revision;
+    try {
+      final raw = await _web.runJavaScriptReturningResult(
+        'String(window.getSelection() || "").slice(0, 1001)',
+      );
+      if (!mounted || revision != _revision || !widget.active) return;
+      var selection = raw.toString();
+      if (selection.startsWith('"')) {
+        selection = jsonDecode(selection) as String;
+      }
+      selection = selection.trim();
+      if (selection.isEmpty || selection.length > 1000) {
+        showAppToast(context, context.l10n.vocabSelectText);
+        return;
+      }
+      final result = (await widget.api.translate([
+        selection,
+      ], target: 'vi')).single;
+      if (!mounted || revision != _revision || !widget.active) return;
+      await showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(context.l10n.translation),
+          scrollable: true,
+          content: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SelectableText(selection),
+              const SizedBox(height: 8),
+              SelectableText(result.text),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: Text(context.l10n.vocabClose),
+            ),
+            VocabBookmark(store: store, front: selection, translation: result),
+          ],
+        ),
+      );
+    } on Object catch (error) {
+      if (!mounted) return;
+      showAppToast(
+        context,
+        error is ApiError ? error.message : context.l10n.vocabLocalError,
+      );
+    } finally {
+      if (mounted) setState(() => _openingSelection = false);
+    }
+  }
 
   @override
   void initState() {
@@ -557,6 +620,12 @@ class _ReaderViewState extends State<ReaderView> {
                   selected: !_enabled || !_bilingual,
                   onSelected: _enabled ? (_) => _showBilingual(false) : null,
                 ),
+                if (widget.vocab != null && _supported && _loaded)
+                  IconButton(
+                    onPressed: _openingSelection ? null : _bookmarkSelection,
+                    tooltip: context.l10n.vocabReaderButton,
+                    icon: const Icon(Icons.bookmark_add_outlined),
+                  ),
                 PopupMenuButton<OcrScript>(
                   tooltip: context.l10n.imageText,
                   initialValue: _script,

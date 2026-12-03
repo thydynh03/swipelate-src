@@ -94,7 +94,9 @@ chuẩn bị bật dịch với `desktop-google`, trần chung 20.000 ký tự/n
 - POST /v1/mobile/translate nhận {items, source, target}, tối đa 20 mục và 5.000 ký tự mỗi lần. Dùng auto làm đích để chọn Việt → Anh hoặc ngoại ngữ → Việt. Ngân sách UTC hằng ngày chỉ lưu số ký tự.
 - POST /v1/mobile/polish dùng mã phiên, quyền Pro và hạn mức của endpoint desktop. Nhật ký mobile chỉ giữ dữ liệu vận hành và hạn mức.
 
-Schema hạn mức mobile nằm trong `mobile-beta.sql`; kiểm tra bảng trước khi áp dụng theo runbook, không chạy lại schema tài khoản chỉ để bật mobile. Chỉ provider Google Cloud Translation cần secret `GOOGLE_TRANSLATION_KEY`; `desktop-google` không cần key. `MOBILE_TRANSLATION_DAILY_CHARS = "0"` làm endpoint dịch trả 503, không đóng toàn bộ API; dùng `MOBILE_API = "off"` để đóng gate.
+Schema hạn mức mobile nằm trong `mobile-beta.sql`; kiểm tra bảng trước khi áp dụng theo runbook, không chạy lại schema tài khoản chỉ để bật mobile. Chỉ provider Google Cloud Translation cần secret `GOOGLE_TRANSLATION_KEY`; `desktop-google` không cần key. `MOBILE_TRANSLATION_PER_NETWORK_CHARS` đặt trần theo mạng trên cùng bộ đếm. `MOBILE_TRANSLATION_DAILY_CHARS = "0"` làm endpoint dịch trả 503, không đóng toàn bộ API; dùng `MOBILE_API = "off"` để đóng gate.
+
+Cơ sở dữ liệu tài khoản đã có sẵn cần áp dụng `account-preferences.sql` trước khi triển khai tính năng lưu ngôn ngữ đích và danh sách ứng dụng loại trừ vào tài khoản. Dữ liệu chỉ được ghi khi người dùng chọn lưu cài đặt. Lịch sử dịch không đi qua API này.
 
 Công tắc đường dẫn mobile trong `src/index.js` (code mặc định đóng nếu thiếu biến; cấu hình production Phase 3 đặt API on, polish off):
 - `MOBILE_API`: chỉ giá trị `"on"` mới bật các route `/v1/mobile/*`; mọi giá trị khác hoặc chưa đặt đều trả 404 (như route không tồn tại) ngay tại router cho mọi phương thức gồm `OPTIONS`/`HEAD` và mọi biến thể đường dẫn (dấu `/` cuối, chữ hoa/thường, mã hoá phần trăm), trước khi chạm auth, D1 hay AI.

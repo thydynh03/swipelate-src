@@ -10,7 +10,7 @@ import { claimNewTrial, reserveOtpGlobal, releaseOtpGlobal } from "./trial.js";
 
 export { MONTHLY_LIMIT, isPro, month } from "./quota.js";
 /** Signing in on one more device signs out the one used longest ago. */
-export const MAX_DEVICES = 2;
+export const MAX_DEVICES = 4;
 /** Sliding inactivity TTL for user sessions (90 days). */
 export const SESSION_TTL_MS = 90 * 86400000;
 const CODE_TTL = 10 * 60 * 1000;

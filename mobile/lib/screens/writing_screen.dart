@@ -9,14 +9,13 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 import '../services.dart';
+import '../services/vocab_store.dart' show mobileSessionKey;
 import '../theme/tokens.dart';
 import '../widgets/copy_result.dart';
 import '../widgets/language_button.dart';
 import '../widgets/translation_attribution.dart';
 import '../widgets/app_components.dart';
 import '../widgets/offline_notice.dart';
-
-const _sessionKey = 'swipelate_pro_session';
 
 class WritingView extends StatefulWidget {
   const WritingView({
@@ -26,12 +25,16 @@ class WritingView extends StatefulWidget {
     required this.requestedLanguage,
     required this.active,
     this.replyRequest = 0,
+    this.preferredTarget,
+    this.onApplyTarget,
   });
   final SwipelateApi api;
   final Map<String, String> languages;
   final String? requestedLanguage;
   final bool active;
   final int replyRequest;
+  final String? preferredTarget;
+  final Future<void> Function(String)? onApplyTarget;
 
   @override
   State<WritingView> createState() => _WritingViewState();
@@ -54,17 +57,25 @@ class _WritingViewState extends State<WritingView> {
   bool _upgradeNeeded = false;
   final _draft = TextEditingController();
   final _result = TextEditingController();
-  String? _token, _emailSent, _error, _meaning, _warning;
+  String? _token, _emailSent, _error, _meaning, _warning, _accountNotice;
   Json? _account;
   bool _busy = false, _loadingMeaning = false, _initialized = false;
   bool _hasResult = false;
   bool _vietnameseDraft = true;
-  String _language = 'en', _tone = 'polite';
+  String _language = 'en', _tone = 'fix';
   String _before = '';
   int _meaningGeneration = 0;
   bool _meaningOffline = false;
   int? _remaining;
   bool? _available;
+  bool _usedLanguageTool = false;
+
+  bool get _canUseAi =>
+      _available == true &&
+      _account != null &&
+      (_account!['plan'] == 'pro' || (_remaining ?? 0) > 0);
+
+  String get _selectedTone => _canUseAi ? _tone : 'fix';
 
   @override
   void initState() {
@@ -72,7 +83,7 @@ class _WritingViewState extends State<WritingView> {
     _language = widget.requestedLanguage ?? 'en';
     if (widget.active) {
       _initialized = true;
-      unawaited(_working(_checkAvailability));
+      unawaited(_working(_initialize));
     }
   }
 
@@ -80,7 +91,14 @@ class _WritingViewState extends State<WritingView> {
     final available = await widget.api.mobilePolishAvailable();
     if (!mounted) return;
     setState(() => _available = available);
-    if (available) await _restore();
+  }
+
+  Future<void> _initialize() async {
+    try {
+      await _checkAvailability();
+    } finally {
+      if (mounted) await _restore();
+    }
   }
 
   @override
@@ -95,13 +113,13 @@ class _WritingViewState extends State<WritingView> {
     if (widget.active && !_initialized) {
       _initialized = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) unawaited(_working(_checkAvailability));
+        if (mounted) unawaited(_working(_initialize));
       });
     }
   }
 
   Future<void> _restore() async {
-    _token = await _storage.read(key: _sessionKey);
+    _token = await _storage.read(key: mobileSessionKey);
     if (_token != null) await _loadAccount();
   }
 
@@ -120,16 +138,18 @@ class _WritingViewState extends State<WritingView> {
       _busy = true;
       _error = null;
       _upgradeNeeded = false;
+      _accountNotice = null;
     });
     try {
       await action();
     } on ApiError catch (failure) {
       if (failure.status == 401) {
-        await _storage.delete(key: _sessionKey);
+        await _storage.delete(key: mobileSessionKey);
         if (mounted) {
           setState(() {
             _token = null;
             _account = null;
+            _remaining = null;
           });
         }
       }
@@ -173,7 +193,7 @@ class _WritingViewState extends State<WritingView> {
       },
     );
     final token = data['token'] as String;
-    await _storage.write(key: _sessionKey, value: token);
+    await _storage.write(key: mobileSessionKey, value: token);
     if (!mounted) return;
     setState(() {
       _token = token;
@@ -187,7 +207,7 @@ class _WritingViewState extends State<WritingView> {
     try {
       await widget.api.request('/auth/logout', token: _token, body: {});
     } finally {
-      await _storage.delete(key: _sessionKey);
+      await _storage.delete(key: mobileSessionKey);
       if (mounted) {
         setState(() {
           _token = null;
@@ -207,15 +227,46 @@ class _WritingViewState extends State<WritingView> {
     await _loadAccount();
   }
 
+  Future<void> _syncTarget({required bool upload}) async {
+    final target = widget.preferredTarget;
+    if (upload && (target == null || target == 'auto')) {
+      throw ApiError(context.l10n.accountTargetChoose);
+    }
+    final remote = await widget.api.request(
+      '/v1/account/preferences',
+      token: _token,
+      body: upload ? {'target_language': target} : null,
+    );
+    if (!mounted) return;
+    if (!upload) {
+      final language = remote['target_language'];
+      if (language is! String || !widget.languages.containsKey(language)) {
+        throw ApiError(context.l10n.accountTargetEmpty);
+      }
+      await widget.onApplyTarget?.call(language);
+    }
+    if (mounted) {
+      setState(
+        () => _accountNotice = upload
+            ? context.l10n.accountTargetSaved
+            : context.l10n.accountTargetApplied,
+      );
+    }
+  }
+
   void _openUpgrade() {
     if (_ios) return;
+    _openPage('Swipelate Pro', 'https://swipelate.com/pricing.html');
+  }
+
+  void _openPage(String title, String url) {
     final controller = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..loadRequest(Uri.parse('https://swipelate.com/pricing.html'));
+      ..loadRequest(Uri.parse(url));
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => Scaffold(
-          appBar: AppBar(title: const Text('Swipelate Pro')),
+          appBar: AppBar(title: Text(title)),
           body: SafeArea(child: WebViewWidget(controller: controller)),
         ),
       ),
@@ -226,6 +277,7 @@ class _WritingViewState extends State<WritingView> {
     _changes = [];
     _result.clear();
     _hasResult = false;
+    _usedLanguageTool = false;
     _invalidateMeaning();
     _warning = null;
   }
@@ -245,6 +297,8 @@ class _WritingViewState extends State<WritingView> {
     }
     FocusScope.of(context).unfocus();
     final language = _language;
+    final tone = _selectedTone;
+    final canUseAi = _canUseAi;
     final fromVietnamese = _vietnameseDraft && language != 'vi';
     final input = fromVietnamese
         ? (await widget.api.translate(
@@ -256,30 +310,38 @@ class _WritingViewState extends State<WritingView> {
     if (!mounted || _language != language || _draft.text.trim() != draft) {
       return;
     }
-    final Json response;
-    try {
-      response = await widget.api.request(
-        '/v1/mobile/polish',
-        token: _token,
-        body: {
-          'text': input,
-          if (previous != null && previous.isNotEmpty) 'previous': previous,
-          if (fromVietnamese) 'source': draft,
-          'tone': _tone,
-          'lang': language,
-          'ui': context.l10n.localeName,
-        },
-      );
-    } on ApiError catch (error) {
-      if (error.status != 404) rethrow;
-      if (mounted) {
-        setState(() {
-          _available = false;
-          _error = null;
-        });
+    Json? aiResult;
+    if (canUseAi) {
+      try {
+        aiResult = await widget.api.request(
+          '/v1/mobile/polish',
+          token: _token,
+          body: {
+            'text': input,
+            if (previous != null && previous.isNotEmpty) 'previous': previous,
+            if (fromVietnamese) 'source': draft,
+            'tone': tone,
+            'lang': language,
+            'ui': context.l10n.localeName,
+          },
+        );
+      } on ApiError catch (error) {
+        if (error.status == 404) {
+          if (!mounted) return;
+          setState(() => _available = false);
+          if (tone != 'fix') return;
+        } else if (error.status != 402 || tone != 'fix') {
+          rethrow;
+        }
       }
+    }
+    if (!mounted || _language != language || _draft.text.trim() != draft) {
       return;
     }
+    if (aiResult == null && language == 'vi') {
+      throw ApiError(context.l10n.grammarLanguageUnavailable);
+    }
+    final response = aiResult ?? await widget.api.checkGrammar(input, language);
     if (!mounted) return;
     setState(() {
       _warning = response['warning'] as String?;
@@ -294,6 +356,7 @@ class _WritingViewState extends State<WritingView> {
         _before = draft;
         _result.text = response['text'] as String;
         _hasResult = true;
+        _usedLanguageTool = aiResult == null;
       }
     });
     if (_hasResult) await _backTranslate();
@@ -369,16 +432,17 @@ class _WritingViewState extends State<WritingView> {
               : context.l10n.polishNotChecked,
           kind: _busy ? AppStatusKind.loading : AppStatusKind.empty,
           onRetry: _busy ? null : () => _working(_checkAvailability),
-        )
-      else if (_account != null)
-        ..._editor(context)
+        ),
+      if (_account != null)
+        ..._accountControls()
       else if (_token != null)
         FilledButton(
           onPressed: _busy ? null : () => _working(_loadAccount),
           child: Text(context.l10n.loadAccount),
         )
       else
-        ..._signIn(),
+        ExpansionTile(title: Text(context.l10n.signIn), children: _signIn()),
+      ..._editor(context),
       if (_busy)
         const Padding(
           padding: EdgeInsets.only(top: AppSpacing.fieldInset),
@@ -454,7 +518,7 @@ class _WritingViewState extends State<WritingView> {
       ),
   ];
 
-  List<Widget> _editor(BuildContext context) => [
+  List<Widget> _accountControls() => [
     Wrap(
       spacing: AppSpacing.sm,
       crossAxisAlignment: WrapCrossAlignment.center,
@@ -477,6 +541,26 @@ class _WritingViewState extends State<WritingView> {
           '${field == 'pro_until' ? context.l10n.proUntil : context.l10n.graceUntil}: '
           '${date.toLocal().day}/${date.toLocal().month}/${date.toLocal().year}',
         ),
+    if (widget.onApplyTarget != null) ...[
+      Wrap(
+        spacing: AppSpacing.sm,
+        children: [
+          TextButton(
+            onPressed: _busy
+                ? null
+                : () => _working(() => _syncTarget(upload: true)),
+            child: Text(context.l10n.accountTargetUpload),
+          ),
+          TextButton(
+            onPressed: _busy
+                ? null
+                : () => _working(() => _syncTarget(upload: false)),
+            child: Text(context.l10n.accountTargetDownload),
+          ),
+        ],
+      ),
+      if (_accountNotice != null) Text(_accountNotice!),
+    ],
     if (!_ios) ...[
       TextButton(onPressed: _openUpgrade, child: Text(context.l10n.upgradePro)),
       TextField(
@@ -490,6 +574,9 @@ class _WritingViewState extends State<WritingView> {
         child: Text(context.l10n.applyCode),
       ),
     ],
+  ];
+
+  List<Widget> _editor(BuildContext context) => [
     const SizedBox(height: AppSpacing.compact),
     LanguageButton(
       value: _language,
@@ -550,8 +637,8 @@ class _WritingViewState extends State<WritingView> {
         for (final tone in _tones.entries)
           ChoiceChip(
             label: Text(tone.value),
-            selected: _tone == tone.key,
-            onSelected: _busy
+            selected: _selectedTone == tone.key,
+            onSelected: _busy || (!_canUseAi && tone.key != 'fix')
                 ? null
                 : (_) => setState(() {
                     _tone = tone.key;
@@ -560,6 +647,18 @@ class _WritingViewState extends State<WritingView> {
           ),
       ],
     ),
+    if (_selectedTone == 'fix')
+      Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text(context.l10n.grammarProvider),
+          TextButton(
+            onPressed: () =>
+                _openPage('LanguageTool', 'https://languagetool.org/'),
+            child: const Text('LanguageTool'),
+          ),
+        ],
+      ),
     const SizedBox(height: AppSpacing.controlGap),
     FilledButton(
       onPressed: _busy || _draft.text.trim().isEmpty
@@ -600,7 +699,7 @@ class _WritingViewState extends State<WritingView> {
           alignLabelWithHint: true,
         ),
       ),
-      if (_tone == 'fix')
+      if (_selectedTone == 'fix')
         for (final change in _changes)
           Padding(
             padding: const EdgeInsets.only(top: AppSpacing.sm),
@@ -608,12 +707,13 @@ class _WritingViewState extends State<WritingView> {
               '${change['from']} → ${change['to']}: ${change['why']}',
             ),
           ),
-      TextButton(
-        onPressed: _busy || _result.text.trim().isEmpty
-            ? null
-            : () => _working(() => _polish(alternative: true)),
-        child: Text(context.l10n.alternativeWording),
-      ),
+      if (!_usedLanguageTool)
+        TextButton(
+          onPressed: _busy || !_canUseAi || _result.text.trim().isEmpty
+              ? null
+              : () => _working(() => _polish(alternative: true)),
+          child: Text(context.l10n.alternativeWording),
+        ),
       if (_warning?.isNotEmpty == true)
         Padding(
           padding: const EdgeInsets.only(top: AppSpacing.controlGap),

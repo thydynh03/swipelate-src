@@ -117,7 +117,11 @@ void main() {
         isA<ApiError>().having(
           (e) => e.message,
           'quota recovery',
-          allOf(contains('20,000'), contains('offline'), contains('Settings')),
+          allOf(
+            contains('online limit'),
+            contains('offline'),
+            contains('Settings'),
+          ),
         ),
       ),
     );

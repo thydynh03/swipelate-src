@@ -14,7 +14,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get quotaExceeded =>
-      'The daily online limit of 20,000 characters has been reached, or too many requests were sent. Try again later. Use the downloaded English–Vietnamese offline pack; if needed, download it in Settings when connected.';
+      'The online limit has been reached or too many requests were sent. Try again later. To translate English–Vietnamese, use the offline pack or download it in Settings.';
 
   @override
   String get serverUnavailable =>
@@ -328,7 +328,18 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get polishDisabled =>
-      'Mobile writing assistance is not enabled yet. You can still use Translate; no sign-in is needed.';
+      'AI writing tones are temporarily unavailable. Grammar fixes are still available.';
+
+  @override
+  String get grammarProvider => 'Grammar fixes may send the draft to';
+
+  @override
+  String get grammarUnavailable =>
+      'LanguageTool is unavailable. Try again later.';
+
+  @override
+  String get grammarLanguageUnavailable =>
+      'LanguageTool does not support grammar fixes for this language.';
 
   @override
   String get checkingPolish => 'Checking the writing service…';
@@ -795,4 +806,185 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get cameraPermission =>
       'Take a photo to recognize and translate text.';
+
+  @override
+  String get vocabTitle => 'Vocabulary';
+
+  @override
+  String get vocabSave => 'Save to vocabulary';
+
+  @override
+  String get vocabUnsave => 'Remove card';
+
+  @override
+  String get vocabFull => 'Your deck has reached the 5,000-card limit.';
+
+  @override
+  String get vocabLocalError => 'Could not read or save the local deck.';
+
+  @override
+  String get vocabSignIn => 'Sign in on the Polish tab to sync.';
+
+  @override
+  String get vocabDifferentAccount =>
+      'This deck is linked to another Swipelate account.';
+
+  @override
+  String get vocabSyncMore =>
+      'Sync progress was saved. Sync again to get the remaining cards.';
+
+  @override
+  String get vocabSyncError =>
+      'Could not sync the deck. Your local cards are still available.';
+
+  @override
+  String get vocabSelectText =>
+      'Select a word or short passage on the page first.';
+
+  @override
+  String get vocabReaderButton => 'Translate and save selected text';
+
+  @override
+  String get vocabClose => 'Close';
+
+  @override
+  String get vocabRemoved => 'Card removed';
+
+  @override
+  String get vocabUndo => 'Undo';
+
+  @override
+  String get vocabStudy => 'Review';
+
+  @override
+  String get vocabQuiz => 'Quiz';
+
+  @override
+  String get vocabQuizMinimum =>
+      'Add at least four distinct answers to start a quiz.';
+
+  @override
+  String get vocabReverse => 'Reverse front and back';
+
+  @override
+  String get vocabSyncing => 'Syncing your deck…';
+
+  @override
+  String get vocabLocalOnly =>
+      'This deck is stored on this device. Choose Sync to share it with your Swipelate account.';
+
+  @override
+  String get vocabSyncNow => 'Sync';
+
+  @override
+  String get vocabStopSync => 'Turn off sync';
+
+  @override
+  String get vocabSearch => 'Search cards';
+
+  @override
+  String get vocabEmpty => 'Save a translation to create your first card.';
+
+  @override
+  String get vocabNoMatch => 'No matching cards.';
+
+  @override
+  String get vocabAgain => 'Again';
+
+  @override
+  String get vocabHard => 'Hard';
+
+  @override
+  String get vocabGood => 'Good';
+
+  @override
+  String get vocabEasy => 'Easy';
+
+  @override
+  String get vocabFinished => 'Session complete';
+
+  @override
+  String get vocabShowFront => 'Tap to show front';
+
+  @override
+  String get vocabReveal => 'Tap to reveal answer';
+
+  @override
+  String get vocabOneMinute => '1 minute';
+
+  @override
+  String get vocabCorrect => 'Correct';
+
+  @override
+  String get vocabNext => 'Next';
+
+  @override
+  String vocabDueCount(int count) {
+    return '$count due';
+  }
+
+  @override
+  String vocabNewCount(int count) {
+    return '$count new';
+  }
+
+  @override
+  String vocabTotal(int count) {
+    return '$count cards';
+  }
+
+  @override
+  String vocabStreak(int count) {
+    return '$count-day streak';
+  }
+
+  @override
+  String vocabSynced(String date) {
+    return 'Synced on $date';
+  }
+
+  @override
+  String vocabScore(int score, int total) {
+    return '$score/$total correct';
+  }
+
+  @override
+  String vocabReviewed(int count) {
+    return 'Reviewed $count cards';
+  }
+
+  @override
+  String vocabProgress(int current, int total) {
+    return '$current/$total';
+  }
+
+  @override
+  String vocabNextDays(num days) {
+    return '$days days';
+  }
+
+  @override
+  String vocabAnswer(String answer) {
+    return 'Correct answer: $answer';
+  }
+
+  @override
+  String get accountTargetChoose =>
+      'Select a target language in Translate before saving.';
+
+  @override
+  String get accountTargetEmpty =>
+      'The account has no saved target language supported on this device.';
+
+  @override
+  String get accountTargetSaved => 'Target language saved to your account.';
+
+  @override
+  String get accountTargetApplied => 'Account target language applied.';
+
+  @override
+  String get accountTargetUpload => 'Save target language';
+
+  @override
+  String get accountTargetDownload => 'Apply language from account';
 }
