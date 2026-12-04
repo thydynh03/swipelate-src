@@ -1,4 +1,6 @@
-import { IS_MAC } from "./hotkey";
+const IS_MAC =
+  typeof navigator !== "undefined" &&
+  /mac/i.test((navigator as { userAgentData?: { platform?: string } }).userAgentData?.platform || navigator.platform || navigator.userAgent);
 
 export type AppLanguage = "vi" | "en";
 
