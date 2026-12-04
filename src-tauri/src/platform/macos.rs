@@ -11,7 +11,7 @@
 
 use std::ffi::{c_char, c_void, CStr};
 use std::ptr;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
@@ -49,19 +49,147 @@ use super::{Copied, MouseEvent, Rect, Selection};
 mod live_audio;
 mod screen_capture;
 
-/// Backing scale factor, stored as f64 bits. macOS APIs speak points; the
-/// rest of the app works in physical pixels.
-static SCALE: AtomicU64 = AtomicU64::new(0);
+/// Per-display geometry in CoreGraphics global logical points (origin at top-left
+/// of the primary display, Y downward) and its Retina backing scale factor.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct ScreenInfo {
+    pub frame: Rect,
+    pub visible: Rect,
+    pub scale: f64,
+}
 
-fn scale() -> f64 {
-    match SCALE.load(Ordering::Relaxed) {
-        0 => 1.0,
-        bits => f64::from_bits(bits),
+fn appkit_to_cg(appkit: VisionRect, primary_height: f64) -> Rect {
+    Rect {
+        left: appkit.x.round() as i32,
+        top: (primary_height - (appkit.y + appkit.height)).round() as i32,
+        right: (appkit.x + appkit.width).round() as i32,
+        bottom: (primary_height - appkit.y).round() as i32,
     }
 }
 
-fn to_pixels(value: f64) -> i32 {
-    (value * scale()).round() as i32
+fn all_screens() -> Vec<ScreenInfo> {
+    autoreleasepool(|_| unsafe {
+        let screens: *mut AnyObject = msg_send![class!(NSScreen), screens];
+        if screens.is_null() {
+            return Vec::new();
+        }
+        let count: usize = msg_send![screens, count];
+        if count == 0 {
+            return Vec::new();
+        }
+        let primary: *mut AnyObject = msg_send![screens, objectAtIndex: 0usize];
+        let primary_frame: VisionRect = msg_send![primary, frame];
+        let primary_height = primary_frame.height;
+        let mut out = Vec::with_capacity(count);
+        for index in 0..count {
+            let screen: *mut AnyObject = msg_send![screens, objectAtIndex: index];
+            let frame: VisionRect = msg_send![screen, frame];
+            let visible: VisionRect = msg_send![screen, visibleFrame];
+            let scale: f64 = msg_send![screen, backingScaleFactor];
+            out.push(ScreenInfo {
+                frame: appkit_to_cg(frame, primary_height),
+                visible: appkit_to_cg(visible, primary_height),
+                scale: if scale.is_finite() && scale >= 1.0 { scale } else { 1.0 },
+            });
+        }
+        out
+    })
+}
+
+fn pick_screen_for_point(screens: &[ScreenInfo], x: i32, y: i32) -> Option<ScreenInfo> {
+    if screens.is_empty() {
+        return None;
+    }
+    screens
+        .iter()
+        .copied()
+        .find(|s| s.frame.contains(x, y))
+        .or_else(|| {
+            screens.iter().copied().min_by_key(|s| {
+                let dx = if x < s.frame.left {
+                    s.frame.left - x
+                } else if x >= s.frame.right {
+                    x - s.frame.right + 1
+                } else {
+                    0
+                };
+                let dy = if y < s.frame.top {
+                    s.frame.top - y
+                } else if y >= s.frame.bottom {
+                    y - s.frame.bottom + 1
+                } else {
+                    0
+                };
+                (dx as i64) * (dx as i64) + (dy as i64) * (dy as i64)
+            })
+        })
+}
+
+fn intersection_area(a: Rect, b: Rect) -> i64 {
+    let w = (a.right.min(b.right) - a.left.max(b.left)).max(0) as i64;
+    let h = (a.bottom.min(b.bottom) - a.top.max(b.top)).max(0) as i64;
+    w * h
+}
+
+fn pick_screen_for_rect(screens: &[ScreenInfo], rect: Rect) -> Option<ScreenInfo> {
+    if screens.is_empty() {
+        return None;
+    }
+    screens
+        .iter()
+        .copied()
+        .max_by_key(|s| intersection_area(s.frame, rect))
+        .filter(|s| intersection_area(s.frame, rect) > 0)
+        .or_else(|| {
+            let cx = rect.left + (rect.right - rect.left) / 2;
+            let cy = rect.top + (rect.bottom - rect.top) / 2;
+            pick_screen_for_point(screens, cx, cy)
+        })
+}
+
+pub(super) fn scale_for_rect(rect: Rect) -> f64 {
+    let screens = all_screens();
+    pick_screen_for_rect(&screens, rect).map(|s| s.scale).unwrap_or(1.0)
+}
+
+pub fn monitor_at(_app: &tauri::AppHandle, x: i32, y: i32) -> (Rect, f64) {
+    let screens = all_screens();
+    match pick_screen_for_point(&screens, x, y) {
+        Some(screen) => (screen.visible, screen.scale),
+        None => (Rect { left: 0, top: 0, right: 1440, bottom: 900 }, 1.0),
+    }
+}
+
+pub fn monitor_full_at(_app: &tauri::AppHandle, x: i32, y: i32) -> Option<(Rect, f64)> {
+    let screens = all_screens();
+    pick_screen_for_point(&screens, x, y).map(|s| (s.frame, s.scale))
+}
+
+pub fn set_window_bounds(window: &tauri::WebviewWindow, rect: Rect) {
+    let w = (rect.right - rect.left).max(1) as f64;
+    let h = (rect.bottom - rect.top).max(1) as f64;
+    let _ = window.set_size(tauri::LogicalSize::new(w, h));
+    let _ = window.set_position(tauri::LogicalPosition::new(rect.left as f64, rect.top as f64));
+}
+
+pub fn set_window_pos(window: &tauri::WebviewWindow, x: i32, y: i32) {
+    let _ = window.set_position(tauri::LogicalPosition::new(x as f64, y as f64));
+}
+
+pub fn window_bounds(window: &tauri::WebviewWindow) -> Option<Rect> {
+    let scale = window.scale_factor().ok().filter(|s| s.is_finite() && *s > 0.0).unwrap_or(1.0);
+    let pos = window.outer_position().ok()?.to_logical::<f64>(scale);
+    let size = window.outer_size().ok()?.to_logical::<f64>(scale);
+    Some(Rect {
+        left: pos.x.round() as i32,
+        top: pos.y.round() as i32,
+        right: (pos.x + size.width).round() as i32,
+        bottom: (pos.y + size.height).round() as i32,
+    })
+}
+
+pub fn screen_access_check() -> anyhow::Result<()> {
+    screen_access()
 }
 
 // ---------------------------------------------------------------- selection
@@ -135,10 +263,10 @@ unsafe fn bounds_for_value(element: AXUIElementRef, range: CFTypeRef) -> Option<
     let read = AXValueGetValue(bounds as AXValueRef, kAXValueTypeCGRect, &mut cg as *mut CGRect as *mut c_void);
     CFRelease(bounds);
     (read && cg.size.width > 0.0 && cg.size.height > 0.0).then(|| Rect {
-        left: to_pixels(cg.origin.x),
-        top: to_pixels(cg.origin.y),
-        right: to_pixels(cg.origin.x + cg.size.width),
-        bottom: to_pixels(cg.origin.y + cg.size.height),
+        left: cg.origin.x.round() as i32,
+        top: cg.origin.y.round() as i32,
+        right: (cg.origin.x + cg.size.width).round() as i32,
+        bottom: (cg.origin.y + cg.size.height).round() as i32,
     })
 }
 
@@ -206,7 +334,7 @@ fn word_around(text: &str, offset: usize) -> Option<String> {
 
 /// The element under a screen point (pixels) and the text position under it.
 unsafe fn text_at_point(x: i32, y: i32) -> Option<(AXUIElementRef, CFRange)> {
-    let (px, py) = (x as f64 / scale(), y as f64 / scale());
+    let (px, py) = (x as f64, y as f64);
     let system = AXUIElementCreateSystemWide();
     let mut element: AXUIElementRef = ptr::null_mut();
     let status = AXUIElementCopyElementAtPosition(system, px as f32, py as f32, &mut element);
@@ -335,7 +463,7 @@ pub fn cursor_pos() -> (i32, i32) {
         .and_then(CGEvent::new)
         .map(|event| {
             let point = event.location();
-            (to_pixels(point.x), to_pixels(point.y))
+            (point.x.round() as i32, point.y.round() as i32)
         })
         .unwrap_or((0, 0))
 }
@@ -450,7 +578,7 @@ pub fn start_mouse_hook(tx: Sender<MouseEvent>) {
             ],
             move |_proxy, kind, event| {
                 let point = event.location();
-                let (x, y) = (to_pixels(point.x), to_pixels(point.y));
+                let (x, y) = (point.x.round() as i32, point.y.round() as i32);
                 let mouse = match kind {
                     CGEventType::LeftMouseDown => Some(MouseEvent::LeftDown { x, y }),
                     CGEventType::LeftMouseUp => Some(MouseEvent::LeftUp { x, y }),
@@ -482,9 +610,6 @@ pub fn start_mouse_hook(tx: Sender<MouseEvent>) {
 pub fn prepare_overlay(window: &tauri::WebviewWindow) {
     use tauri::Manager;
     let _ = CURSOR_APP.set(window.app_handle().clone());
-    if let Ok(factor) = window.scale_factor() {
-        SCALE.store(factor.to_bits(), Ordering::Relaxed);
-    }
     let configured = window.clone();
     let _ = window.run_on_main_thread(move || {
         if let Ok(handle) = configured.ns_window() {
@@ -583,6 +708,9 @@ unsafe extern "C" {
     ) -> *mut c_void;
     fn CGContextDrawImage(context: *mut c_void, rect: CGRect, image: *mut CGImageOpaque);
     fn CGContextRelease(context: *mut c_void);
+    fn CGBitmapContextCreateImage(context: *mut c_void) -> *mut CGImageOpaque;
+    fn CGContextSetRGBFillColor(context: *mut c_void, r: f64, g: f64, b: f64, a: f64);
+    fn CGContextFillRect(context: *mut c_void, rect: CGRect);
     fn CGRectMakeWithDictionaryRepresentation(dictionary: CFDictionaryRef, rect: *mut CGRect) -> bool;
     fn CGPreflightScreenCaptureAccess() -> bool;
     fn CGRequestScreenCaptureAccess() -> bool;
@@ -597,6 +725,7 @@ unsafe extern "C" {}
 
 /// Window number of the live overlay while it must stay out of captures.
 static HIDDEN_FROM_CAPTURE: AtomicU32 = AtomicU32::new(0);
+static EXCLUDE_LIVE_OVERLAY: AtomicBool = AtomicBool::new(false);
 
 /// Reading the screen needs the Screen Recording permission. The first call
 /// without it makes macOS show its dialog.
@@ -612,23 +741,37 @@ fn screen_access() -> anyhow::Result<()> {
     ))
 }
 
-/// A picture of a screen rectangle (physical pixels). Release it with `CGImageRelease`.
+/// A picture of a screen rectangle (CoreGraphics global logical points). Release it with `CGImageRelease`.
 unsafe fn screenshot(rect: Rect) -> anyhow::Result<*mut CGImageOpaque> {
+    screenshot_scaled(rect, None)
+}
+
+unsafe fn screenshot_scaled(rect: Rect, max_dim: Option<usize>) -> anyhow::Result<*mut CGImageOpaque> {
     anyhow::ensure!(rect.right > rect.left && rect.bottom > rect.top, "{}", crate::ui_format!("vùng chọn rỗng", "empty selection"));
     screen_access()?;
-    let factor = scale();
     let bounds = CGRect::new(
-        &CGPoint::new(rect.left as f64 / factor, rect.top as f64 / factor),
-        &CGSize::new((rect.right - rect.left) as f64 / factor, (rect.bottom - rect.top) as f64 / factor),
+        &CGPoint::new(rect.left as f64, rect.top as f64),
+        &CGSize::new((rect.right - rect.left) as f64, (rect.bottom - rect.top) as f64),
     );
-    let exclude = HIDDEN_FROM_CAPTURE.load(Ordering::Relaxed) != 0;
-    if let Some(result) = screen_capture::capture(rect, VisionRect {
-        x: bounds.origin.x, y: bounds.origin.y, width: bounds.size.width, height: bounds.size.height,
-    }, exclude) {
+    let display_scale = scale_for_rect(rect);
+    let exclude = EXCLUDE_LIVE_OVERLAY.load(Ordering::Relaxed) || HIDDEN_FROM_CAPTURE.load(Ordering::Relaxed) != 0;
+    if let Some(result) = screen_capture::capture(
+        rect,
+        VisionRect {
+            x: bounds.origin.x,
+            y: bounds.origin.y,
+            width: bounds.size.width,
+            height: bounds.size.height,
+        },
+        display_scale,
+        exclude,
+        max_dim,
+    ) {
         return result;
     }
     // SCScreenshotManager is unavailable on macOS 11–13 only.
     let image = match HIDDEN_FROM_CAPTURE.load(Ordering::Relaxed) {
+        0 if exclude => return Err(super::CaptureUnavailable.into()),
         0 => CGWindowListCreateImage(bounds, WINDOWS_ON_SCREEN, 0, 0),
         overlay => CGWindowListCreateImage(bounds, WINDOWS_BELOW, overlay, 0),
     };
@@ -651,26 +794,95 @@ pub fn ocr_lines(rect: Rect, _vietnamese: Option<&std::path::Path>) -> anyhow::R
     }
 }
 
+unsafe fn prepare_small_ocr_image(image: *mut CGImageOpaque) -> Option<(*mut CGImageOpaque, f64, f64, f64, f64)> {
+    let w = CGImageGetWidth(image);
+    let h = CGImageGetHeight(image);
+    if w == 0 || h == 0 || (w >= 160 && h >= 80) {
+        return None;
+    }
+    let scale = (160.0 / w as f64).max(80.0 / h as f64).clamp(1.0, 3.0);
+    let scaled_w = ((w as f64) * scale).round() as usize;
+    let scaled_h = ((h as f64) * scale).round() as usize;
+    let pad = 24usize;
+    let canvas_w = scaled_w + pad * 2;
+    let canvas_h = scaled_h + pad * 2;
+    let space = CGColorSpaceCreateDeviceRGB();
+    if space.is_null() {
+        return None;
+    }
+    let bitmap_info = CG_IMAGE_ALPHA_PREMULTIPLIED_FIRST | CG_BITMAP_BYTE_ORDER_32_LITTLE;
+    let ctx = CGBitmapContextCreate(ptr::null_mut(), canvas_w, canvas_h, 8, canvas_w * 4, space, bitmap_info);
+    CGColorSpaceRelease(space);
+    if ctx.is_null() {
+        return None;
+    }
+    CGContextSetRGBFillColor(ctx, 1.0, 1.0, 1.0, 1.0);
+    CGContextFillRect(ctx, CGRect::new(&CGPoint::new(0.0, 0.0), &CGSize::new(canvas_w as f64, canvas_h as f64)));
+    CGContextDrawImage(
+        ctx,
+        CGRect::new(&CGPoint::new(pad as f64, pad as f64), &CGSize::new(scaled_w as f64, scaled_h as f64)),
+        image,
+    );
+    let out = CGBitmapContextCreateImage(ctx);
+    CGContextRelease(ctx);
+    if out.is_null() {
+        return None;
+    }
+    Some((
+        out,
+        pad as f64 / canvas_w as f64,
+        pad as f64 / canvas_h as f64,
+        scaled_w as f64 / canvas_w as f64,
+        scaled_h as f64 / canvas_h as f64,
+    ))
+}
+
 /// Reads the lines of text in a picture. Boxes are scaled to `width` × `height`.
 unsafe fn recognise(image: *mut CGImageOpaque, width: f64, height: f64) -> anyhow::Result<Vec<(Rect, String)>> {
-    {
-        let lines = autoreleasepool(|_| {
-            let options: *mut AnyObject = msg_send![class!(NSDictionary), dictionary];
-            let handler: *mut AnyObject = msg_send![class!(VNImageRequestHandler), alloc];
-            let handler: *mut AnyObject = msg_send![handler, initWithCGImage: image, options: options];
-            let request: *mut AnyObject = msg_send![class!(VNRecognizeTextRequest), new];
-            let _: () = msg_send![request, setUsesLanguageCorrection: true];
-            // macOS 13 and later can tell the language of the text by themselves.
-            let detects: bool = msg_send![request, respondsToSelector: sel!(setAutomaticallyDetectsLanguage:)];
-            if detects {
-                let _: () = msg_send![request, setAutomaticallyDetectsLanguage: true];
-            }
-            let requests = CFArray::from_CFTypes(&[CFType::wrap_under_get_rule(request as CFTypeRef)]);
-            let failure: *mut *mut AnyObject = ptr::null_mut();
-            let done: bool = msg_send![handler, performRequests: requests.as_concrete_TypeRef() as *mut AnyObject, error: failure];
+    let padded = prepare_small_ocr_image(image);
+    let (target_image, pad_x, pad_y, content_w, content_h) = match padded {
+        Some((img, px, py, cw, ch)) => (img, px, py, cw, ch),
+        None => (image, 0.0, 0.0, 1.0, 1.0),
+    };
 
+    let result = autoreleasepool(|_| {
+        let options: *mut AnyObject = msg_send![class!(NSDictionary), dictionary];
+        let handler: *mut AnyObject = msg_send![class!(VNImageRequestHandler), alloc];
+        let handler: *mut AnyObject = msg_send![handler, initWithCGImage: target_image, options: options];
+        let request: *mut AnyObject = msg_send![class!(VNRecognizeTextRequest), new];
+        let _: () = msg_send![request, setRecognitionLevel: 0usize];
+        let _: () = msg_send![request, setUsesLanguageCorrection: true];
+        let detects: bool = msg_send![request, respondsToSelector: sel!(setAutomaticallyDetectsLanguage:)];
+        if detects {
+            let _: () = msg_send![request, setAutomaticallyDetectsLanguage: true];
+        } else {
+            let langs: Vec<CFString> = ["vi-VN", "en-US", "zh-Hans", "ja-JP", "ko-KR", "fr-FR", "de-DE", "es-ES"]
+                .iter()
+                .map(|s| CFString::from_static_string(s))
+                .collect();
+            let lang_array = CFArray::from_CFTypes(&langs);
+            let _: () = msg_send![request, setRecognitionLanguages: lang_array.as_concrete_TypeRef() as *mut AnyObject];
+        }
+        let requests = CFArray::from_CFTypes(&[CFType::wrap_under_get_rule(request as CFTypeRef)]);
+        let mut error_ptr: *mut AnyObject = ptr::null_mut();
+        let done: bool = msg_send![handler, performRequests: requests.as_concrete_TypeRef() as *mut AnyObject, error: &mut error_ptr];
+
+        let outcome = if !done {
+            let detail = if !error_ptr.is_null() {
+                let desc: *mut AnyObject = msg_send![error_ptr, localizedDescription];
+                let utf8: *const c_char = if desc.is_null() { ptr::null() } else { msg_send![desc, UTF8String] };
+                if utf8.is_null() {
+                    crate::ui_format!("Vision không đọc được ảnh", "Vision could not read the image")
+                } else {
+                    format!("Vision: {}", CStr::from_ptr(utf8).to_string_lossy())
+                }
+            } else {
+                crate::ui_format!("Vision không đọc được ảnh", "Vision could not read the image")
+            };
+            Err(anyhow::anyhow!(detail))
+        } else {
             let mut lines = Vec::new();
-            let results: *mut AnyObject = if done { msg_send![request, results] } else { ptr::null_mut() };
+            let results: *mut AnyObject = msg_send![request, results];
             let count: usize = if results.is_null() { 0 } else { msg_send![results, count] };
             for index in 0..count {
                 let observation: *mut AnyObject = msg_send![results, objectAtIndex: index];
@@ -686,26 +898,35 @@ unsafe fn recognise(image: *mut CGImageOpaque, width: f64, height: f64) -> anyho
                     continue;
                 }
                 let text = CStr::from_ptr(utf8).to_string_lossy().trim().to_string();
-                // Boxes are fractions of the picture, measured from its bottom-left corner.
                 let bounds: VisionRect = msg_send![observation, boundingBox];
+                let bx = ((bounds.x - pad_x) / content_w).clamp(0.0, 1.0);
+                let by = ((bounds.y - pad_y) / content_h).clamp(0.0, 1.0);
+                let bw = (bounds.width / content_w).clamp(0.0, 1.0 - bx);
+                let bh = (bounds.height / content_h).clamp(0.0, 1.0 - by);
                 let line = Rect {
-                    left: (bounds.x * width).floor() as i32,
-                    top: ((1.0 - bounds.y - bounds.height) * height).floor() as i32,
-                    right: ((bounds.x + bounds.width) * width).ceil() as i32,
-                    bottom: ((1.0 - bounds.y) * height).ceil() as i32,
+                    left: (bx * width).floor() as i32,
+                    top: ((1.0 - by - bh) * height).floor() as i32,
+                    right: ((bx + bw) * width).ceil() as i32,
+                    bottom: ((1.0 - by) * height).ceil() as i32,
                 };
                 if !text.is_empty() {
                     lines.push((line, text));
                 }
             }
-            let _: () = msg_send![request, release];
-            let _: () = msg_send![handler, release];
-            done.then_some(lines)
-        });
-        let mut lines = lines.ok_or_else(|| anyhow::anyhow!("{}", crate::ui_format!("Vision không đọc được ảnh", "Vision could not read the image")))?;
-        lines.sort_by_key(|(line, _)| (line.top, line.left));
-        Ok(lines)
+            Ok(lines)
+        };
+        let _: () = msg_send![request, release];
+        let _: () = msg_send![handler, release];
+        outcome
+    });
+
+    if let Some((img, _, _, _, _)) = padded {
+        CGImageRelease(img);
     }
+
+    let mut lines = result?;
+    lines.sort_by_key(|(line, _)| (line.top, line.left));
+    Ok(lines)
 }
 
 /// Renders `image` into a tight top-down BGRA buffer at `width` × `height`.
@@ -748,12 +969,19 @@ pub fn pixels(rect: Rect) -> Option<(Vec<u8>, i32, i32)> {
 pub fn fingerprint(rect: Rect) -> Option<u64> {
     use std::hash::{Hash, Hasher};
     unsafe {
-        let image = screenshot(rect).ok()?;
+        let image = screenshot_scaled(rect, Some(640)).ok()?;
         let data = CGDataProviderCopyData(CGImageGetDataProvider(image));
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         (CGImageGetWidth(image), CGImageGetHeight(image), CGImageGetBytesPerRow(image)).hash(&mut hasher);
         if !data.is_null() {
-            std::slice::from_raw_parts(CFDataGetBytePtr(data), CFDataGetLength(data) as usize).hash(&mut hasher);
+            let bytes = std::slice::from_raw_parts(CFDataGetBytePtr(data), CFDataGetLength(data) as usize);
+            if bytes.len() <= 65_536 {
+                bytes.hash(&mut hasher);
+            } else {
+                for chunk in bytes.chunks(16) {
+                    chunk[..chunk.len().min(4)].hash(&mut hasher);
+                }
+            }
             CFRelease(data as CFTypeRef);
         }
         CGImageRelease(image);
@@ -789,10 +1017,10 @@ fn front_window() -> Option<(String, Rect)> {
             let owner = CFDictionaryGetValue(window, kCGWindowOwnerName as *const c_void) as CFStringRef;
             let name = if owner.is_null() { String::new() } else { CFString::wrap_under_get_rule(owner).to_string() };
             let rect = Rect {
-                left: to_pixels(bounds.origin.x),
-                top: to_pixels(bounds.origin.y),
-                right: to_pixels(bounds.origin.x + bounds.size.width),
-                bottom: to_pixels(bounds.origin.y + bounds.size.height),
+                left: bounds.origin.x.round() as i32,
+                top: bounds.origin.y.round() as i32,
+                right: (bounds.origin.x + bounds.size.width).round() as i32,
+                bottom: (bounds.origin.y + bounds.size.height).round() as i32,
             };
             front = Some((name.to_lowercase(), rect));
             break;
@@ -810,14 +1038,21 @@ pub fn foreground_rect() -> Option<Rect> {
 /// Keeps a window out of the pictures taken here (or lets it back in), so
 /// the screen under it can still be read.
 pub fn exclude_from_capture(window: &tauri::WebviewWindow, exclude: bool) {
+    EXCLUDE_LIVE_OVERLAY.store(exclude, Ordering::Relaxed);
+    if !exclude {
+        HIDDEN_FROM_CAPTURE.store(0, Ordering::Relaxed);
+        return;
+    }
     let number = match window.ns_window() {
-        Ok(handle) if exclude && !handle.is_null() => unsafe {
+        Ok(handle) if !handle.is_null() => unsafe {
             let number: isize = msg_send![handle as *mut AnyObject, windowNumber];
             number.max(0) as u32
         },
         _ => 0,
     };
-    HIDDEN_FROM_CAPTURE.store(number, Ordering::Relaxed);
+    if number != 0 {
+        HIDDEN_FROM_CAPTURE.store(number, Ordering::Relaxed);
+    }
 }
 
 /// Shows a window without making Swipelate the active application.
@@ -827,7 +1062,14 @@ pub fn show_passive(window: &tauri::WebviewWindow) {
         if let Ok(handle) = shown.ns_window() {
             if !handle.is_null() {
                 unsafe {
-                    let _: () = msg_send![handle as *mut AnyObject, orderFrontRegardless];
+                    let ns_window = handle as *mut AnyObject;
+                    let _: () = msg_send![ns_window, orderFrontRegardless];
+                    if EXCLUDE_LIVE_OVERLAY.load(Ordering::Relaxed) {
+                        let number: isize = msg_send![ns_window, windowNumber];
+                        if number > 0 {
+                            HIDDEN_FROM_CAPTURE.store(number as u32, Ordering::Relaxed);
+                        }
+                    }
                 }
             }
         }
@@ -1087,13 +1329,6 @@ mod tests {
         assert!(lines[1].1.contains("họp") && lines[1].1.contains("thứ"), "{lines:?}");
     }
 
-    #[link(name = "CoreGraphics", kind = "framework")]
-    unsafe extern "C" {
-        fn CGBitmapContextCreateImage(context: *mut c_void) -> *mut CGImageOpaque;
-        fn CGContextSetRGBFillColor(context: *mut c_void, r: f64, g: f64, b: f64, a: f64);
-        fn CGContextFillRect(context: *mut c_void, rect: CGRect);
-    }
-
     #[test]
     fn image_to_bgra_outputs_top_down_bgra() {
         unsafe {
@@ -1121,6 +1356,39 @@ mod tests {
             // Row 1 (bottom): blue in BGRA = [255, 0, 0, 255]
             assert_eq!(&bgra[8..12], &[255, 0, 0, 255]);
         }
+    }
+
+    #[test]
+    fn appkit_to_cg_handles_mixed_scale_negative_and_vertical_displays() {
+        let primary_h = 900.0;
+        let primary = ScreenInfo {
+            frame: appkit_to_cg(VisionRect { x: 0.0, y: 0.0, width: 1440.0, height: 900.0 }, primary_h),
+            visible: appkit_to_cg(VisionRect { x: 0.0, y: 50.0, width: 1440.0, height: 825.0 }, primary_h),
+            scale: 2.0,
+        };
+        assert_eq!(primary.frame, Rect { left: 0, top: 0, right: 1440, bottom: 900 });
+        assert_eq!(primary.visible, Rect { left: 0, top: 25, right: 1440, bottom: 850 });
+
+        let left_ext = ScreenInfo {
+            frame: appkit_to_cg(VisionRect { x: -1920.0, y: 0.0, width: 1920.0, height: 1080.0 }, primary_h),
+            visible: appkit_to_cg(VisionRect { x: -1920.0, y: 0.0, width: 1920.0, height: 1055.0 }, primary_h),
+            scale: 1.0,
+        };
+        assert_eq!(left_ext.frame, Rect { left: -1920, top: -180, right: 0, bottom: 900 });
+
+        let top_ext = ScreenInfo {
+            frame: appkit_to_cg(VisionRect { x: 0.0, y: 900.0, width: 1920.0, height: 1080.0 }, primary_h),
+            visible: appkit_to_cg(VisionRect { x: 0.0, y: 900.0, width: 1920.0, height: 1055.0 }, primary_h),
+            scale: 1.0,
+        };
+        assert_eq!(top_ext.frame, Rect { left: 0, top: -1080, right: 1920, bottom: 0 });
+
+        let screens = [primary, left_ext, top_ext];
+        assert_eq!(pick_screen_for_point(&screens, 500, 400).unwrap().scale, 2.0);
+        assert_eq!(pick_screen_for_point(&screens, -500, 200).unwrap().scale, 1.0);
+        assert_eq!(pick_screen_for_point(&screens, 800, -500).unwrap().scale, 1.0);
+        assert_eq!(pick_screen_for_rect(&screens, Rect { left: -200, top: 100, right: 800, bottom: 500 }).unwrap().scale, 2.0);
+        assert_eq!(pick_screen_for_rect(&screens, Rect { left: -900, top: 100, right: 100, bottom: 500 }).unwrap().scale, 1.0);
     }
 }
 

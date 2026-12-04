@@ -12,6 +12,22 @@ const TASK_ROTATE_AFTER: Duration = Duration::from_secs(48);
 const COMMITTED_MAX_CHARS: usize = 600;
 
 #[repr(C)]
+#[derive(Clone, Copy)]
+struct CMTime {
+    value: i64,
+    timescale: i32,
+    flags: u32,
+    epoch: i64,
+}
+
+unsafe impl Encode for CMTime {
+    const ENCODING: Encoding = Encoding::Struct(
+        "CMTime",
+        &[Encoding::LongLong, Encoding::Int, Encoding::UInt, Encoding::LongLong],
+    );
+}
+
+#[repr(C)]
 struct OpaqueCMSampleBuffer {
     _private: [u8; 0],
 }
@@ -168,6 +184,14 @@ unsafe fn start_recognition_task(recognizer: *mut AnyObject, session_gen: u64) -
     let adds_punct: bool = msg_send![request_ptr, respondsToSelector: sel!(setAddsPunctuation:)];
     if adds_punct {
         let _: () = msg_send![request_ptr, setAddsPunctuation: true];
+    }
+    let supports_on_device: bool = msg_send![recognizer, respondsToSelector: sel!(supportsOnDeviceRecognition)]
+        && msg_send![recognizer, supportsOnDeviceRecognition];
+    if supports_on_device {
+        let can_set: bool = msg_send![request_ptr, respondsToSelector: sel!(setRequiresOnDeviceRecognition:)];
+        if can_set {
+            let _: () = msg_send![request_ptr, setRequiresOnDeviceRecognition: true];
+        }
     }
 
     let task_slot = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -424,8 +448,18 @@ pub(super) fn start(session_gen: u64) -> anyhow::Result<bool> {
         let displays: *mut AnyObject = msg_send![content_ptr, displays];
         let count: usize = if displays.is_null() { 0 } else { msg_send![displays, count] };
         anyhow::ensure!(count > 0, "{}", crate::ui_format!("Không tìm thấy màn hình để thu âm thanh hệ thống", "No display was found for system audio capture"));
-        let display: *mut AnyObject = msg_send![displays, objectAtIndex: 0usize];
-        let frame: VisionRect = msg_send![display, frame];
+        let (cx, cy) = super::cursor_pos();
+        let mut display: *mut AnyObject = msg_send![displays, objectAtIndex: 0usize];
+        let mut frame: VisionRect = msg_send![display, frame];
+        for i in 0..count {
+            let cand: *mut AnyObject = msg_send![displays, objectAtIndex: i];
+            let f: VisionRect = msg_send![cand, frame];
+            if (cx as f64) >= f.x && (cx as f64) < f.x + f.width && (cy as f64) >= f.y && (cy as f64) < f.y + f.height {
+                display = cand;
+                frame = f;
+                break;
+            }
+        }
 
         let mut excluded = Vec::new();
         let applications: *mut AnyObject = msg_send![content_ptr, applications];
@@ -456,6 +490,9 @@ pub(super) fn start(session_gen: u64) -> anyhow::Result<bool> {
         let _: () = msg_send![config_ptr, setChannelCount: 1isize];
         let _: () = msg_send![config_ptr, setWidth: 2usize];
         let _: () = msg_send![config_ptr, setHeight: 2usize];
+        let interval = CMTime { value: 5, timescale: 1, flags: 1, epoch: 0 };
+        let _: () = msg_send![config_ptr, setMinimumFrameInterval: interval];
+        let _: () = msg_send![config_ptr, setQueueDepth: 3isize];
 
         let out_cls = output_class().ok_or_else(|| anyhow::anyhow!("{}", crate::ui_format!("Không tạo được lớp nhận âm thanh", "Could not create the audio receiver class")))?;
         let output_ptr: *mut AnyObject = msg_send![out_cls, new];
@@ -473,10 +510,10 @@ pub(super) fn start(session_gen: u64) -> anyhow::Result<bool> {
         }
 
         // Compute a bottom-centered subtitle anchor matching Windows `listen_hide_captions`.
-        let disp_left = to_pixels(frame.x);
-        let disp_top = to_pixels(frame.y);
-        let disp_w = to_pixels(frame.width);
-        let disp_h = to_pixels(frame.height);
+        let disp_left = frame.x.round() as i32;
+        let disp_top = frame.y.round() as i32;
+        let disp_w = frame.width.round() as i32;
+        let disp_h = frame.height.round() as i32;
         let inset = disp_w * 15 / 100;
         let sub_top = disp_top + disp_h - disp_h * 18 / 100 + 96 + 6;
         let rect = Rect {
