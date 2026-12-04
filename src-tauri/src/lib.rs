@@ -426,6 +426,19 @@ fn register_hotkeys(app: &AppHandle) -> Vec<String> {
 }
 
 #[tauri::command]
+fn get_permissions(window: tauri::WebviewWindow) -> Result<platform::Permissions, String> {
+    require_window(&window, &["main"])?;
+    Ok(platform::permissions())
+}
+
+#[tauri::command]
+fn open_privacy_pane(window: tauri::WebviewWindow, kind: String) -> Result<(), String> {
+    require_window(&window, &["main"])?;
+    platform::open_privacy_settings(&kind);
+    Ok(())
+}
+
+#[tauri::command]
 fn get_settings(app: AppHandle, window: tauri::WebviewWindow) -> Settings {
     let mut settings = app.state::<AppState>().settings.read().clone();
     // The account session stays on this side; see `account.rs`.
@@ -673,6 +686,8 @@ pub fn run() {
             telemetry::device_id,
             open_bug_report,
             get_settings,
+            get_permissions,
+            open_privacy_pane,
             save_settings,
             translate_now,
             last_app,

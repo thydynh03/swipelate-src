@@ -11,17 +11,19 @@
 
 use std::ffi::{c_char, c_void, CStr};
 use std::ptr;
-use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU16, AtomicU32, AtomicUsize, Ordering};
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
 use accessibility_sys::{
     kAXBoundsForRangeParameterizedAttribute, kAXErrorSuccess, kAXFocusedUIElementAttribute,
-    kAXRangeForPositionParameterizedAttribute, kAXSelectedTextAttribute, kAXSelectedTextRangeAttribute,
-    kAXTrustedCheckOptionPrompt, kAXValueAttribute, kAXValueTypeCFRange, kAXValueTypeCGPoint, kAXValueTypeCGRect,
-    AXIsProcessTrustedWithOptions, AXUIElementCopyAttributeValue, AXUIElementCopyElementAtPosition,
-    AXUIElementCopyParameterizedAttributeValue, AXUIElementCreateSystemWide, AXUIElementRef, AXValueCreate,
-    AXValueGetValue, AXValueRef,
+    kAXParentAttribute, kAXRangeForPositionParameterizedAttribute, kAXRoleAttribute,
+    kAXSelectedTextAttribute, kAXSelectedTextRangeAttribute, kAXSubroleAttribute,
+    kAXTrustedCheckOptionPrompt, kAXValueAttribute, kAXValueTypeCFRange, kAXValueTypeCGPoint,
+    kAXValueTypeCGRect, AXIsProcessTrustedWithOptions, AXUIElementCopyAttributeValue,
+    AXUIElementCopyElementAtPosition, AXUIElementCopyParameterizedAttributeValue,
+    AXUIElementCreateApplication, AXUIElementCreateSystemWide, AXUIElementRef,
+    AXUIElementSetAttributeValue, AXValueCreate, AXValueGetValue, AXValueRef,
 };
 use core_foundation::array::{CFArray, CFArrayGetCount, CFArrayGetValueAtIndex, CFArrayRef};
 use core_foundation::base::{CFGetTypeID, CFRange, CFRelease, CFType, CFTypeRef, TCFType};
@@ -192,6 +194,27 @@ pub fn screen_access_check() -> anyhow::Result<()> {
     screen_access()
 }
 
+pub fn permissions() -> super::Permissions {
+    super::Permissions {
+        accessibility: accessibility_granted(false),
+        input_monitoring: unsafe { CGPreflightListenEventAccess() },
+        screen_recording: unsafe { CGPreflightScreenCaptureAccess() },
+        speech_recognition: live_audio::speech_authorized(),
+    }
+}
+
+pub fn open_privacy_settings(kind: &str) {
+    let pane = match kind {
+        "accessibility" => "Privacy_Accessibility",
+        "input_monitoring" => "Privacy_ListenEvent",
+        "screen_recording" => "Privacy_ScreenCapture",
+        "speech_recognition" => "Privacy_SpeechRecognition",
+        _ => "Privacy",
+    };
+    let url = format!("x-apple.systempreferences:com.apple.preference.security?{pane}");
+    let _ = std::process::Command::new("open").arg(url).spawn();
+}
+
 // ---------------------------------------------------------------- selection
 
 unsafe fn copy_attribute(element: AXUIElementRef, name: &'static str) -> Option<CFTypeRef> {
@@ -201,53 +224,110 @@ unsafe fn copy_attribute(element: AXUIElementRef, name: &'static str) -> Option<
     (status == kAXErrorSuccess && !value.is_null()).then_some(value)
 }
 
+unsafe fn copy_string_attribute(element: AXUIElementRef, name: &'static str) -> Option<String> {
+    let value = copy_attribute(element, name)?;
+    let text = (CFGetTypeID(value) == CFString::type_id())
+        .then(|| CFString::wrap_under_get_rule(value as CFStringRef).to_string());
+    CFRelease(value);
+    text
+}
+
+fn is_secure_subrole(subrole: Option<&str>) -> bool {
+    matches!(subrole, Some("AXSecureTextField"))
+}
+
 unsafe fn is_secure_field(element: AXUIElementRef) -> bool {
-    if let Some(subrole) = copy_attribute(element, "AXSubrole") {
-        let secure = CFGetTypeID(subrole) == CFString::type_id()
-            && CFString::wrap_under_get_rule(subrole as CFStringRef).to_string() == "AXSecureTextField";
-        CFRelease(subrole);
-        return secure;
+    let subrole = copy_string_attribute(element, kAXSubroleAttribute);
+    is_secure_subrole(subrole.as_deref())
+}
+
+fn is_text_ax_role(role: Option<&str>, subrole: Option<&str>) -> bool {
+    if is_secure_subrole(subrole) {
+        return false;
     }
-    false
+    matches!(
+        role,
+        Some(
+            "AXTextField"
+                | "AXTextArea"
+                | "AXStaticText"
+                | "AXWebArea"
+                | "AXHeading"
+                | "AXLink"
+                | "AXParagraph"
+                | "AXTextMarker"
+        )
+    )
+}
+
+fn enable_frontmost_manual_accessibility() {
+    let pid = foreground_handle() as i32;
+    if pid <= 0 || pid == std::process::id() as i32 {
+        return;
+    }
+    unsafe {
+        let app = AXUIElementCreateApplication(pid);
+        if !app.is_null() {
+            let attr = CFString::from_static_string("AXManualAccessibility");
+            let val = CFBoolean::true_value();
+            let _ = AXUIElementSetAttributeValue(app, attr.as_concrete_TypeRef(), val.as_CFTypeRef());
+            CFRelease(app as CFTypeRef);
+        }
+    }
 }
 
 /// Reads the selected text of the focused UI element through the
 /// Accessibility API, with its on-screen bounds when the app provides them.
+/// Skips `AXSecureTextField`, enables `AXManualAccessibility` for Chromium/Electron,
+/// and walks up to 6 parent elements when needed.
 pub fn selection_via_accessibility() -> Option<Selection> {
+    if !accessibility_granted(false) {
+        return None;
+    }
+    enable_frontmost_manual_accessibility();
     unsafe {
         let system = AXUIElementCreateSystemWide();
         let focused = copy_attribute(system, kAXFocusedUIElementAttribute);
         CFRelease(system as CFTypeRef);
         let focused = focused?;
-        let element = focused as AXUIElementRef;
-        if is_secure_field(element) {
-            CFRelease(focused);
+        let mut current = focused as AXUIElementRef;
+        if is_secure_field(current) {
+            CFRelease(current as CFTypeRef);
             return None;
         }
 
-        let text = copy_attribute(element, kAXSelectedTextAttribute).and_then(|value| {
-            let text = (CFGetTypeID(value) == CFString::type_id())
-                .then(|| CFString::wrap_under_get_rule(value as CFStringRef).to_string());
-            CFRelease(value);
-            text
-        });
-
-        let mut rect = None;
-        let mut context = None;
-        if let Some(range) = copy_attribute(element, kAXSelectedTextRangeAttribute) {
-            rect = bounds_for_value(element, range);
-            // A word or short phrase: also read the sentence it sits in.
-            if let (Some(selected), Some(r)) = (&text, range_of(range)) {
-                let words = selected.split_whitespace().count();
-                if (1..=4).contains(&words) {
-                    context = sentence_in_value(element, r.location).filter(|s| s.trim() != selected.trim());
+        let mut found: Option<Selection> = None;
+        for _ in 0..7 {
+            if is_secure_field(current) {
+                break;
+            }
+            if let Some(raw_text) = copy_string_attribute(current, kAXSelectedTextAttribute) {
+                if !crate::text::clean(&raw_text).is_empty() {
+                    let mut rect = None;
+                    let mut context = None;
+                    if let Some(range) = copy_attribute(current, kAXSelectedTextRangeAttribute) {
+                        rect = bounds_for_value(current, range);
+                        let words = raw_text.split_whitespace().count();
+                        if (1..=4).contains(&words) {
+                            if let Some(r) = range_of(range) {
+                                context = sentence_in_value(current, r.location)
+                                    .filter(|s| s.trim() != raw_text.trim());
+                            }
+                        }
+                        CFRelease(range);
+                    }
+                    found = super::non_empty_selection(raw_text, rect, context);
+                    break;
                 }
             }
-            CFRelease(range);
+            let Some(parent) = copy_attribute(current, kAXParentAttribute) else {
+                break;
+            };
+            CFRelease(current as CFTypeRef);
+            current = parent as AXUIElementRef;
         }
-        CFRelease(focused);
-
-        super::non_empty_selection(text?, rect, context)
+        CFRelease(current as CFTypeRef);
+        found
     }
 }
 
@@ -401,10 +481,93 @@ fn read_at(x: i32, y: i32, sentence: bool) -> Option<Selection> {
 }
 
 const KEY_C: u16 = 8;
+static KEYCODE_C: AtomicU16 = AtomicU16::new(KEY_C);
+static KEYCODE_V: AtomicU16 = AtomicU16::new(KEY_V);
+
+#[link(name = "Carbon", kind = "framework")]
+unsafe extern "C" {
+    fn TISCopyCurrentKeyboardLayoutInputSource() -> *mut c_void;
+    fn TISGetInputSourceProperty(source: *mut c_void, property_key: CFStringRef) -> *const c_void;
+    static kTISPropertyUnicodeKeyLayoutData: CFStringRef;
+    fn LMGetKbdType() -> u8;
+    fn UCKeyTranslate(
+        key_layout_ptr: *const c_void,
+        virtual_key_code: u16,
+        key_action: u16,
+        modifier_key_state: u32,
+        keyboard_type: u32,
+        key_translate_options: u32,
+        dead_key_state: *mut u32,
+        max_string_length: usize,
+        actual_string_length: *mut usize,
+        unicode_string: *mut u16,
+    ) -> i32;
+}
+
+unsafe fn lookup_keycode_on_main(target: char) -> Option<u16> {
+    let is_main: bool = msg_send![class!(NSThread), isMainThread];
+    if !is_main {
+        return None;
+    }
+    let source = TISCopyCurrentKeyboardLayoutInputSource();
+    if source.is_null() {
+        return None;
+    }
+    let data_ref = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData) as CFDataRef;
+    let found = if !data_ref.is_null() {
+        let layout_ptr = CFDataGetBytePtr(data_ref) as *const c_void;
+        let kbd_type = LMGetKbdType() as u32;
+        let target_lower = target.to_ascii_lowercase() as u16;
+        let mut matched = None;
+        for keycode in 0u16..128 {
+            let mut dead_key_state: u32 = 0;
+            let mut actual_len: usize = 0;
+            let mut chars = [0u16; 4];
+            let status = UCKeyTranslate(layout_ptr, keycode, 3, 0, kbd_type, 1, &mut dead_key_state, chars.len(), &mut actual_len, chars.as_mut_ptr());
+            if status == 0 && actual_len == 1 && (chars[0] as u8 as char).to_ascii_lowercase() as u16 == target_lower {
+                matched = Some(keycode);
+                break;
+            }
+        }
+        matched
+    } else {
+        None
+    };
+    CFRelease(source as CFTypeRef);
+    found
+}
+
+fn refresh_keycodes_on_main_thread() {
+    unsafe {
+        if let Some(c) = lookup_keycode_on_main('c') {
+            KEYCODE_C.store(c, Ordering::Relaxed);
+        }
+        if let Some(v) = lookup_keycode_on_main('v') {
+            KEYCODE_V.store(v, Ordering::Relaxed);
+        }
+    }
+}
+
+fn wait_for_modifiers_released() {
+    const COMBINED_SESSION_STATE: i32 = 0;
+    const HELD_MASK: u64 = (1 << 17) | (1 << 18) | (1 << 19);
+    let deadline = Instant::now() + Duration::from_millis(250);
+    while Instant::now() < deadline {
+        let flags = unsafe { CGEventSourceFlagsState(COMBINED_SESSION_STATE) };
+        if flags & HELD_MASK == 0 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(12));
+    }
+}
 
 /// Fallback: press Cmd+C, read the clipboard (including HTML before restoring),
 /// then restore its previous text.
 pub fn selection_via_copy() -> Option<Copied> {
+    if !accessibility_granted(false) {
+        return None;
+    }
+    wait_for_modifiers_released();
     let mut clipboard = arboard::Clipboard::new().ok()?;
     let concealed_before = clipboard_concealed();
     let (saved, saved_html, saved_image) = if concealed_before {
@@ -418,9 +581,10 @@ pub fn selection_via_copy() -> Option<Copied> {
     };
     let before = clipboard_change();
 
-    let source = CGEventSource::new(CGEventSourceStateID::CombinedSessionState).ok()?;
+    let source = CGEventSource::new(CGEventSourceStateID::Private).ok()?;
+    let keycode = KEYCODE_C.load(Ordering::Relaxed);
     for down in [true, false] {
-        let event = CGEvent::new_keyboard_event(source.clone(), KEY_C, down).ok()?;
+        let event = CGEvent::new_keyboard_event(source.clone(), keycode, down).ok()?;
         event.set_flags(CGEventFlags::CGEventFlagCommand);
         event.post(CGEventTapLocation::HID);
     }
@@ -470,25 +634,54 @@ pub fn cursor_pos() -> (i32, i32) {
 
 static CURSOR_APP: std::sync::OnceLock<tauri::AppHandle> = std::sync::OnceLock::new();
 
-/// Best-effort global cursor recognition. Never use currentCursor: it describes
-/// our app, not the foreground app. Unavailable/placeholder images fail closed.
+/// Checks whether the pointer is over a text area: tries global cursor I-beam
+/// first and falls back to Accessibility hit-testing (`AXRole`/`AXSubrole`) for
+/// modern macOS where `currentSystemCursor` returns a 1×1 placeholder.
 pub fn cursor_is_text() -> bool {
-    if unsafe { msg_send![class!(NSThread), isMainThread] } {
-        return system_cursor_is_ibeam();
+    let ibeam = if unsafe { msg_send![class!(NSThread), isMainThread] } {
+        system_cursor_is_ibeam()
+    } else if let Some(app) = CURSOR_APP.get() {
+        let position = cursor_pos();
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        if app
+            .run_on_main_thread(move || {
+                let matched = cursor_pos() == position && system_cursor_is_ibeam();
+                let _ = tx.send(matched);
+            })
+            .is_ok()
+        {
+            rx.recv_timeout(Duration::from_millis(100)).unwrap_or(false) && cursor_pos() == position
+        } else {
+            false
+        }
+    } else {
+        false
+    };
+    if ibeam {
+        return true;
     }
-    let Some(app) = CURSOR_APP.get() else { return false };
-    let position = cursor_pos();
-    let (tx, rx) = std::sync::mpsc::sync_channel(1);
-    if app.run_on_main_thread(move || {
-        let matched = cursor_pos() == position && system_cursor_is_ibeam();
-        let _ = tx.send(matched);
-    }).is_err() {
+    ax_element_at_cursor_is_text()
+}
+
+fn ax_element_at_cursor_is_text() -> bool {
+    if !accessibility_granted(false) {
         return false;
     }
-    // Do not block the event consumer indefinitely if the UI is busy. Late
-    // results are discarded; only a bool ever crosses the thread boundary.
-    rx.recv_timeout(Duration::from_millis(100)).unwrap_or(false)
-        && cursor_pos() == position
+    let (x, y) = cursor_pos();
+    unsafe {
+        let system = AXUIElementCreateSystemWide();
+        let mut element: AXUIElementRef = ptr::null_mut();
+        let status = AXUIElementCopyElementAtPosition(system, x as f32, y as f32, &mut element);
+        CFRelease(system as CFTypeRef);
+        if status != kAXErrorSuccess || element.is_null() {
+            return false;
+        }
+        let role = copy_string_attribute(element, kAXRoleAttribute);
+        let subrole = copy_string_attribute(element, kAXSubroleAttribute);
+        let is_text = is_text_ax_role(role.as_deref(), subrole.as_deref());
+        CFRelease(element as CFTypeRef);
+        is_text
+    }
 }
 
 #[repr(C)]
@@ -530,17 +723,60 @@ fn system_cursor_is_ibeam() -> bool {
 }
 
 pub fn double_click_ms() -> u64 {
-    500
+    autoreleasepool(|_| unsafe {
+        let seconds: f64 = msg_send![class!(NSEvent), doubleClickInterval];
+        if seconds.is_finite() && seconds > 0.0 {
+            ((seconds * 1000.0).round() as u64).clamp(150, 1500)
+        } else {
+            500
+        }
+    })
 }
 
 /// Name of the application in front, lower-case, for example "safari".
+/// Prefers `NSWorkspace.frontmostApplication` so full-screen apps and Finder
+/// are identified accurately, then falls back to `front_window()`.
 pub fn foreground_app() -> Option<String> {
-    // front_window deliberately skips our overlays; use the actual active PID first.
     if foreground_handle() == std::process::id() as isize {
-        return std::env::current_exe().ok()
+        return std::env::current_exe()
+            .ok()
             .and_then(|path| path.file_name().map(|name| name.to_string_lossy().to_lowercase()));
     }
-    front_window().map(|(name, _)| name).filter(|name| !name.is_empty())
+    let from_workspace = autoreleasepool(|_| unsafe {
+        let workspace: *mut AnyObject = msg_send![class!(NSWorkspace), sharedWorkspace];
+        if workspace.is_null() {
+            return None;
+        }
+        let front: *mut AnyObject = msg_send![workspace, frontmostApplication];
+        if front.is_null() {
+            return None;
+        }
+        let name_obj: *mut AnyObject = msg_send![front, localizedName];
+        if !name_obj.is_null() {
+            let utf8: *const c_char = msg_send![name_obj, UTF8String];
+            if !utf8.is_null() {
+                let s = CStr::from_ptr(utf8).to_string_lossy().trim().to_lowercase();
+                if !s.is_empty() {
+                    return Some(s);
+                }
+            }
+        }
+        let url: *mut AnyObject = msg_send![front, executableURL];
+        if !url.is_null() {
+            let comp: *mut AnyObject = msg_send![url, lastPathComponent];
+            if !comp.is_null() {
+                let utf8: *const c_char = msg_send![comp, UTF8String];
+                if !utf8.is_null() {
+                    let s = CStr::from_ptr(utf8).to_string_lossy().trim().to_lowercase();
+                    if !s.is_empty() {
+                        return Some(s);
+                    }
+                }
+            }
+        }
+        None
+    });
+    from_workspace.or_else(|| front_window().map(|(name, _)| name).filter(|name| !name.is_empty()))
 }
 
 // -------------------------------------------------------------- mouse hook
@@ -557,50 +793,65 @@ fn accessibility_granted(prompt: bool) -> bool {
 }
 
 /// Listens to mouse buttons and the wheel with a listen-only event tap.
-/// Waits for the Accessibility permission, so granting it needs no restart.
+/// Waits for Accessibility and Input Monitoring permissions and retries if
+/// `CGEventTap::new` fails, so granting permission needs no restart.
 pub fn start_mouse_hook(tx: Sender<MouseEvent>) {
     std::thread::spawn(move || {
         if !accessibility_granted(true) {
             crate::log("mouse tap: waiting for the Accessibility permission");
-            while !accessibility_granted(false) {
-                std::thread::sleep(Duration::from_secs(2));
+        }
+        if unsafe { !CGPreflightListenEventAccess() } {
+            crate::log("mouse tap: requesting Input Monitoring permission");
+            unsafe {
+                let _ = CGRequestListenEventAccess();
             }
         }
-        let tap = CGEventTap::new(
-            CGEventTapLocation::HID,
-            CGEventTapPlacement::HeadInsertEventTap,
-            CGEventTapOptions::ListenOnly,
-            vec![
-                CGEventType::LeftMouseDown,
-                CGEventType::LeftMouseUp,
-                CGEventType::RightMouseDown,
-                CGEventType::ScrollWheel,
-            ],
-            move |_proxy, kind, event| {
-                let point = event.location();
-                let (x, y) = (point.x.round() as i32, point.y.round() as i32);
-                let mouse = match kind {
-                    CGEventType::LeftMouseDown => Some(MouseEvent::LeftDown { x, y }),
-                    CGEventType::LeftMouseUp => Some(MouseEvent::LeftUp { x, y }),
-                    CGEventType::RightMouseDown => Some(MouseEvent::OtherDown { x, y }),
-                    CGEventType::ScrollWheel => Some(MouseEvent::Wheel { x, y }),
-                    _ => None,
-                };
-                if let Some(mouse) = mouse {
-                    let _ = tx.send(mouse);
+        loop {
+            while !accessibility_granted(false) || unsafe { !CGPreflightListenEventAccess() } {
+                std::thread::sleep(Duration::from_secs(2));
+            }
+            let tx_cb = tx.clone();
+            let tap = CGEventTap::new(
+                CGEventTapLocation::HID,
+                CGEventTapPlacement::HeadInsertEventTap,
+                CGEventTapOptions::ListenOnly,
+                vec![
+                    CGEventType::LeftMouseDown,
+                    CGEventType::LeftMouseUp,
+                    CGEventType::RightMouseDown,
+                    CGEventType::ScrollWheel,
+                ],
+                move |_proxy, kind, event| {
+                    let point = event.location();
+                    let (x, y) = (point.x.round() as i32, point.y.round() as i32);
+                    let mouse = match kind {
+                        CGEventType::LeftMouseDown => Some(MouseEvent::LeftDown { x, y }),
+                        CGEventType::LeftMouseUp => Some(MouseEvent::LeftUp { x, y }),
+                        CGEventType::RightMouseDown => Some(MouseEvent::OtherDown { x, y }),
+                        CGEventType::ScrollWheel => Some(MouseEvent::Wheel { x, y }),
+                        _ => None,
+                    };
+                    if let Some(mouse) = mouse {
+                        let _ = tx_cb.send(mouse);
+                    }
+                    CallbackResult::Keep
+                },
+            );
+            match tap {
+                Ok(tap) => unsafe {
+                    if let Ok(source) = tap.mach_port().create_runloop_source(0) {
+                        crate::log("mouse tap: active");
+                        CFRunLoop::get_current().add_source(&source, kCFRunLoopCommonModes);
+                        tap.enable();
+                        CFRunLoop::run_current();
+                        break;
+                    }
+                },
+                Err(()) => {
+                    crate::log("mouse tap: could not be created, retrying in 3s");
+                    std::thread::sleep(Duration::from_secs(3));
                 }
-                CallbackResult::Keep
-            },
-        );
-        match tap {
-            Ok(tap) => unsafe {
-                if let Ok(source) = tap.mach_port().create_runloop_source(0) {
-                    CFRunLoop::get_current().add_source(&source, kCFRunLoopCommonModes);
-                    tap.enable();
-                    CFRunLoop::run_current();
-                }
-            },
-            Err(()) => crate::log("mouse tap: could not be created"),
+            }
         }
     });
 }
@@ -612,6 +863,7 @@ pub fn prepare_overlay(window: &tauri::WebviewWindow) {
     let _ = CURSOR_APP.set(window.app_handle().clone());
     let configured = window.clone();
     let _ = window.run_on_main_thread(move || {
+        refresh_keycodes_on_main_thread();
         if let Ok(handle) = configured.ns_window() {
             if !handle.is_null() {
                 // NSWindowCollectionBehaviorCanJoinAllSpaces (1 << 0)
@@ -714,6 +966,8 @@ unsafe extern "C" {
     fn CGRectMakeWithDictionaryRepresentation(dictionary: CFDictionaryRef, rect: *mut CGRect) -> bool;
     fn CGPreflightScreenCaptureAccess() -> bool;
     fn CGRequestScreenCaptureAccess() -> bool;
+    fn CGPreflightListenEventAccess() -> bool;
+    fn CGRequestListenEventAccess() -> bool;
     static kCGWindowLayer: CFStringRef;
     static kCGWindowOwnerPID: CFStringRef;
     static kCGWindowOwnerName: CFStringRef;
@@ -1302,13 +1556,15 @@ pub fn send_paste() {
         crate::log("clipboard: auto-paste requires Accessibility permission; paste left to user");
         return;
     }
-    let Ok(source) = CGEventSource::new(CGEventSourceStateID::CombinedSessionState) else {
+    wait_for_modifiers_released();
+    let Ok(source) = CGEventSource::new(CGEventSourceStateID::Private) else {
         crate::log("clipboard: failed to create CGEventSource for paste");
         return;
     };
+    let keycode = KEYCODE_V.load(Ordering::Relaxed);
     if let (Ok(down), Ok(up)) = (
-        CGEvent::new_keyboard_event(source.clone(), KEY_V, true),
-        CGEvent::new_keyboard_event(source, KEY_V, false),
+        CGEvent::new_keyboard_event(source.clone(), keycode, true),
+        CGEvent::new_keyboard_event(source, keycode, false),
     ) {
         down.set_flags(CGEventFlags::CGEventFlagCommand);
         up.set_flags(CGEventFlags::CGEventFlagCommand);
@@ -1459,6 +1715,20 @@ mod tests {
         assert_eq!(pick_screen_for_point(&screens, 800, -500).unwrap().scale, 1.0);
         assert_eq!(pick_screen_for_rect(&screens, Rect { left: -200, top: 100, right: 800, bottom: 500 }).unwrap().scale, 2.0);
         assert_eq!(pick_screen_for_rect(&screens, Rect { left: -900, top: 100, right: 100, bottom: 500 }).unwrap().scale, 1.0);
+    }
+
+    #[test]
+    fn ax_role_and_secure_field_helpers() {
+        assert!(is_secure_subrole(Some("AXSecureTextField")));
+        assert!(!is_secure_subrole(Some("AXSearchField")));
+        assert!(!is_secure_subrole(None));
+
+        assert!(is_text_ax_role(Some("AXTextArea"), None));
+        assert!(is_text_ax_role(Some("AXWebArea"), None));
+        assert!(is_text_ax_role(Some("AXStaticText"), None));
+        assert!(!is_text_ax_role(Some("AXTextField"), Some("AXSecureTextField")));
+        assert!(!is_text_ax_role(Some("AXWindow"), None));
+        assert!(!is_text_ax_role(Some("AXSlider"), None));
     }
 }
 

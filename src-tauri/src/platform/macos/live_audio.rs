@@ -321,6 +321,19 @@ fn output_class() -> Option<&'static AnyClass> {
     })
 }
 
+pub(super) fn speech_authorized() -> bool {
+    if !available() {
+        return false;
+    }
+    autoreleasepool(|_| unsafe {
+        let Some(cls) = AnyClass::get(c"SFSpeechRecognizer") else {
+            return false;
+        };
+        let status: isize = msg_send![cls, authorizationStatus];
+        status == 3
+    })
+}
+
 fn ensure_speech_permission() -> anyhow::Result<()> {
     unsafe {
         let cls = AnyClass::get(c"SFSpeechRecognizer").ok_or_else(|| anyhow::anyhow!("{}", crate::ui_format!("Thiếu Speech.framework", "Speech.framework is missing")))?;
