@@ -50,8 +50,14 @@
     "shortDescription": "Bôi đen để dịch ở mọi ứng dụng",
     "longDescription": "Swipelate dịch văn bản bạn bôi đen ở bất kỳ ứng dụng nào và hiện bản dịch ngay tại chỗ. Dịch online, offline và OCR.",
     "homepage": "https://swipelate.com/",
+    "resources": {
+      "resources/en.lproj/InfoPlist.strings": "en.lproj/InfoPlist.strings",
+      "resources/vi.lproj/InfoPlist.strings": "vi.lproj/InfoPlist.strings"
+    },
     "macOS": {
       "signingIdentity": "-",
+      "entitlements": "entitlements.plist",
+      "hardenedRuntime": true,
       "minimumSystemVersion": "11.0"
     },
     "windows": {

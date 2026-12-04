@@ -255,6 +255,21 @@
       </ul>
       <p data-i18n="doc-p-clip-win">Trên Windows tính năng này tắt sẵn vì đã có <kbd>Win</kbd>+<kbd>V</kbd>; muốn dùng thì đặt phím tắt ở <em>Cài đặt → Chung</em>. Ở ô phím tắt, nhấn <kbd>Backspace</kbd> để tắt hẳn bảng clipboard (ứng dụng khi đó không theo dõi clipboard nữa).</p>
 
+      <h2 id="macos-shortcuts">Tích hợp macOS: Services &amp; Apple Shortcuts</h2>
+      <p>Trên macOS, bạn có thể gọi Swipelate từ menu chuột phải hệ thống hoặc tự động hoá qua <strong>Apple Shortcuts</strong>, <strong>Raycast</strong> và <strong>Spotlight</strong>:</p>
+      <ul>
+        <li><strong>Menu Services:</strong> Bôi đen văn bản trong Safari, Notes, Mail hoặc TextEdit → chuột phải → <em>Services</em> → <strong>Translate with Swipelate</strong> hoặc <strong>Polish with Swipelate</strong> (hoạt động cả khi tắt tự hiện biểu tượng).</li>
+        <li><strong>URL scheme <code>swipelate://</code>:</strong>
+          <ul>
+            <li><code>swipelate://translate?text=hello%20world</code> — mở popup dịch ngay chuỗi văn bản.</li>
+            <li><code>swipelate://polish?text=I%20goes%20home</code> — mở tab Trau chuốt cho chuỗi văn bản.</li>
+            <li><code>swipelate://ocr</code> — bật quét vùng màn hình (OCR).</li>
+            <li><code>swipelate://clipboard</code> — mở hoặc đóng bảng clipboard.</li>
+            <li><code>swipelate://settings</code> — mở cửa sổ Cài đặt.</li>
+          </ul>
+        </li>
+      </ul>
+
       <h2 id="tu-dien" data-i18n="doc-h2-dict">Từ điển</h2>
       <p data-i18n="doc-p-dict-1">Khi bạn tra một từ tiếng Anh và đang có mạng, popup hiện nghĩa tiếng Việt theo từ loại, phiên âm và định nghĩa tiếng Anh lấy từ Free Dictionary API. Hai nút Cambridge và Oxford mở mục từ tương ứng trong trình duyệt.</p>
       <p data-i18n="doc-p-dict-2">Nếu bạn có tài khoản Oxford Dictionaries API, nhập <code>app_id</code> và <code>app_key</code> trong Cài đặt để lấy định nghĩa từ Oxford. Cambridge không cung cấp API công khai nên ứng dụng chỉ mở trang web của họ.</p>

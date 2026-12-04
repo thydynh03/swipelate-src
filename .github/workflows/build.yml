@@ -61,6 +61,13 @@ jobs:
       - run: pnpm build
       - run: cargo test
         working-directory: src-tauri
+      - name: Validate macOS Info.plist and entitlements
+        if: runner.os == 'macOS'
+        run: |
+          plutil -lint src-tauri/Info.plist
+          plutil -lint src-tauri/entitlements.plist
+          plutil -lint src-tauri/resources/en.lproj/InfoPlist.strings
+          plutil -lint src-tauri/resources/vi.lproj/InfoPlist.strings
 
   macos-release:
     needs: changes
