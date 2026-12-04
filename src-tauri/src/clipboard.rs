@@ -427,8 +427,7 @@ pub fn toggle(app: &AppHandle) {
     let top = area.top + ((area.bottom - area.top - height) / 3).max(0);
     platform::set_window_pos(&window, left, top);
     let _ = app.emit_to(LABEL, "clipboard-open", ());
-    let _ = window.show();
-    let _ = window.set_focus();
+    platform::show_clipboard_window(&window);
     log("clipboard: board opened");
 }
 

@@ -345,26 +345,17 @@ export default function Vocab({ lang = "vi" }: { lang?: AppLanguage }) {
 
   const exportCsv = attempt(async () => {
     const csv = await invoke<string>("vocab_export_csv");
-    const content = csv.startsWith("\uFEFF") ? csv : `\uFEFF${csv}`;
-    const blob = new Blob([content], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `swipelate-vocab-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    const filename = `swipelate-vocab-${new Date().toISOString().slice(0, 10)}.csv`;
+    const saved = await invoke<string | null>("vocab_save_export", { filename, content: csv });
+    if (!saved) return;
     setNote(t.vocab_message_3(cards.length));
   });
 
   const exportJson = attempt(async () => {
     const json = JSON.stringify(cards, null, 2);
-    const blob = new Blob([json], { type: "application/json;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `swipelate-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    const filename = `swipelate-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    const saved = await invoke<string | null>("vocab_save_export", { filename, content: json });
+    if (!saved) return;
     setNote(t.vocab_message_4(cards.length));
   });
 

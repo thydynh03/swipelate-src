@@ -5,6 +5,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import Capture from "./Capture";
 import Clipboard from "./Clipboard";
+import { IS_MAC } from "./hotkey";
 import Popup from "./Popup";
 import Settings from "./Settings";
 import UpdatePrompt from "./UpdatePrompt";
@@ -15,6 +16,7 @@ import type { Settings as Config } from "./types";
 // and the offer of a new version.
 const label = getCurrentWebviewWindow().label;
 document.documentElement.dataset.window = label;
+if (IS_MAC) document.documentElement.classList.add("mac");
 
 // Light or dark from the settings; "system" leaves it to the system.
 // Apply cached theme synchronously first so the window never flashes white before IPC resolves.
