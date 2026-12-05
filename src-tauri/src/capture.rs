@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use futures_util::StreamExt;
 use parking_lot::Mutex;
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
 use crate::platform::{self, Rect};
 use crate::settings::Settings;
@@ -19,11 +19,41 @@ use crate::{log, popup};
 
 pub const LABEL: &str = "capture";
 
-/// Top-left corner (physical pixels) of the monitor the overlay covers.
+/// Top-left corner of the monitor the overlay covers (physical pixels on Windows,
+/// CoreGraphics global logical points on macOS).
 static ORIGIN: Mutex<(i32, i32)> = Mutex::new((0, 0));
 
 /// The monitor the overlay covers.
 static SCREEN: Mutex<Rect> = Mutex::new(Rect { left: 0, top: 0, right: 0, bottom: 0 });
+
+/// Backing scale factor of the monitor the overlay currently covers.
+static SCREEN_SCALE: Mutex<f64> = Mutex::new(1.0);
+
+#[cfg(target_os = "macos")]
+fn from_overlay_px(v: i32, scale: f64) -> i32 {
+    (v as f64 / scale.max(1.0)).round() as i32
+}
+
+#[cfg(not(target_os = "macos"))]
+fn from_overlay_px(v: i32, _scale: f64) -> i32 {
+    v
+}
+
+#[cfg(target_os = "macos")]
+fn scale_translated(mut item: Translated, scale: f64) -> Translated {
+    let s = scale.max(1.0);
+    item.x = (item.x as f64 * s).round() as i32;
+    item.y = (item.y as f64 * s).round() as i32;
+    item.width = (item.width as f64 * s).round() as i32;
+    item.height = (item.height as f64 * s).round() as i32;
+    item.line_height = (item.line_height as f64 * s).round() as i32;
+    item
+}
+
+#[cfg(not(target_os = "macos"))]
+fn scale_translated(item: Translated, _scale: f64) -> Translated {
+    item
+}
 
 pub fn create_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     tauri::WebviewWindowBuilder::new(app, LABEL, tauri::WebviewUrl::App("index.html".into()))
@@ -44,9 +74,13 @@ pub fn start(app: &AppHandle) {
     let Some(window) = app.get_webview_window(LABEL) else { return };
     popup::hide(app);
     end_live(app);
+    if let Err(error) = platform::screen_access_check() {
+        popup::show_error(app, &crate::ui_format!("OCR lỗi: {error}", "OCR error: {error}"), None);
+        return;
+    }
     SESSION.fetch_add(1, Ordering::SeqCst);
-    let Some(screen) = monitor_rect(app) else { return };
-    cover(&window, screen);
+    let Some((screen, scale)) = monitor_rect(app) else { return };
+    cover(&window, screen, scale);
     let _ = app.emit_to(LABEL, "capture-start", ());
     let _ = window.show();
     let _ = window.set_focus();
@@ -68,8 +102,15 @@ pub fn capture_cancel(app: AppHandle) {
 pub fn capture_region(app: AppHandle, x: i32, y: i32, width: i32, height: i32) {
     capture_cancel(app.clone());
     let (ox, oy) = *ORIGIN.lock();
-    let rect = Rect { left: ox + x, top: oy + y, right: ox + x + width, bottom: oy + y + height };
-    if width < 8 || height < 8 {
+    let scale = *SCREEN_SCALE.lock();
+    let (lx, ly, lw, lh) = (
+        from_overlay_px(x, scale),
+        from_overlay_px(y, scale),
+        from_overlay_px(width, scale),
+        from_overlay_px(height, scale),
+    );
+    let rect = Rect { left: ox + lx, top: oy + ly, right: ox + lx + lw, bottom: oy + ly + lh };
+    if lw < 4 || lh < 4 {
         return;
     }
     std::thread::spawn(move || {
@@ -182,21 +223,10 @@ pub fn paragraphs(lines: Vec<(Rect, String)>) -> Vec<Block> {
     blocks
 }
 
-/// The monitor under the pointer.
-fn monitor_rect(app: &AppHandle) -> Option<Rect> {
+/// The monitor under the pointer, with its backing scale factor.
+fn monitor_rect(app: &AppHandle) -> Option<(Rect, f64)> {
     let (x, y) = platform::cursor_pos();
-    let monitor = app
-        .monitor_from_point(x as f64, y as f64)
-        .ok()
-        .flatten()
-        .or_else(|| app.primary_monitor().ok().flatten())?;
-    let (position, size) = (*monitor.position(), *monitor.size());
-    Some(Rect {
-        left: position.x,
-        top: position.y,
-        right: position.x + size.width as i32,
-        bottom: position.y + size.height as i32,
-    })
+    platform::monitor_full_at(app, x, y)
 }
 
 /// The active window, clipped to `screen`; the whole screen otherwise.
@@ -212,12 +242,11 @@ fn target_in(screen: Rect) -> Rect {
         .unwrap_or(screen)
 }
 
-fn cover(window: &WebviewWindow, screen: Rect) {
+fn cover(window: &WebviewWindow, screen: Rect, scale: f64) {
     *ORIGIN.lock() = (screen.left, screen.top);
     *SCREEN.lock() = screen;
-    let _ = window.set_position(PhysicalPosition::new(screen.left, screen.top));
-    let size = PhysicalSize::new((screen.right - screen.left) as u32, (screen.bottom - screen.top) as u32);
-    let _ = window.set_size(size);
+    *SCREEN_SCALE.lock() = scale;
+    platform::set_window_bounds(window, screen);
 }
 
 /// The paragraphs of `target` worth translating: those with words that are
@@ -291,7 +320,11 @@ pub fn start_window(app: &AppHandle) {
     let Some(window) = app.get_webview_window(LABEL) else { return };
     popup::hide(app);
     end_live(app);
-    let Some(screen) = monitor_rect(app) else { return };
+    if let Err(error) = platform::screen_access_check() {
+        popup::show_error(app, &crate::ui_format!("OCR lỗi: {error}", "OCR error: {error}"), None);
+        return;
+    }
+    let Some((screen, scale)) = monitor_rect(app) else { return };
     let target = target_in(screen);
 
     let session = SESSION.fetch_add(1, Ordering::SeqCst) + 1;
@@ -313,7 +346,7 @@ pub fn start_window(app: &AppHandle) {
         if SESSION.load(Ordering::SeqCst) != session {
             return;
         }
-        cover(&window, screen);
+        cover(&window, screen, scale);
         let _ = app.emit_to(LABEL, "window-start", blocks.len());
         let _ = window.show();
         let _ = window.set_focus();
@@ -322,7 +355,7 @@ pub fn start_window(app: &AppHandle) {
         let texts = blocks.iter().map(|block| block.text.clone()).collect();
         tauri::async_runtime::block_on(translate_each(&settings, &models, texts, session, |index, text| {
             if let Some(payload) = translated(&blocks[index], &text, dx, dy) {
-                let _ = app.emit_to(LABEL, "window-block", payload);
+                let _ = app.emit_to(LABEL, "window-block", scale_translated(payload, scale));
             }
         }));
         if SESSION.load(Ordering::SeqCst) == session {
@@ -406,9 +439,13 @@ pub fn toggle_live(app: &AppHandle) {
     crate::remember_app();
     let Some(window) = app.get_webview_window(LABEL) else { return };
     popup::hide(app);
+    if let Err(error) = platform::screen_access_check() {
+        popup::show_error(app, &crate::ui_format!("OCR lỗi: {error}", "OCR error: {error}"), None);
+        return;
+    }
     SESSION.fetch_add(1, Ordering::SeqCst);
-    let Some(screen) = monitor_rect(app) else { return };
-    cover(&window, screen);
+    let Some((screen, scale)) = monitor_rect(app) else { return };
+    cover(&window, screen, scale);
     CHOOSING.store(true, Ordering::SeqCst);
     // The connection is opened while the user chooses.
     crate::engine::warm(&app.state::<crate::AppState>().settings.read());
@@ -433,9 +470,16 @@ pub fn live_begin(app: AppHandle, region: Option<[i32; 4]>) {
     }
     let Some(window) = app.get_webview_window(LABEL) else { return };
     let screen = *SCREEN.lock();
+    let scale = *SCREEN_SCALE.lock();
     let target = match region {
         Some([x, y, width, height]) if width >= 24 && height >= 12 => {
-            Rect { left: screen.left + x, top: screen.top + y, right: screen.left + x + width, bottom: screen.top + y + height }
+            let (lx, ly, lw, lh) = (
+                from_overlay_px(x, scale),
+                from_overlay_px(y, scale),
+                from_overlay_px(width, scale),
+                from_overlay_px(height, scale),
+            );
+            Rect { left: screen.left + lx, top: screen.top + ly, right: screen.left + lx + lw, bottom: screen.top + ly + lh }
         }
         Some(_) => {
             let _ = window.hide();
@@ -934,7 +978,9 @@ fn listen(app: AppHandle, session: u64, screen: Rect) {
                 let text = frame.first().map(|block| block.text.as_str()).unwrap_or("");
                 log(format!("listen: showing {} chars, {} ms after the captions changed", text.chars().count(), changed.elapsed().as_millis()));
             }
-            let _ = app.emit_to(LABEL, "live-frame", frame.clone());
+            let scale = *SCREEN_SCALE.lock();
+            let scaled: Vec<Translated> = frame.iter().cloned().map(|t| scale_translated(t, scale)).collect();
+            let _ = app.emit_to(LABEL, "live-frame", scaled);
             shown = Some(frame);
         }
     }
@@ -1077,8 +1123,10 @@ fn backdrop(picture: &(Vec<u8>, i32, i32), rect: Rect) -> Option<String> {
 fn follow(app: AppHandle, session: u64, screen: Rect, target: Rect) {
     let models = crate::engine::offline::models_dir(&app);
     let cache = Arc::new(Mutex::new(HashMap::new()));
+    let scale = *SCREEN_SCALE.lock();
     let watched = watch(session, screen, target, &models, &cache, || crate::effective(&app), |frame| {
-        let _ = app.emit_to(LABEL, "live-frame", frame);
+        let scaled: Vec<Translated> = frame.into_iter().map(|t| scale_translated(t, scale)).collect();
+        let _ = app.emit_to(LABEL, "live-frame", scaled);
     });
     if let Err(error) = watched {
         // Atomically claim teardown for `session` so a newer session cannot be stopped.
