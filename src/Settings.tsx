@@ -109,7 +109,15 @@ function About({
       <p className="help">{t.send_computer_name_help}</p>
 
       {store ? (
-        <p className="help">{t.store_notice}</p>
+        <div className="update">
+          <p className="help">{t.store_notice}</p>
+          <button onClick={async () => {
+            setStatus("");
+            try { await openUrl("ms-windows-store://pdp/?ProductId=9NWX2CTRQ2RX"); }
+            catch { setStatus(t.store_open_failed); }
+          }}>{t.open_store}</button>
+          {status && <p className="help" role="status">{status}</p>}
+        </div>
       ) : (
         <div className="update">
           {update?.available ? (
