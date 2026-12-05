@@ -40,7 +40,7 @@ After reloading during an uncertain result, inspect audit history before repeati
 Audit records contain session-hash actor, timestamp, reason, action and old/new
 expiry; all actions, including refund notes, are appended.
 
-**Thanh toán** lists payments by status and summarizes paid VND revenue by the
+**Thanh toán** lists payments by status, user refund requests (`refund_requests`, additive migration `server/refund-requests.sql`) with uploaded bank QR preview and status updates (`pending` / `approved` / `completed` / `rejected`), and summarizes paid VND revenue by the
 UTC month of `paid_at`. Pending/non-VND payments are excluded from revenue.
 **Ghi chú hoàn tiền** records a note against the payment and user only. It does
 not change payment status, subtract revenue, revoke Pro or call a PayOS refund.
@@ -80,9 +80,11 @@ Then perform an authorized owner test and inspect the health timestamp/category.
 
 ## Before charging customers
 
-- Confirm `PAYOS_CLIENT_ID`, `PAYOS_API_KEY`, `PAYOS_CHECKSUM_KEY` are correctly
-  configured as secrets on the same Worker, and verify signed payment webhooks
-  and reconciliation with an owner-approved test payment.
+- Confirm `SEPAY_BANK`, `SEPAY_ACCOUNT`, `SEPAY_HOLDER` in `server/wrangler.toml`
+  and `SEPAY_WEBHOOK_SECRET` as a Worker secret (`npx wrangler secret put SEPAY_WEBHOOK_SECRET`),
+  then register `https://quick-translate-stats.request-desk.workers.dev/billing/sepay-webhook`
+  in SePay (`my.sepay.vn/webhooks`) with API Key auth matching `SEPAY_WEBHOOK_SECRET`.
+  (Legacy PayOS keys `PAYOS_*` remain supported if `SEPAY_WEBHOOK_SECRET` is not set or `PAYMENT_PROVIDER="payos"`.)
 - Confirm prices in `server/src/billing.js` (`PLANS`): month 39,000 VND,
   year 390,000 VND, top-up 15,000 VND for 1,000 calls; ensure checkout and public
   pricing agree. Administrative grants do not create revenue or paid orders.

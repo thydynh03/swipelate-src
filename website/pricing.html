@@ -101,6 +101,70 @@
       <h1 data-i18n="price-title">Giá</h1>
       <p data-i18n="price-lead">Dịch luôn miễn phí. Bạn chỉ trả tiền nếu muốn AI viết lại câu chữ theo giọng mà không phải tự gắn key.</p>
       <p class="pay-status" id="pay-status" hidden data-i18n="price-status"></p>
+      <section class="sepay-panel" id="sepay-panel" hidden aria-live="polite">
+        <div class="sepay-head">
+          <div>
+            <p class="sepay-kicker" data-i18n="sepay-kicker">Chuyển khoản VietQR · SePay</p>
+            <h2 id="sepay-title" data-i18n="sepay-title">Quét mã QR để thanh toán</h2>
+          </div>
+          <span class="sepay-badge" id="sepay-badge" data-i18n="sepay-waiting-badge">Đang chờ chuyển khoản</span>
+        </div>
+        <div class="sepay-grid" id="sepay-body">
+          <div class="sepay-qr-col">
+            <div class="sepay-qr-wrap">
+              <img id="sepay-qr" src="" alt="VietQR" width="260" height="260" decoding="async" hidden>
+            </div>
+            <p class="sepay-qr-hint" data-i18n="sepay-qr-hint">Mở app ngân hàng bất kỳ và quét mã VietQR. Số tiền và nội dung đã được điền sẵn.</p>
+          </div>
+          <div class="sepay-info">
+            <dl class="sepay-facts">
+              <div>
+                <dt data-i18n="sepay-plan-label">Gói</dt>
+                <dd id="sepay-plan">—</dd>
+              </div>
+              <div>
+                <dt data-i18n="sepay-bank-label">Ngân hàng</dt>
+                <dd id="sepay-bank">—</dd>
+              </div>
+              <div>
+                <dt data-i18n="sepay-account-label">Số tài khoản</dt>
+                <dd class="sepay-copy-row">
+                  <span id="sepay-account">—</span>
+                  <button class="sepay-copy" type="button" data-copy="account" data-i18n="sepay-copy">Sao chép</button>
+                </dd>
+              </div>
+              <div>
+                <dt data-i18n="sepay-holder-label">Chủ tài khoản</dt>
+                <dd id="sepay-holder">—</dd>
+              </div>
+              <div>
+                <dt data-i18n="sepay-amount-label">Số tiền</dt>
+                <dd class="sepay-copy-row">
+                  <strong id="sepay-amount">—</strong>
+                  <button class="sepay-copy" type="button" data-copy="amount" data-i18n="sepay-copy">Sao chép</button>
+                </dd>
+              </div>
+              <div>
+                <dt data-i18n="sepay-memo-label">Nội dung chuyển khoản</dt>
+                <dd class="sepay-copy-row">
+                  <code class="sepay-code" id="sepay-code">—</code>
+                  <button class="sepay-copy" type="button" data-copy="code" data-i18n="sepay-copy">Sao chép</button>
+                </dd>
+              </div>
+            </dl>
+            <p class="sepay-warn" data-i18n="sepay-warn">Giữ nguyên đúng số tiền và nội dung chuyển khoản để hệ thống tự động kích hoạt sau vài giây.</p>
+            <div class="sepay-actions">
+              <button class="btn small" id="sepay-check" type="button" data-i18n="sepay-check">Kiểm tra thanh toán</button>
+              <span class="sepay-note" id="sepay-note" data-i18n="sepay-auto-note">Tự động kiểm tra mỗi 4 giây…</span>
+            </div>
+          </div>
+        </div>
+        <div class="sepay-done" id="sepay-done" hidden>
+          <p class="sepay-done-title" data-i18n="sepay-done-title">Đã nhận thanh toán!</p>
+          <p data-i18n="price-paid">Đã nhận thanh toán. Mở app → Cài đặt → Tài khoản và bấm Làm mới để dùng Pro.</p>
+        </div>
+        <p class="sepay-error" id="sepay-error" hidden role="alert"></p>
+      </section>
       <div class="plans-grid">
         <section class="plan">
       <h2 data-i18n="price-free-name">Miễn phí</h2>
@@ -120,7 +184,7 @@
         </section>
       </div>
       <h2 data-i18n="price-buy-title">Mua Pro thế nào</h2>
-      <p data-i18n="price-buy-p">Trong app, mở <strong>Cài đặt → Tài khoản</strong>, đăng nhập bằng email (mã 6 số, không mật khẩu), rồi bấm <strong>1 tháng</strong> hoặc <strong>1 năm</strong>. Trang thanh toán PayOS mở trong trình duyệt: quét mã VietQR bằng app ngân hàng. Thanh toán xong, bấm <strong>Làm mới</strong> trong app.</p>
+      <p data-i18n="price-buy-p">Trong app, mở <strong>Cài đặt → Tài khoản</strong>, đăng nhập bằng email (mã 6 số, không mật khẩu), rồi bấm <strong>1 tháng</strong> hoặc <strong>1 năm</strong>. Trang thanh toán mở trong trình duyệt: quét mã VietQR bằng app ngân hàng (xác nhận tự động qua SePay). Thanh toán xong, bấm <strong>Làm mới</strong> trong app.</p>
       <p data-i18n="price-buy-p2">Không tự gia hạn: hết hạn thì app quay về gói Miễn phí. Mua thêm trước hạn thì thời gian được cộng nối. Xem <a href="terms.html">điều khoản sử dụng</a> và <a href="privacy.html">quyền riêng tư</a>.</p>
     </main>
   </div>

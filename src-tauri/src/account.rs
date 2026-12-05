@@ -119,15 +119,79 @@ pub async fn account_redeem(app: AppHandle, window: tauri::WebviewWindow, code: 
     pro::redeem(&token, &code, &ui).await.map_err(|e| e.to_string())
 }
 
-/// Opens the payment page for `plan` ("month", "year" or "topup") in the browser.
+/// Starts checkout for `plan` ("month", "year" or "topup").
+/// For SePay, returns full transfer details + base64 QR data URL for in-app payment
+/// (leaving `qr_data_url` empty on image fetch failure so the UI offers a browser fallback).
+/// For legacy PayOS, opens the checkout URL in the default browser.
 #[tauri::command]
-pub async fn account_checkout(app: AppHandle, window: tauri::WebviewWindow, plan: String) -> Result<(), String> {
+pub async fn account_checkout(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    plan: String,
+) -> Result<pro::CheckoutSession, String> {
     crate::require_window(&window, &["main"])?;
     let token = token(&app)?;
     let ui = ui(&app);
-    let url = pro::checkout(&token, &plan, &ui).await.map_err(|e| e.to_string())?;
+    let mut session = pro::checkout_session(&token, &plan, &ui).await.map_err(|e| e.to_string())?;
+    session.url = validate_checkout_url(&session.url, &ui)?;
+    if session.provider == "sepay" {
+        if !session.qr_url.is_empty() {
+            match pro::fetch_qr_data_url(&session.qr_url, &ui).await {
+                Ok(data_url) => session.qr_data_url = data_url,
+                Err(error) => crate::log(format!("qr fetch: {}", crate::safe_error(error.as_ref()))),
+            }
+        }
+        return Ok(session);
+    }
+    app.opener().open_url(&session.url, None::<&str>).map_err(|e| e.to_string())?;
+    Ok(session)
+}
+
+/// Retries loading a VietQR image as a `data:image/...;base64,...` URI.
+#[tauri::command]
+pub async fn account_fetch_qr(app: AppHandle, window: tauri::WebviewWindow, qr_url: String) -> Result<String, String> {
+    crate::require_window(&window, &["main"])?;
+    pro::fetch_qr_data_url(&qr_url, &ui(&app)).await.map_err(|e| e.to_string())
+}
+
+/// Polls public SePay order status (`pending` / `paid`).
+#[tauri::command]
+pub async fn account_order_status(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    order_code: String,
+) -> Result<pro::OrderStatus, String> {
+    crate::require_window(&window, &["main"])?;
+    pro::order_status(&order_code, &ui(&app)).await.map_err(|e| e.to_string())
+}
+
+/// Opens a validated HTTPS checkout URL in the user's default browser (fallback if QR cannot display).
+#[tauri::command]
+pub async fn account_open_checkout_url(app: AppHandle, window: tauri::WebviewWindow, url: String) -> Result<(), String> {
+    crate::require_window(&window, &["main"])?;
+    let ui = ui(&app);
     let url = validate_checkout_url(&url, &ui)?;
     app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
+}
+
+/// Lists the signed-in user's paid orders and refund requests.
+#[tauri::command]
+pub async fn account_my_payments(app: AppHandle, window: tauri::WebviewWindow) -> Result<pro::MyPayments, String> {
+    crate::require_window(&window, &["main"])?;
+    let token = token(&app)?;
+    pro::my_payments(&token, &ui(&app)).await.map_err(|e| e.to_string())
+}
+
+/// Submits a refund request to the server (notifies admin email + shows on admin dashboard).
+#[tauri::command]
+pub async fn account_request_refund(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    input: pro::RefundRequestInput,
+) -> Result<pro::RefundRequestItem, String> {
+    crate::require_window(&window, &["main"])?;
+    let token = token(&app)?;
+    pro::request_refund(&token, &input, &ui(&app)).await.map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

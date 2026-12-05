@@ -7,6 +7,7 @@
 import { DEVICE_ID_RE, clientNetwork, json, randomToken, readJson, sameText, sha256 } from "./util.js";
 import { MONTHLY_LIMIT, PRICE, month } from "./quota.js";
 import { logDays } from "./retention.js";
+import { missingTable } from "./plans.js";
 
 const SESSION_TTL = 12 * 3600 * 1000;
 const NETWORK_TRIES = { max: 5, window: 15 * 60 * 1000 };
@@ -83,6 +84,13 @@ export async function overview(request, env) {
     env.DB.prepare("SELECT COUNT(*) AS n, COUNT(DISTINCT user_id) AS users FROM redemptions"),
     env.DB.prepare("SELECT COUNT(*) AS n FROM contact_messages WHERE status = 'new'"),
   ]);
+  let refundPending = 0;
+  try {
+    const row = await env.DB.prepare("SELECT COUNT(*) AS n FROM refund_requests WHERE status = 'pending'").first();
+    refundPending = row?.n ?? 0;
+  } catch (error) {
+    if (!missingTable(error)) throw error;
+  }
   const u = usage.results[0] ?? {};
   const cost = ((u.input ?? 0) * PRICE.input + (u.output ?? 0) * PRICE.output) / 1e6;
   return json({
@@ -104,6 +112,7 @@ export async function overview(request, env) {
     redemptions: promos.results[0]?.n ?? 0,
     redeemers: promos.results[0]?.users ?? 0,
     contact_new: contact.results[0]?.n ?? 0,
+    refund_pending: refundPending,
   });
 }
 

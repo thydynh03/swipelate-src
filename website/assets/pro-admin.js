@@ -3,7 +3,7 @@
   const T = (text, ...args) => window.adminText?.(text, ...args) || text.replace(/\{(\d+)\}/g, (_, i) => String(args[i] ?? ""));
   const $ = id => document.getElementById(id);
   const apiRoot = (window.QT_STATS_URL || '').replace(/\/$/, '');
-  let userPage = 1, paymentPage = 1, auditPage = 1, pending = null;
+  let userPage = 1, paymentPage = 1, refundPage = 1, auditPage = 1, pending = null;
   const date = value => value ? new Date(value).toLocaleString(window.SwipelateI18n?.getActiveLang() === 'en' ? 'en-US' : 'vi-VN') : '—';
   const money = value => Number(value || 0).toLocaleString(window.SwipelateI18n?.getActiveLang() === 'en' ? 'en-US' : 'vi-VN') + ' ₫';
   const node = (tag, value) => { const e = document.createElement(tag); e.textContent = String(value ?? ''); return e; };
@@ -150,6 +150,123 @@
     }
     window.SwipelateAdmin?.reportProState?.(patch);
   }
+  const SAFE_QR_RE = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/;
+  let cachedRefundsData = null;
+  function refundStatusLabel(status) {
+    const map = {
+      pending: T('Chờ xử lý'),
+      approved: T('Đã duyệt'),
+      completed: T('Đã hoàn tiền'),
+      rejected: T('Từ chối'),
+    };
+    return map[status] || status || '—';
+  }
+  function openQrModal(req) {
+    const modal = $('refund-qr-modal');
+    const img = $('refund-qr-img');
+    if (!modal || !img || !SAFE_QR_RE.test(req.qr_image || '')) return;
+    img.src = req.qr_image;
+    if ($('refund-qr-title')) $('refund-qr-title').textContent = T('Mã QR hoàn tiền #{0}', req.id);
+    const meta = [req.email, req.order_ref, req.bank_name, req.bank_account, req.bank_holder].filter(Boolean).join(' · ');
+    if ($('refund-qr-meta')) $('refund-qr-meta').textContent = meta;
+    modal.hidden = false;
+  }
+  function closeQrModal() {
+    const modal = $('refund-qr-modal');
+    const img = $('refund-qr-img');
+    if (modal) modal.hidden = true;
+    if (img) img.removeAttribute('src');
+  }
+  async function updateRefundStatus(req, nextStatus) {
+    const stateEl = $('pro-refunds-state');
+    const note = window.prompt ? window.prompt(T('Ghi chú quản trị (tuỳ chọn)'), req.admin_note || '') : (req.admin_note || '');
+    if (note === null) return;
+    if (stateEl) stateEl.textContent = T('Đang cập nhật…');
+    try {
+      await api('refund-requests', { id: req.id, status: nextStatus, admin_note: note });
+      if (stateEl) stateEl.textContent = T('Đã cập nhật yêu cầu hoàn tiền #{0}.', req.id);
+      await Promise.allSettled([refunds(), window.SwipelateAdmin.refreshOverview?.()]);
+    } catch (error) {
+      if (stateEl) stateEl.textContent = error.message;
+    }
+  }
+  function renderRefunds() {
+    if (!cachedRefundsData || !$('pro-refunds')) return;
+    const data = cachedRefundsData;
+    const list = Array.isArray(data.requests) ? data.requests : [];
+    const rows = list.map((r) => {
+      const orderCell = document.createElement('div');
+      orderCell.className = 'refund-cell-stack';
+      const orderMain = [r.order_ref || (r.payment_id ? `#${r.payment_id}` : '—'), r.payment_plan].filter(Boolean).join(' · ');
+      orderCell.append(node('div', orderMain));
+      if (r.payment_amount) {
+        orderCell.append(node('small', r.payment_currency === 'VND' ? money(r.payment_amount) : `${r.payment_amount} ${r.payment_currency || ''}`));
+      }
+
+      const payoutCell = document.createElement('div');
+      payoutCell.className = 'refund-cell-stack';
+      const bankLine = [r.bank_name, r.bank_account].filter(Boolean).join(' · ');
+      if (bankLine) payoutCell.append(node('div', bankLine));
+      if (r.bank_holder) payoutCell.append(node('small', r.bank_holder));
+      if (SAFE_QR_RE.test(r.qr_image || '')) {
+        const qrWrap = document.createElement('div');
+        qrWrap.className = 'refund-qr-cell';
+        const thumb = document.createElement('img');
+        thumb.src = r.qr_image;
+        thumb.alt = 'QR';
+        thumb.className = 'refund-qr-thumb';
+        thumb.width = 44;
+        thumb.height = 44;
+        thumb.addEventListener('click', () => openQrModal(r));
+        const viewBtn = button(T('Xem mã QR'), () => openQrModal(r));
+        qrWrap.append(thumb, viewBtn);
+        payoutCell.append(qrWrap);
+      } else if (!bankLine && !r.bank_holder) {
+        payoutCell.append(node('span', '—'));
+      }
+
+      const reasonCell = document.createElement('div');
+      reasonCell.className = 'cell-msg';
+      reasonCell.textContent = r.reason || '';
+
+      const statusCell = document.createElement('div');
+      statusCell.className = 'refund-cell-stack';
+      const badge = node('span', refundStatusLabel(r.status));
+      badge.className = `refund-status is-${r.status || 'pending'}`;
+      statusCell.append(badge);
+      if (r.admin_note) statusCell.append(node('small', r.admin_note));
+
+      const actionCell = document.createElement('div');
+      actionCell.className = 'refund-actions';
+      if (r.status !== 'approved') actionCell.append(button(T('Duyệt'), () => updateRefundStatus(r, 'approved')));
+      if (r.status !== 'completed') actionCell.append(button(T('Đã hoàn'), () => updateRefundStatus(r, 'completed')));
+      if (r.status !== 'rejected') actionCell.append(button(T('Từ chối'), () => updateRefundStatus(r, 'rejected')));
+
+      return [r.id, date(r.created_at), r.email, orderCell, payoutCell, reasonCell, statusCell, actionCell];
+    });
+    table(
+      'pro-refunds',
+      ['ID', T('Thời gian'), 'Email', T('Đơn hàng'), T('Thông tin nhận tiền'), T('Lý do'), T('Trạng thái'), T('Thao tác')],
+      rows,
+      data.migration_needed ? T('Cần chạy migration server/refund-requests.sql.') : T('Chưa có yêu cầu hoàn tiền nào.'),
+    );
+    if ($('refund-page')) pager('refund', { total: data.total || 0, page: data.page || 1, limit: data.limit || 25 });
+  }
+  async function refunds() {
+    if (!$('pro-refunds')) return;
+    setLoading('pro-refunds');
+    const form = $('pro-refund-search');
+    const params = form ? new URLSearchParams(new FormData(form)) : new URLSearchParams();
+    params.set('page', refundPage);
+    params.set('limit', $('refund-limit')?.value || '25');
+    cachedRefundsData = await api('refund-requests?' + params);
+    renderRefunds();
+    const payBadge = $('nav-payments-badge');
+    if (payBadge && typeof cachedRefundsData.pending === 'number') {
+      payBadge.textContent = String(cachedRefundsData.pending);
+      payBadge.hidden = !cachedRefundsData.pending;
+    }
+  }
   let cachedAudit = [];
   let cachedAuditLoaded = false;
   let cachedAuditLimit = 25;
@@ -188,14 +305,20 @@
   }
   $('pro-user-search').addEventListener('submit',e => {e.preventDefault();userPage=1;report(users,'pro-users');});
   $('pro-payment-search').addEventListener('submit',e => {e.preventDefault();paymentPage=1;report(payments,'pro-payments');});
+  $('pro-refund-search')?.addEventListener('submit',e => {e.preventDefault();refundPage=1;report(refunds,'pro-refunds');});
   $('pro-limit')?.addEventListener('change', () => { userPage = 1; report(users, 'pro-users'); });
   $('pay-limit')?.addEventListener('change', () => { paymentPage = 1; report(payments, 'pro-payments'); });
+  $('refund-limit')?.addEventListener('change', () => { refundPage = 1; report(refunds, 'pro-refunds'); });
+  $('refund-qr-close')?.addEventListener('click', closeQrModal);
+  $('refund-qr-modal')?.addEventListener('click', (e) => { if (e.target === $('refund-qr-modal')) closeQrModal(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('refund-qr-modal') && !$('refund-qr-modal').hidden) closeQrModal(); });
   $('audit-limit')?.addEventListener('change', () => { auditPage = 1; report(audit, 'pro-audit'); });
   $('pro-audit-search')?.addEventListener('input', renderAuditRows);
-  for (const [id,delta,kind] of [['pro-prev',-1,'user'],['pro-next',1,'user'],['pay-prev',-1,'payment'],['pay-next',1,'payment'],['audit-prev',-1,'audit'],['audit-next',1,'audit']])
+  for (const [id,delta,kind] of [['pro-prev',-1,'user'],['pro-next',1,'user'],['pay-prev',-1,'payment'],['pay-next',1,'payment'],['refund-prev',-1,'refund'],['refund-next',1,'refund'],['audit-prev',-1,'audit'],['audit-next',1,'audit']])
     $(id)?.addEventListener('click',() => {
       if(kind==='user'){userPage+=delta;report(users,'pro-users');}
       else if(kind==='payment'){paymentPage+=delta;report(payments,'pro-payments');}
+      else if(kind==='refund'){refundPage+=delta;report(refunds,'pro-refunds');}
       else{auditPage+=delta;report(audit,'pro-audit');}
     });
   $('pro-health-refresh').addEventListener('click',() => report(health));
@@ -270,6 +393,7 @@
     if (!$('dash').hidden) {
       report(users, 'pro-users');
       report(payments, 'pro-payments');
+      report(refunds, 'pro-refunds');
       report(audit, 'pro-audit');
       report(health);
       report(plans, 'pro-plans');
@@ -281,6 +405,7 @@
     if ($('dash').hidden) return;
     renderUsers();
     renderPayments();
+    renderRefunds();
     renderAuditRows();
     renderHealth();
     renderPlans();

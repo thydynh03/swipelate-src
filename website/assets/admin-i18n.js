@@ -346,7 +346,28 @@
   "Lọc lịch sử quản trị Pro": "Filter Pro admin history",
   "Lọc theo ID tài khoản, thao tác, lý do…": "Filter by account ID, action, reason…",
   "Tìm lịch sử giá và thiết bị": "Search price and device history",
-  "Tìm theo thao tác, đối tượng, lý do…": "Search action, target, reason…"
+  "Tìm theo thao tác, đối tượng, lý do…": "Search action, target, reason…",
+  "Trạng thái yêu cầu hoàn tiền": "Refund request status",
+  "Chờ xử lý": "Pending",
+  "Đã duyệt": "Approved",
+  "Đã hoàn tiền": "Completed",
+  "Từ chối": "Rejected",
+  "Ảnh mã QR hoàn tiền": "Refund QR image",
+  "Mã QR hoàn tiền": "Refund QR code",
+  "Mã QR hoàn tiền #{0}": "Refund QR code #{0}",
+  "Đóng": "Close",
+  "Yêu cầu hoàn tiền": "Refund requests",
+  "{0} yêu cầu hoàn tiền chờ xử lý": "{0} pending refund requests",
+  "Đơn hàng": "Order",
+  "Thông tin nhận tiền": "Payout details",
+  "Xem mã QR": "View QR",
+  "Duyệt": "Approve",
+  "Đã hoàn": "Mark refunded",
+  "Ghi chú quản trị (tuỳ chọn)": "Admin note (optional)",
+  "Đang cập nhật…": "Updating…",
+  "Đã cập nhật yêu cầu hoàn tiền #{0}.": "Updated refund request #{0}.",
+  "Chưa có yêu cầu hoàn tiền nào.": "No refund requests yet.",
+  "Cần chạy migration server/refund-requests.sql.": "Apply server/refund-requests.sql migration first."
 };
   pairs['Yêu cầu không thành công. Kiểm tra dữ liệu và thử lại.'] = 'Request failed. Check the supplied values and try again.';
   pairs['Vui lòng kiểm tra giá trị của trường này.'] = 'Please check this field’s value.';

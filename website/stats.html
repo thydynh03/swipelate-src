@@ -70,6 +70,7 @@
           <a class="nav-item" href="#/payments" data-route="payments">
             <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
             <span data-i18n="adm-nav-payments">Thanh toán</span>
+            <span class="nav-badge" id="nav-payments-badge" hidden>0</span>
           </a>
           <a class="nav-item" href="#/plans" data-route="plans">
             <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
@@ -363,6 +364,52 @@
             <div>
               <h1 id="h-pro-payments" data-i18n="adm-nav-payments">Thanh toán</h1>
               <p class="sub">Doanh thu VND đã thanh toán, theo tháng UTC</p>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="panel-head">
+              <h2 data-i18n="adm-refunds-title">Yêu cầu hoàn tiền</h2>
+              <span class="source" id="pro-refunds-state" role="status" aria-live="polite"></span>
+            </div>
+            <form class="table-toolbar" id="pro-refund-search">
+              <select name="status" aria-label="Trạng thái yêu cầu hoàn tiền">
+                <option value="">Tất cả</option>
+                <option value="pending">Chờ xử lý</option>
+                <option value="approved">Đã duyệt</option>
+                <option value="completed">Đã hoàn tiền</option>
+                <option value="rejected">Từ chối</option>
+              </select>
+              <button class="ghost-btn" type="submit">Lọc</button>
+            </form>
+            <div class="table-wrap" id="pro-refunds"></div>
+            <div class="table-pager">
+              <label class="pager-size">
+                <span data-i18n="adm-page-size">Hiển thị</span>
+                <select id="refund-limit" aria-label="Số dòng mỗi trang">
+                  <option value="25" selected>25</option>
+                  <option value="50">50</option>
+                  <option value="100">100</option>
+                </select>
+              </label>
+              <div class="pager-nav">
+                <span class="pager-info" id="refund-page"></span>
+                <button class="ghost-btn" id="refund-prev" type="button">Trước</button>
+                <button class="ghost-btn" id="refund-next" type="button">Sau</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="refund-qr-modal" id="refund-qr-modal" hidden role="dialog" aria-modal="true" aria-label="Ảnh mã QR hoàn tiền">
+            <div class="refund-qr-dialog">
+              <div class="refund-qr-head">
+                <strong id="refund-qr-title">Mã QR hoàn tiền</strong>
+                <button class="ghost-btn" id="refund-qr-close" type="button">Đóng</button>
+              </div>
+              <p class="meta" id="refund-qr-meta"></p>
+              <div class="refund-qr-frame">
+                <img id="refund-qr-img" src="" alt="QR" decoding="async">
+              </div>
             </div>
           </div>
 

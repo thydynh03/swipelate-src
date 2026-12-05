@@ -6,18 +6,22 @@
 async function resend(env, message) {
   if (!env.RESEND_KEY) throw new Error("RESEND_KEY is not set");
   const subject = String(message.subject ?? "").replace(/[\r\n]+/g, " ").trim();
+  const payload = {
+    from: env.MAIL_FROM || "Swipelate <no-reply@swipelate.com>",
+    to: [message.to],
+    subject,
+    text: message.text,
+    html: message.html,
+    reply_to: message.replyTo,
+  };
+  if (Array.isArray(message.attachments) && message.attachments.length) {
+    payload.attachments = message.attachments;
+  }
   const response = await fetch("https://api.resend.com/emails", {
     method: "POST",
     signal: AbortSignal.timeout(10000),
     headers: { authorization: `Bearer ${env.RESEND_KEY}`, "content-type": "application/json" },
-    body: JSON.stringify({
-      from: env.MAIL_FROM || "Swipelate <no-reply@swipelate.com>",
-      to: [message.to],
-      subject,
-      text: message.text,
-      html: message.html,
-      reply_to: message.replyTo,
-    }),
+    body: JSON.stringify(payload),
   });
   if (!response.ok) throw new Error(`Resend answered ${response.status}`);
 }

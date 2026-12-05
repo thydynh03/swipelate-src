@@ -53,9 +53,12 @@ Cùng worker, thêm các route (chi tiết: `docs/plan-writing-assist.md` mục 
 - `POST /auth/verify {email, code, device}` → `{token}`. Sai 5 lần thì khoá mã. D1 chỉ lưu SHA-256 của mã và token.
 - `GET /me`, `POST /auth/logout` (header `Authorization: Bearer <token>`).
 - `POST /polish {text, source, tone, lang, ui, previous}` → `{text, changes, warning, remaining}`. Kiểm token → độ dài (≤ 1.000 ký tự) → 10 lần/phút → còn Pro (3.000 lượt/tháng) hoặc còn lượt thử (30) → gọi `claude-haiku-5-5` bằng secret `ANTHROPIC_KEY`. Hết lượt trả 402. Không ghi nội dung, chỉ đếm lượt và token (bảng `usage`). Prompt giống `src-tauri/src/engine/writing.rs`.
-- `POST /billing/checkout {plan: "month"|"year"}` → `{url}` link PayOS (39.000 đ / 390.000 đ).
+- `POST /billing/checkout {plan: "month"|"year"|"topup"}` → tạo đơn thanh toán (SePay VietQR là mặc định khi có `SEPAY_WEBHOOK_SECRET`, dự phòng PayOS khi cấu hình `PAYOS_*`), trả `{url, orderCode, ...}`.
+- `GET /billing/order?ref=SWP...`: trạng thái đơn và thông tin VietQR (không chứa email/PII) cho trang `pricing.html?pay=...` và popup thanh toán trong app.
+- `GET /billing/my-payments`, `POST /billing/refund-request`: người dùng xem các đơn đã thanh toán của mình và gửi yêu cầu hoàn tiền (kèm lý do + ảnh mã QR ngân hàng hoặc thông tin STK/ngân hàng/chủ TK). Máy chủ lưu vào bảng `refund_requests` (migration `server/refund-requests.sql`), gửi email báo cho `CONTACT_NOTIFY` (đính kèm ảnh QR nếu có) và hiện danh sách trong `stats.html#/payments` (`GET/POST /admin/pro/refund-requests`).
+- `POST /billing/sepay-webhook`: SePay báo giao dịch tiền vào. Xác thực header `Authorization: Apikey <SEPAY_WEBHOOK_SECRET>`, kiểm tra đúng số tài khoản `SEPAY_ACCOUNT`, `transferType = "in"`, số tiền `>= amount`, tách mã đơn `SWP...` từ `code`/`content`/`description`, cộng hạn/top-up một lần duy nhất trong giao dịch D1 nguyên tử, trả HTTP 200 `{"success": true}`. Giao dịch cá nhân không khớp đơn trả 200 và bỏ qua.
 - `POST /contact {topic, message, email, name, version, lang, website, elapsed}`: form liên hệ trên web (`src/contact.js`). Ô bẫy `website` có chữ hoặc gửi chưa đủ 3 giây sau khi mở trang thì trả `ok` nhưng không lưu. Nội dung 10–4.000 ký tự, tối đa 3 link; 3 lần/phút (`CONTACT_LIMITER` + bộ đếm trong bộ nhớ), 5 tin/ngày mỗi mạng, 200 tin/ngày tổng. Lưu ở bảng `contact_messages` 180 ngày; trang quản trị đọc qua `GET /admin/contact`, đánh dấu bằng `POST /admin/contact {id, status}`. Đặt biến `CONTACT_NOTIFY` (email) để nhận thư báo khi có tin mới.
-- `POST /billing/webhook`: PayOS báo đã thanh toán. Kiểm chữ ký HMAC-SHA256 bằng `PAYOS_CHECKSUM_KEY`; mỗi đơn chỉ cộng hạn một lần; đơn lạ (cuộc gọi thử của PayOS) trả 200 và bỏ qua.
+- `POST /billing/webhook`: webhook PayOS (giữ tương thích ngược). Kiểm chữ ký HMAC-SHA256 bằng `PAYOS_CHECKSUM_KEY`; mỗi đơn chỉ cộng hạn một lần; đơn lạ trả 200 và bỏ qua.
 
 Gửi email nằm trong `src/mail.js` (`MAIL_PROVIDER`: `resend` mặc định, `log` để thử cục bộ). Đổi dịch vụ chỉ cần thêm một hàm ở đó.
 
@@ -75,13 +78,18 @@ cd server
 npx wrangler d1 execute quick-translate-stats --remote --file schema.sql   # thêm bảng mới, bảng cũ giữ nguyên
 npx wrangler secret put ANTHROPIC_KEY
 npx wrangler secret put RESEND_KEY          # và xác minh tên miền gửi thư swipelate.com trong Resend
-npx wrangler secret put PAYOS_CLIENT_ID
-npx wrangler secret put PAYOS_API_KEY
-npx wrangler secret put PAYOS_CHECKSUM_KEY
+npx wrangler secret put SEPAY_WEBHOOK_SECRET # khóa API Key khớp với mục Bảo mật trên my.sepay.vn
 npx wrangler deploy
 ```
 
-Sau đó trong my.payos.vn đặt webhook là `https://<địa chỉ worker>/billing/webhook`. Đặt giới hạn chi tiêu hằng tháng trong Anthropic Console.
+Sau đó trong my.sepay.vn → Tích hợp Webhooks → Thêm Webhook:
+- URL nhận webhook: `https://quick-translate-stats.request-desk.workers.dev/billing/sepay-webhook`
+- Loại giao dịch: **Tiền vào**
+- Định dạng dữ liệu: **JSON (`application/json`)**
+- Tự động gửi lại khi server trả lỗi: **Bật**
+- Bảo mật: **API Key**, dán đúng giá trị `SEPAY_WEBHOOK_SECRET` đã đặt ở Worker.
+
+Đặt giới hạn chi tiêu hằng tháng trong Anthropic Console.
 
 ## API cho Swipelate Mobile
 

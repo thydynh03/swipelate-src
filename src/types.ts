@@ -126,6 +126,64 @@ export type Account = {
   pro_only?: { polish: boolean; live: boolean };
 };
 
+export type CheckoutSession = {
+  provider: string;
+  url: string;
+  order_code: string;
+  amount: number;
+  description: string;
+  bank: string;
+  account: string;
+  holder: string;
+  qr_url: string;
+  qr_data_url: string;
+};
+
+export type OrderStatus = {
+  ref: string;
+  plan: string;
+  months: number;
+  amount: number;
+  currency: string;
+  status: string;
+  bank: string;
+  account: string;
+  holder: string;
+  qr_url: string;
+  paid_at?: number | null;
+};
+
+export type UserPayment = {
+  id: number;
+  provider: string;
+  provider_ref: string;
+  plan: string;
+  amount: number;
+  currency: string;
+  created_at: number;
+  paid_at?: number | null;
+};
+
+export type RefundRequestItem = {
+  id?: number | null;
+  payment_id?: number | null;
+  order_ref: string;
+  reason: string;
+  bank_name: string;
+  bank_account: string;
+  bank_holder: string;
+  has_qr: boolean;
+  status: string;
+  admin_note: string;
+  created_at: number;
+  updated_at: number;
+};
+
+export type MyPayments = {
+  payments: UserPayment[];
+  refunds: RefundRequestItem[];
+};
+
 export type UpdateInfo = {
   assigned: boolean;
   current: string;
