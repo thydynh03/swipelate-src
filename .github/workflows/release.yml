@@ -41,6 +41,11 @@ jobs:
             rust_target: aarch64-apple-darwin
             source: src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
             asset: Swipelate-macOS-AppleSilicon.dmg
+          - os: macos-latest
+            args: --bundles dmg --target x86_64-apple-darwin
+            rust_target: x86_64-apple-darwin
+            source: src-tauri/target/x86_64-apple-darwin/release/bundle/dmg/*.dmg
+            asset: Swipelate-macOS-Intel.dmg
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -63,6 +68,34 @@ jobs:
       - run: pnpm tauri build ${{ matrix.args }}
         env:
           QT_STATS_URL: ${{ vars.QT_STATS_URL }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      - name: Verify macOS signature and notarization
+        if: ${{ runner.os == 'macOS' }}
+        shell: bash
+        env:
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -z "$APPLE_SIGNING_IDENTITY" ]; then
+            echo "Skipping Developer ID verification (ad-hoc build)."
+            exit 0
+          fi
+          APP=$(ls -d src-tauri/target/${{ matrix.rust_target }}/release/bundle/macos/*.app | head -n 1)
+          DMG=$(ls ${{ matrix.source }} | head -n 1)
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          codesign --verify --verbose=2 "$DMG"
+          # Tauri CLI staples the notarization ticket onto the .app bundle before packing the DMG.
+          if [ -n "$APPLE_ID" ] && [ -n "$APPLE_PASSWORD" ] && [ -n "$APPLE_TEAM_ID" ]; then
+            xcrun stapler validate "$APP"
+            spctl -a -t exec -vv "$APP"
+          fi
       - name: Rename installer
         shell: bash
         run: |
@@ -115,11 +148,13 @@ jobs:
         # The plain names stay: the website's "latest" links and the app's updater ask for them.
         working-directory: out
         run: |
-          for file in Swipelate-Setup-x64.exe Swipelate-macOS-AppleSilicon.dmg; do
+          for file in Swipelate-Setup-x64.exe Swipelate-macOS-AppleSilicon.dmg Swipelate-macOS-Intel.dmg; do
             test -s "$file" || { echo "::error::Missing installer: $file"; exit 1; }
             cp "$file" "Swipelate-${TAG#v}-${file#Swipelate-}"
             # Versions up to 0.1.21, from when the app was Quick Translate, update from these names.
-            cp "$file" "QuickTranslate-${file#Swipelate-}"
+            if [ "$file" != "Swipelate-macOS-Intel.dmg" ]; then
+              cp "$file" "QuickTranslate-${file#Swipelate-}"
+            fi
           done
       - name: Checksums
         working-directory: out

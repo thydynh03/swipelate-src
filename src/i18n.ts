@@ -321,6 +321,7 @@ export const DICTIONARY = {
     view_release_notes: "Xem ghi chú phát hành",
     update_downloading: "Đang tải bộ cài…",
     update_failed: (error: string) => `Không cập nhật được: ${error}`,
+    update_installing: "Đang cập nhật và khởi động lại ứng dụng…",
     update_mac_opened:
       "Đã mở bộ cài. Kéo Swipelate vào Applications để thay bản cũ, rồi mở lại app. Còn Quick Translate (tên cũ) trong Applications thì xoá đi.",
 
@@ -742,6 +743,7 @@ export const DICTIONARY = {
     view_release_notes: "View release notes",
     update_downloading: "Downloading installer…",
     update_failed: (error: string) => `Update failed: ${error}`,
+    update_installing: "Updating and restarting app…",
     update_mac_opened: "Installer opened. Drag Swipelate to Applications to replace older version, then restart app.",
 
     // Window that offers a new version when the app starts
