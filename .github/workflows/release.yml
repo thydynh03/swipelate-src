@@ -75,12 +75,27 @@ jobs:
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
       - name: Verify macOS signature and notarization
-        if: ${{ runner.os == 'macOS' && secrets.APPLE_SIGNING_IDENTITY != '' }}
+        if: ${{ runner.os == 'macOS' }}
         shell: bash
+        env:
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
+          if [ -z "$APPLE_SIGNING_IDENTITY" ]; then
+            echo "Skipping Developer ID verification (ad-hoc build)."
+            exit 0
+          fi
+          APP=$(ls -d src-tauri/target/${{ matrix.rust_target }}/release/bundle/macos/*.app | head -n 1)
           DMG=$(ls ${{ matrix.source }} | head -n 1)
-          xcrun stapler validate "$DMG"
-          spctl -a -t open --context context:primary-signature -vv "$DMG"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          codesign --verify --verbose=2 "$DMG"
+          # Tauri CLI staples the notarization ticket onto the .app bundle before packing the DMG.
+          if [ -n "$APPLE_ID" ] && [ -n "$APPLE_PASSWORD" ] && [ -n "$APPLE_TEAM_ID" ]; then
+            xcrun stapler validate "$APP"
+            spctl -a -t exec -vv "$APP"
+          fi
       - name: Rename installer
         shell: bash
         run: |
