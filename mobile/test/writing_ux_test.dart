@@ -80,7 +80,7 @@ void main() {
       expect(bodies.single['tone'], 'concise');
       if (disabled) {
         expect(
-          find.textContaining('Trau chuốt trên điện thoại chưa được bật'),
+          find.textContaining('Các giọng AI hiện chưa khả dụng'),
           findsOneWidget,
         );
         expect(find.text('Not found'), findsNothing);
@@ -109,6 +109,140 @@ void main() {
           'Câu đã sửa',
         );
       }
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('OTP still works while AI is off', (tester) async {
+    tester.view.physicalSize = const Size(600, 1800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    FlutterSecureStorage.setMockInitialValues({});
+    final calls = <String>[];
+    final api = SwipelateApi(
+      client: MockClient((request) async {
+        calls.add(request.url.path);
+        if (request.method == 'OPTIONS') return http.Response('', 404);
+        switch (request.url.path) {
+          case '/auth/start':
+            expect(jsonDecode(request.body), {'email': 'test@example.test'});
+            return http.Response('{}', 200);
+          case '/auth/verify':
+            expect((jsonDecode(request.body) as Json)['code'], '123456');
+            return http.Response('{"token":"demo-session"}', 200);
+          case '/me':
+            expect(request.headers['Authorization'], 'Bearer demo-session');
+            return http.Response('{"plan":"pro","remaining":10}', 200);
+        }
+        fail('Unexpected request: ${request.url}');
+      }),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: swipelateTheme(),
+        home: Scaffold(
+          body: WritingView(
+            api: api,
+            languages: fallbackLanguages,
+            requestedLanguage: 'en',
+            active: true,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Đăng nhập'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Email'),
+      'test@example.test',
+    );
+    await tester.tap(find.text('Gửi mã đăng nhập'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).at(1), '123456');
+    await tester.tap(find.widgetWithText(FilledButton, 'Đăng nhập'));
+    await tester.pumpAndSettle();
+    expect(calls, ['/v1/mobile/polish', '/auth/start', '/auth/verify', '/me']);
+    expect(find.text('Swipelate Pro'), findsOneWidget);
+    expect(
+      await const FlutterSecureStorage().read(key: 'swipelate_pro_session'),
+      'demo-session',
+    );
+  });
+
+  for (final brightness in Brightness.values) {
+    testWidgets('grammar fallback with AI off in $brightness', (tester) async {
+      tester.view.physicalSize = const Size(600, 1800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      FlutterSecureStorage.setMockInitialValues({});
+      final calls = <String>[];
+      final api = SwipelateApi(
+        client: MockClient((request) async {
+          calls.add(request.url.path);
+          if (request.method == 'OPTIONS') return http.Response('', 404);
+          if (request.url.path == '/v1/mobile/translate') {
+            return http.Response(
+              '{"translations":[{"text":"Test","source":"en","target":"vi"}]}',
+              200,
+            );
+          }
+          expect(request.url.host, 'api.languagetool.org');
+          expect(request.headers['Authorization'], isNull);
+          expect(request.bodyFields, {
+            'text': '💬 an test',
+            'language': 'en-US',
+          });
+          return http.Response(
+            jsonEncode({
+              'matches': [
+                {
+                  'offset': 3,
+                  'length': 2,
+                  'replacements': [
+                    {'value': 'a'},
+                  ],
+                  'message': 'Use a',
+                },
+                {
+                  'offset': 4,
+                  'length': 1,
+                  'replacements': [
+                    {'value': 'x'},
+                  ],
+                },
+              ],
+            }),
+            200,
+          );
+        }),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: swipelateTheme(brightness: brightness),
+          home: Scaffold(
+            body: WritingView(
+              api: api,
+              languages: fallbackLanguages,
+              requestedLanguage: 'en',
+              active: true,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(ChoiceChip).at(1));
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Bản nháp'),
+        '💬 an test',
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Trau chuốt câu'));
+      await tester.pumpAndSettle();
+      expect(calls, ['/v1/mobile/polish', '/v2/check', '/v1/mobile/translate']);
+      expect(find.text('💬 a test'), findsOneWidget);
+      expect(find.text('an → a: Use a'), findsOneWidget);
+      expect(find.text('LanguageTool'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   }

@@ -5,7 +5,9 @@ use std::sync::atomic::AtomicU64;
 
 use parking_lot::{Mutex, RwLock};
 use tauri::menu::{CheckMenuItemBuilder, MenuBuilder, MenuItemBuilder};
-use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+#[cfg(not(target_os = "macos"))]
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent};
+use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, Manager, WindowEvent};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use tauri_plugin_opener::OpenerExt;
@@ -425,6 +427,67 @@ fn register_hotkeys(app: &AppHandle) -> Vec<String> {
     failed
 }
 
+#[derive(Debug, PartialEq)]
+enum DeepLinkAction {
+    Translate(String),
+    Polish(String),
+    Ocr,
+    Clipboard,
+    Settings,
+}
+
+fn parse_deep_link(raw: &str) -> Option<DeepLinkAction> {
+    const MAX_TEXT_CHARS: usize = 10_000;
+    let url = tauri::Url::parse(raw).ok()?;
+    if url.scheme() != "swipelate" {
+        return None;
+    }
+    let host = url.host_str().unwrap_or("").to_ascii_lowercase();
+    let query_text = || -> Option<String> {
+        let (_, value) = url.query_pairs().find(|(k, _)| k == "text")?;
+        let trimmed = value.trim();
+        if trimmed.is_empty() {
+            return None;
+        }
+        Some(trimmed.chars().take(MAX_TEXT_CHARS).collect())
+    };
+    match host.as_str() {
+        "translate" => query_text().map(DeepLinkAction::Translate),
+        "polish" => query_text().map(DeepLinkAction::Polish),
+        "ocr" => Some(DeepLinkAction::Ocr),
+        "clipboard" => Some(DeepLinkAction::Clipboard),
+        "settings" => Some(DeepLinkAction::Settings),
+        _ => None,
+    }
+}
+
+fn handle_deep_link(app: &AppHandle, raw: &str) -> bool {
+    let Some(action) = parse_deep_link(raw) else {
+        return false;
+    };
+    match action {
+        DeepLinkAction::Translate(text) => popup::translate_text(app, text, None),
+        DeepLinkAction::Polish(text) => popup::polish_text(app, text, None),
+        DeepLinkAction::Ocr => capture::start(app),
+        DeepLinkAction::Clipboard => clipboard::toggle(app),
+        DeepLinkAction::Settings => show_settings(app),
+    }
+    true
+}
+
+#[tauri::command]
+fn get_permissions(window: tauri::WebviewWindow) -> Result<platform::Permissions, String> {
+    require_window(&window, &["main"])?;
+    Ok(platform::permissions())
+}
+
+#[tauri::command]
+fn open_privacy_pane(window: tauri::WebviewWindow, kind: String) -> Result<(), String> {
+    require_window(&window, &["main"])?;
+    platform::open_privacy_settings(&kind);
+    Ok(())
+}
+
 #[tauri::command]
 fn get_settings(app: AppHandle, window: tauri::WebviewWindow) -> Settings {
     let mut settings = app.state::<AppState>().settings.read().clone();
@@ -545,6 +608,8 @@ fn sync_tray(app: &AppHandle) {
     let Some(tray) = app.tray_by_id("main") else { return };
     let icon = if on { app.default_window_icon().cloned() } else { Some(tauri::include_image!("icons/tray-off.png")) };
     let _ = tray.set_icon(icon);
+    #[cfg(target_os = "macos")]
+    let _ = tray.set_icon_as_template(true);
     let _ = tray.set_tooltip(Some(&labels[7]));
 }
 
@@ -610,6 +675,9 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let update = (!store::packaged()).then(|| MenuItemBuilder::with_id("update", "Kiểm tra cập nhật…").build(app)).transpose()?;
     let report = MenuItemBuilder::with_id("report", "Báo lỗi").build(app)?;
     let quit = MenuItemBuilder::with_id("quit", "Thoát").build(app)?;
+    #[cfg(target_os = "macos")]
+    let mut menu = MenuBuilder::new(app).items(&[&auto, &translate, &ocr, &live]).separator().item(&open);
+    #[cfg(not(target_os = "macos"))]
     let mut menu = MenuBuilder::new(app).items(&[&translate, &ocr, &live, &auto]).separator().item(&open);
     if let Some(update) = &update {
         menu = menu.item(update);
@@ -619,14 +687,18 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
 
     let mut tray = TrayIconBuilder::with_id("main")
         .menu(&menu)
-        // Left click switches on/off, double click opens the settings, right click shows the menu.
-        .show_menu_on_left_click(false)
-        .on_tray_icon_event(|tray, event| match event {
-            TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } => {
-                toggle_auto(tray.app_handle())
+        .show_menu_on_left_click(cfg!(target_os = "macos"))
+        .on_tray_icon_event(|tray, event| {
+            #[cfg(not(target_os = "macos"))]
+            match event {
+                TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } => {
+                    toggle_auto(tray.app_handle())
+                }
+                TrayIconEvent::DoubleClick { button: MouseButton::Left, .. } => show_settings(tray.app_handle()),
+                _ => {}
             }
-            TrayIconEvent::DoubleClick { button: MouseButton::Left, .. } => show_settings(tray.app_handle()),
-            _ => {}
+            #[cfg(target_os = "macos")]
+            let _ = (tray, event);
         })
         .on_menu_event(move |app, event| match event.id().as_ref() {
             "translate" => popup::translate_selection(app),
@@ -661,6 +733,11 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             #[cfg(debug_assertions)]
             if qa::dispatch(app, &args) { return; }
+            for arg in &args {
+                if arg.starts_with("swipelate://") && handle_deep_link(app, arg) {
+                    return;
+                }
+            }
             show_settings(app);
         }))
         .plugin(tauri_plugin_opener::init())
@@ -673,6 +750,8 @@ pub fn run() {
             telemetry::device_id,
             open_bug_report,
             get_settings,
+            get_permissions,
+            open_privacy_pane,
             save_settings,
             translate_now,
             last_app,
@@ -691,6 +770,7 @@ pub fn run() {
             account::account_start,
             account::account_verify,
             account::account_me,
+            account::account_preferences,
             account::account_logout,
             account::account_checkout,
             account::account_fetch_qr,
@@ -730,6 +810,7 @@ pub fn run() {
             vocab::vocab_has,
             vocab::vocab_clear_matches,
             vocab::vocab_export_csv,
+            vocab::vocab_save_export,
             vocab::vocab_import_cards,
             vocab::vocab_review,
             vocab::vocab_record_quiz,
@@ -786,19 +867,20 @@ pub fn run() {
             });
             log("started");
 
+            #[cfg(target_os = "macos")]
+            {
+                let _ = app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+            }
+            if let Some(main_win) = handle.get_webview_window("main") {
+                platform::apply_main_vibrancy(&main_win);
+            }
             let overlay = popup::create_window(&handle)?;
             platform::prepare_overlay(&overlay);
             let capture_overlay = capture::create_window(&handle)?;
-            let clipboard_overlay = clipboard::create_window(&handle)?;
-            // Windows capture/clipboard windows need to accept keyboard focus.
-            #[cfg(target_os = "macos")]
-            {
-                platform::prepare_overlay(&capture_overlay);
-                platform::prepare_overlay(&clipboard_overlay);
-            }
-            #[cfg(not(target_os = "macos"))]
-            let _ = (capture_overlay, clipboard_overlay);
+            platform::prepare_capture_overlay(&capture_overlay);
+            clipboard::create_window(&handle)?;
             clipboard::start(handle.clone());
+            platform::register_services(&handle);
             build_tray(&handle)?;
             register_hotkeys(&handle);
             telemetry::start(handle.clone());
@@ -840,8 +922,51 @@ pub fn run() {
                 }
             }
         })
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| match event {
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Reopen { .. } => {
+                show_settings(app);
+            }
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Opened { urls } => {
+                for url in urls {
+                    handle_deep_link(app, url.as_str());
+                }
+            }
+            tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit => {
+                capture::leave_captions();
+            }
+            _ => {}
+        });
+}
+
+#[cfg(test)]
+mod deep_link_tests {
+    use super::*;
+
+    #[test]
+    fn parses_valid_swipelate_urls() {
+        assert_eq!(
+            parse_deep_link("swipelate://translate?text=hello%20world"),
+            Some(DeepLinkAction::Translate("hello world".into()))
+        );
+        assert_eq!(
+            parse_deep_link("swipelate://polish?text=I%20goes%20home"),
+            Some(DeepLinkAction::Polish("I goes home".into()))
+        );
+        assert_eq!(parse_deep_link("swipelate://ocr"), Some(DeepLinkAction::Ocr));
+        assert_eq!(parse_deep_link("swipelate://clipboard"), Some(DeepLinkAction::Clipboard));
+        assert_eq!(parse_deep_link("swipelate://settings"), Some(DeepLinkAction::Settings));
+    }
+
+    #[test]
+    fn rejects_invalid_or_empty_urls() {
+        assert_eq!(parse_deep_link("https://swipelate.com/"), None);
+        assert_eq!(parse_deep_link("swipelate://translate?text=%20%20"), None);
+        assert_eq!(parse_deep_link("swipelate://unknown"), None);
+    }
 }
 
 #[cfg(test)]
@@ -910,7 +1035,12 @@ mod tray_tests {
             let cap: serde_json::Value = serde_json::from_str(&raw).expect(file);
             let windows: Vec<&str> = cap["windows"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
             assert_eq!(windows, vec![expected_window], "{file} must target only {expected_window}");
-            let perms: Vec<&str> = cap["permissions"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
+            let perms: Vec<&str> = cap["permissions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v.as_str().or_else(|| v.get("identifier").and_then(|id| id.as_str())).unwrap())
+                .collect();
             assert_eq!(perms.iter().any(|p| p.starts_with("opener:")), allow_opener, "{file} opener mismatch");
             assert_eq!(perms.iter().any(|p| p.starts_with("autostart:")), allow_autostart, "{file} autostart mismatch");
         }

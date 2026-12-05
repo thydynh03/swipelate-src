@@ -2,7 +2,7 @@
 //! with the translation, anchored to the selected text.
 
 use serde_json::{json, Value};
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
 use crate::platform::{self, Rect};
 use crate::{engine, history, log, AppState};
@@ -104,14 +104,7 @@ pub fn bounds(app: &AppHandle) -> Option<Rect> {
         return None;
     }
     let window = window(app)?;
-    let position = window.outer_position().ok()?;
-    let size = window.outer_size().ok()?;
-    Some(Rect {
-        left: position.x,
-        top: position.y,
-        right: position.x + size.width as i32,
-        bottom: position.y + size.height as i32,
-    })
+    platform::window_bounds(&window)
 }
 
 pub fn mode(app: &AppHandle) -> Mode {
@@ -149,31 +142,12 @@ fn emit(app: &AppHandle) {
     let _ = app.emit_to(LABEL, "popup-state", payload);
 }
 
-/// Work area (physical pixels) and scale factor of the monitor under a point.
+/// Work area and scale factor of the monitor under a point.
 fn monitor_at(app: &AppHandle, x: i32, y: i32) -> (Rect, f64) {
-    let monitor = app
-        .monitor_from_point(x as f64, y as f64)
-        .ok()
-        .flatten()
-        .or_else(|| app.primary_monitor().ok().flatten());
-    match monitor {
-        Some(m) => {
-            let area = m.work_area();
-            (
-                Rect {
-                    left: area.position.x,
-                    top: area.position.y,
-                    right: area.position.x + area.size.width as i32,
-                    bottom: area.position.y + area.size.height as i32,
-                },
-                m.scale_factor(),
-            )
-        }
-        None => (Rect { left: 0, top: 0, right: 1920, bottom: 1080 }, 1.0),
-    }
+    platform::monitor_at(app, x, y)
 }
 
-/// Where a popup of `width` x `height` physical pixels goes for an anchor:
+/// Where a popup of `width` x `height` goes for an anchor:
 /// below it, or above when there is no room, always inside the work area.
 pub fn placement(anchor: Rect, area: Rect, width: i32, height: i32) -> (i32, i32) {
     let max_x = (area.right - width - GAP).max(area.left + GAP);
@@ -194,11 +168,15 @@ pub fn placement(anchor: Rect, area: Rect, width: i32, height: i32) -> (i32, i32
 fn place(app: &AppHandle, anchor: Rect, width: f64, height: f64) {
     let Some(window) = window(app) else { return };
     let (area, scale) = monitor_at(app, anchor.left, anchor.bottom);
-    let w = (width * scale).round() as i32;
-    let h = (height * scale).round() as i32;
+    #[cfg(target_os = "macos")]
+    let (w, h) = {
+        let _ = scale;
+        (width.round() as i32, height.round() as i32)
+    };
+    #[cfg(not(target_os = "macos"))]
+    let (w, h) = ((width * scale).round() as i32, (height * scale).round() as i32);
     let (x, y) = placement(anchor, area, w, h);
-    let _ = window.set_size(PhysicalSize::new(w as u32, h as u32));
-    let _ = window.set_position(PhysicalPosition::new(x, y));
+    platform::set_window_bounds(&window, Rect { left: x, top: y, right: x + w, bottom: y + h });
 }
 
 fn show(app: &AppHandle) {
@@ -519,6 +497,20 @@ fn prepare_polish(popup: &mut PopupState, anchor: Option<Rect>) -> (u64, Rect) {
     popup.pending = None;
     popup.next_result();
     (popup.generation, popup.anchor)
+}
+
+/// Opens the card on the "Polish" tab for arbitrary text (e.g. macOS Services / URL scheme).
+pub fn polish_text(app: &AppHandle, text: String, anchor: Option<Rect>) {
+    let text = text.trim().to_string();
+    if text.is_empty() {
+        return;
+    }
+    let anchor = anchor.unwrap_or_else(|| {
+        let (x, y) = platform::cursor_pos();
+        Rect { left: x, top: y - 10, right: x, bottom: y + 12 }
+    });
+    state(app).popup.lock().target = platform::foreground_handle();
+    show_polish(app, text, Some(anchor));
 }
 
 /// Shows `text` on the "Polish" tab; the card runs the polish itself.

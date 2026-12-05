@@ -27,7 +27,7 @@ void main() {
             return http.Response(
               jsonEncode(
                 request.url.path == '/me'
-                    ? {'plan': 'trial', 'remaining': 0}
+                    ? {'plan': 'trial', 'remaining': 1}
                     : {'error': 'Purchase Pro now'},
               ),
               request.url.path == '/me' ? 200 : 402,
@@ -62,6 +62,9 @@ void main() {
           find.widgetWithText(TextField, 'Mã khuyến mãi'),
           ios ? findsNothing : findsOneWidget,
         );
+        await tester.ensureVisible(find.text('Ngắn gọn'));
+        await tester.tap(find.text('Ngắn gọn'));
+        await tester.pumpAndSettle();
         await tester.enterText(
           find.widgetWithText(TextField, 'Bản nháp'),
           'Test',

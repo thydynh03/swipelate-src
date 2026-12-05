@@ -87,9 +87,11 @@ fn verify_manifest(key: Option<&str>, bytes: &[u8], signature: Option<&[u8]>) ->
 
 #[cfg(windows)]
 const ASSET: &str = "Swipelate-Setup-x64.exe";
-#[cfg(target_os = "macos")]
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 const ASSET: &str = "Swipelate-macOS-AppleSilicon.dmg";
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(all(target_os = "macos", target_arch = "x86_64"))]
+const ASSET: &str = "Swipelate-macOS-Intel.dmg";
+#[cfg(not(any(windows, all(target_os = "macos", any(target_arch = "aarch64", target_arch = "x86_64")))))]
 const ASSET: &str = "";
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -482,7 +484,7 @@ async fn download(app: &AppHandle, url: &str, path: &Path) -> anyhow::Result<Str
 }
 
 /// Downloads the installer, verifies it, starts it and quits so the files can be replaced.
-pub async fn install(app: &AppHandle) -> anyhow::Result<()> {
+pub async fn install(app: &AppHandle) -> anyhow::Result<&'static str> {
     if INSTALLING.swap(true, Ordering::AcqRel) {
         anyhow::bail!("{}", crate::i18n::text("Đang tải bản cập nhật…", "An update download is already in progress"));
     }
@@ -540,12 +542,12 @@ pub async fn install(app: &AppHandle) -> anyhow::Result<()> {
 }
 
 #[cfg(windows)]
-fn launch(app: &AppHandle, installer: &Path) -> anyhow::Result<()> {
+fn launch(app: &AppHandle, installer: &Path) -> anyhow::Result<&'static str> {
     // The installer's own switches: /P shows only a progress bar, /R starts
     // the new version when it is done. Going through `cmd` broke on quoting.
     std::process::Command::new(installer).args(["/P", "/R"]).spawn()?;
     app.exit(0);
-    Ok(())
+    Ok("installing")
 }
 
 #[cfg(target_os = "macos")]
@@ -579,9 +581,9 @@ fn find_app_in_dir(dir: &Path) -> Option<PathBuf> {
 }
 
 #[cfg(target_os = "macos")]
-fn open_dmg(installer: &Path) -> anyhow::Result<()> {
+fn open_dmg(installer: &Path) -> anyhow::Result<&'static str> {
     std::process::Command::new("open").arg(installer).spawn()?;
-    Ok(())
+    Ok("opened_dmg")
 }
 
 #[cfg(target_os = "macos")]
@@ -597,7 +599,7 @@ fn dir_writable(dir: &Path) -> bool {
 }
 
 #[cfg(target_os = "macos")]
-fn launch(app: &AppHandle, installer: &Path) -> anyhow::Result<()> {
+fn launch(app: &AppHandle, installer: &Path) -> anyhow::Result<&'static str> {
     let Some(target) = std::env::current_exe().ok().and_then(|exe| installed_app_bundle(&exe)) else {
         return open_dmg(installer);
     };
@@ -625,18 +627,32 @@ fn launch(app: &AppHandle, installer: &Path) -> anyhow::Result<()> {
         return open_dmg(installer);
     };
 
+    let log_file = std::env::temp_dir().join("swipelate.log");
     let script = r#"
-pid="$1"; src="$2"; target="$3"; mount="$4"; dmg="$5"
-while kill -0 "$pid" 2>/dev/null; do sleep 0.1; done
+pid="$1"; src="$2"; target="$3"; mount="$4"; dmg="$5"; logfile="$6"
+waited=0
+while kill -0 "$pid" 2>/dev/null; do
+  sleep 0.1
+  waited=$((waited + 1))
+  if [ "$waited" -ge 150 ]; then
+    echo "update: timed out waiting for old process $pid to exit" >> "$logfile"
+    break
+  fi
+done
+# Brief pause so single-instance lock file is fully released before relaunch.
+sleep 0.3
 backup="${target}.old"
 rm -rf "$backup"
 if mv "$target" "$backup"; then
   if ditto "$src" "$target"; then
     rm -rf "$backup"
   else
+    echo "update: ditto failed copying $src to $target; restoring backup" >> "$logfile"
     rm -rf "$target"
     mv "$backup" "$target"
   fi
+else
+  echo "update: failed moving $target to $backup" >> "$logfile"
 fi
 hdiutil detach "$mount" -quiet 2>/dev/null || true
 rmdir "$mount" 2>/dev/null || true
@@ -652,6 +668,7 @@ open -n "$target"
         .arg(&target)
         .arg(&mount)
         .arg(installer)
+        .arg(&log_file)
         .spawn();
     if spawned.is_err() {
         let _ = std::process::Command::new("hdiutil").arg("detach").arg(&mount).arg("-quiet").status();
@@ -659,11 +676,11 @@ open -n "$target"
         return open_dmg(installer);
     }
     app.exit(0);
-    Ok(())
+    Ok("installing")
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
-fn launch(_app: &AppHandle, _installer: &Path) -> anyhow::Result<()> {
+fn launch(_app: &AppHandle, _installer: &Path) -> anyhow::Result<&'static str> {
     anyhow::bail!("{}", crate::ui_format!("Hệ điều hành này không hỗ trợ tự cập nhật", "This operating system does not support automatic updates"))
 }
 
@@ -677,15 +694,18 @@ pub async fn update_check(app: AppHandle, window: tauri::WebviewWindow) -> Resul
 }
 
 #[tauri::command]
-pub async fn update_install(app: AppHandle, window: tauri::WebviewWindow) -> Result<(), String> {
+pub async fn update_install(app: AppHandle, window: tauri::WebviewWindow) -> Result<String, String> {
     crate::require_window(&window, &["main", "update"])?;
     if crate::store::packaged() {
         return Err(crate::i18n::text("Bản cài từ Microsoft Store được Store tự cập nhật.", "Microsoft Store installations are updated by the Store.").into());
     }
-    install(&app).await.map_err(|e| {
-        log(format!("update: install failed: {e:#}"));
-        e.to_string()
-    })
+    install(&app)
+        .await
+        .map(str::to_string)
+        .map_err(|e| {
+            log(format!("update: install failed: {e:#}"));
+            e.to_string()
+        })
 }
 
 #[cfg(test)]

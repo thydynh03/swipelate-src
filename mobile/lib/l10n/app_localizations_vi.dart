@@ -14,7 +14,7 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get quotaExceeded =>
-      'Đã hết hạn mức dịch trực tuyến 20.000 ký tự/ngày hoặc gửi quá nhiều yêu cầu. Hãy thử lại sau. Dùng gói offline Anh – Việt đã tải; nếu chưa có, mở Cài đặt để tải khi có mạng.';
+      'Đã chạm hạn mức trực tuyến hoặc gửi quá nhiều yêu cầu. Hãy thử lại sau. Để dịch Anh – Việt, bạn có thể dùng gói offline hoặc tải gói trong Cài đặt.';
 
   @override
   String get serverUnavailable => 'Máy chủ đang tạm ngưng. Hãy thử lại sau.';
@@ -324,7 +324,18 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get polishDisabled =>
-      'Trau chuốt trên điện thoại chưa được bật. Bạn vẫn có thể dùng tab Dịch; chưa cần đăng nhập.';
+      'Các giọng AI hiện chưa khả dụng. Bạn vẫn có thể dùng Sửa lỗi.';
+
+  @override
+  String get grammarProvider => 'Sửa lỗi có thể gửi bản nháp tới';
+
+  @override
+  String get grammarUnavailable =>
+      'Hiện chưa kết nối được LanguageTool. Hãy thử lại sau.';
+
+  @override
+  String get grammarLanguageUnavailable =>
+      'LanguageTool chưa hỗ trợ sửa lỗi cho ngôn ngữ này.';
 
   @override
   String get checkingPolish => 'Đang kiểm tra dịch vụ trau chuốt…';
@@ -785,4 +796,184 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get cameraPermission => 'Chụp ảnh để nhận diện và dịch chữ.';
+
+  @override
+  String get vocabTitle => 'Từ vựng';
+
+  @override
+  String get vocabSave => 'Lưu từ vựng';
+
+  @override
+  String get vocabUnsave => 'Bỏ lưu thẻ';
+
+  @override
+  String get vocabFull => 'Bộ thẻ đã đạt giới hạn 5.000 thẻ.';
+
+  @override
+  String get vocabLocalError => 'Không đọc hoặc lưu được bộ thẻ trên máy.';
+
+  @override
+  String get vocabSignIn => 'Đăng nhập ở tab Trau chuốt để đồng bộ.';
+
+  @override
+  String get vocabDifferentAccount =>
+      'Bộ thẻ này đã liên kết với một tài khoản Swipelate khác.';
+
+  @override
+  String get vocabSyncMore =>
+      'Đã lưu tiến độ đồng bộ. Hãy đồng bộ lại để tải các thẻ còn lại.';
+
+  @override
+  String get vocabSyncError =>
+      'Chưa đồng bộ được bộ thẻ. Thẻ trên máy vẫn sử dụng được.';
+
+  @override
+  String get vocabSelectText => 'Hãy chọn từ hoặc đoạn ngắn trên trang trước.';
+
+  @override
+  String get vocabReaderButton => 'Dịch và lưu đoạn đã chọn';
+
+  @override
+  String get vocabClose => 'Đóng';
+
+  @override
+  String get vocabRemoved => 'Đã bỏ lưu thẻ';
+
+  @override
+  String get vocabUndo => 'Hoàn tác';
+
+  @override
+  String get vocabStudy => 'Ôn tập';
+
+  @override
+  String get vocabQuiz => 'Trắc nghiệm';
+
+  @override
+  String get vocabQuizMinimum =>
+      'Cần ít nhất bốn đáp án khác nhau để làm trắc nghiệm.';
+
+  @override
+  String get vocabReverse => 'Đảo mặt trước và mặt sau';
+
+  @override
+  String get vocabSyncing => 'Đang đồng bộ bộ thẻ…';
+
+  @override
+  String get vocabLocalOnly =>
+      'Bộ thẻ lưu trên thiết bị này. Chọn Đồng bộ để dùng chung với tài khoản Swipelate.';
+
+  @override
+  String get vocabSyncNow => 'Đồng bộ';
+
+  @override
+  String get vocabStopSync => 'Tắt đồng bộ';
+
+  @override
+  String get vocabSearch => 'Tìm thẻ';
+
+  @override
+  String get vocabEmpty => 'Lưu một bản dịch để tạo thẻ đầu tiên.';
+
+  @override
+  String get vocabNoMatch => 'Không tìm thấy thẻ phù hợp.';
+
+  @override
+  String get vocabAgain => 'Quên';
+
+  @override
+  String get vocabHard => 'Khó';
+
+  @override
+  String get vocabGood => 'Nhớ';
+
+  @override
+  String get vocabEasy => 'Dễ';
+
+  @override
+  String get vocabFinished => 'Đã hoàn thành';
+
+  @override
+  String get vocabShowFront => 'Chạm để lật lại';
+
+  @override
+  String get vocabReveal => 'Chạm để xem đáp án';
+
+  @override
+  String get vocabOneMinute => '1 phút';
+
+  @override
+  String get vocabCorrect => 'Đúng rồi';
+
+  @override
+  String get vocabNext => 'Câu tiếp theo';
+
+  @override
+  String vocabDueCount(int count) {
+    return '$count cần ôn';
+  }
+
+  @override
+  String vocabNewCount(int count) {
+    return '$count thẻ mới';
+  }
+
+  @override
+  String vocabTotal(int count) {
+    return '$count thẻ';
+  }
+
+  @override
+  String vocabStreak(int count) {
+    return '$count ngày liên tiếp';
+  }
+
+  @override
+  String vocabSynced(String date) {
+    return 'Đã đồng bộ ngày $date';
+  }
+
+  @override
+  String vocabScore(int score, int total) {
+    return 'Đúng $score/$total câu';
+  }
+
+  @override
+  String vocabReviewed(int count) {
+    return 'Đã ôn $count thẻ';
+  }
+
+  @override
+  String vocabProgress(int current, int total) {
+    return '$current/$total';
+  }
+
+  @override
+  String vocabNextDays(num days) {
+    return '$days ngày';
+  }
+
+  @override
+  String vocabAnswer(String answer) {
+    return 'Đáp án đúng: $answer';
+  }
+
+  @override
+  String get accountTargetChoose =>
+      'Chọn một ngôn ngữ đích trong tab Dịch trước khi lưu.';
+
+  @override
+  String get accountTargetEmpty =>
+      'Tài khoản chưa lưu ngôn ngữ đích mà thiết bị này hỗ trợ.';
+
+  @override
+  String get accountTargetSaved => 'Đã lưu ngôn ngữ đích vào tài khoản.';
+
+  @override
+  String get accountTargetApplied => 'Đã áp dụng ngôn ngữ đích từ tài khoản.';
+
+  @override
+  String get accountTargetUpload => 'Lưu ngôn ngữ đích';
+
+  @override
+  String get accountTargetDownload => 'Áp dụng ngôn ngữ từ tài khoản';
 }

@@ -9,7 +9,7 @@ use std::time::Duration;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use tauri::window::{Effect, EffectState, EffectsBuilder};
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
 use crate::{log, platform, popup, settings, AppState};
 
@@ -414,19 +414,20 @@ pub fn toggle(app: &AppHandle) {
         TARGET.store(front, Ordering::SeqCst);
     }
     let (x, y) = platform::cursor_pos();
-    let monitor = app.monitor_from_point(x as f64, y as f64).ok().flatten().or_else(|| app.primary_monitor().ok().flatten());
-    if let Some(monitor) = monitor {
-        let area = monitor.work_area();
-        let width = (WIDTH * monitor.scale_factor()) as i32;
-        let height = (HEIGHT * monitor.scale_factor()) as i32;
-        // Centred and a little above the middle, where macOS puts Spotlight.
-        let left = area.position.x + (area.size.width as i32 - width) / 2;
-        let top = area.position.y + ((area.size.height as i32 - height) / 3).max(0);
-        let _ = window.set_position(PhysicalPosition::new(left, top));
-    }
+    let (area, scale) = platform::monitor_at(app, x, y);
+    #[cfg(target_os = "macos")]
+    let (width, height) = {
+        let _ = scale;
+        (WIDTH as i32, HEIGHT as i32)
+    };
+    #[cfg(not(target_os = "macos"))]
+    let (width, height) = ((WIDTH * scale) as i32, (HEIGHT * scale) as i32);
+    // Centred and a little above the middle, where macOS puts Spotlight.
+    let left = area.left + (area.right - area.left - width) / 2;
+    let top = area.top + ((area.bottom - area.top - height) / 3).max(0);
+    platform::set_window_pos(&window, left, top);
     let _ = app.emit_to(LABEL, "clipboard-open", ());
-    let _ = window.show();
-    let _ = window.set_focus();
+    platform::show_clipboard_window(&window);
     log("clipboard: board opened");
 }
 

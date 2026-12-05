@@ -1,3 +1,7 @@
+const IS_MAC =
+  typeof navigator !== "undefined" &&
+  /mac/i.test((navigator as { userAgentData?: { platform?: string } }).userAgentData?.platform || navigator.platform || navigator.userAgent);
+
 export type AppLanguage = "vi" | "en";
 
 export const DICTIONARY = {
@@ -55,7 +59,7 @@ export const DICTIONARY = {
 
     // App notice
     app_updated_notice: (prev: string, ver: string) =>
-      `Đã cập nhật${prev ? ` từ ${prev}` : ""} lên phiên bản ${ver}. Ứng dụng đang chạy ở khay hệ thống.`,
+      `Đã cập nhật${prev ? ` từ ${prev}` : ""} lên phiên bản ${ver}. Ứng dụng đang chạy ở ${IS_MAC ? "thanh menu" : "khay hệ thống"}.`,
     status_saved: "Đã lưu",
     status_hotkey_conflict: (keys: string) => `Phím tắt ${keys} đang bị ứng dụng khác dùng.`,
 
@@ -96,7 +100,7 @@ export const DICTIONARY = {
     account_intro: "Dịch luôn miễn phí. Tài khoản chỉ cần cho gói Pro: viết lại theo giọng mà không phải tự gắn key AI.",
     account_plan_free: "Miễn phí: dịch, và Sửa lỗi ngữ pháp qua LanguageTool.",
     account_plan_key: "Tự gắn key: dùng key Claude, Gemini, OpenAI hoặc Ollama của bạn trong tab Viết.",
-    account_plan_pro: "Pro: 39.000 đ/tháng hoặc 390.000 đ/năm, 3.000 lượt/tháng (tối đa 200 lượt/ngày, câu dài hơn 400 ký tự tính 2 lượt), dùng trên tối đa 2 máy. Tài khoản mới được thử 30 lượt.",
+    account_plan_pro: "Pro: 39.000 đ/tháng hoặc 390.000 đ/năm, 3.000 lượt/tháng (tối đa 200 lượt/ngày, câu dài hơn 400 ký tự tính 2 lượt), dùng trên tối đa 4 thiết bị. Tài khoản mới được thử 30 lượt.",
     account_send_code: "Gửi mã đăng nhập",
     account_code_sent: (email: string) => `Đã gửi mã 6 số tới ${email}. Mã hết hạn sau 10 phút.`,
     account_code: "Mã 6 số",
@@ -125,8 +129,14 @@ export const DICTIONARY = {
     account_polish_free: "Trau chuốt đang miễn phí cho mọi tài khoản đã đăng nhập: không trừ lượt dùng thử, tối đa 200 lượt/ngày.",
     account_live_pro: "Dịch thời gian thực hiện cần gói Pro.",
     account_topup_hint: "Lượt mua thêm chỉ dùng trong tháng thanh toán.",
-    account_rules: "Câu dài hơn 400 ký tự tính 2 lượt. Tối đa 200 lượt/ngày và 2 máy; đăng nhập máy thứ 3 sẽ đăng xuất máy dùng lâu nhất.",
-    account_signed_out: (n: number) => `Đã đăng xuất ${n} máy dùng lâu nhất, vì mỗi tài khoản đăng nhập tối đa 2 máy.`,
+    account_rules: "Câu dài hơn 400 ký tự tính 2 lượt. Tối đa 200 lượt/ngày và 4 thiết bị; đăng nhập thiết bị thứ 5 sẽ đăng xuất máy dùng lâu nhất.",
+    account_prefs_help: "Bạn có thể lưu ngôn ngữ đích và danh sách ứng dụng loại trừ vào tài khoản để áp dụng trên thiết bị khác. Lịch sử dịch vẫn lưu trên máy.",
+    account_prefs_upload: "Lưu cài đặt vào tài khoản",
+    account_prefs_download: "Áp dụng cài đặt từ tài khoản",
+    account_prefs_uploaded: "Đã lưu cài đặt vào tài khoản.",
+    account_prefs_applied: "Đã áp dụng cài đặt từ tài khoản.",
+    account_prefs_empty: "Tài khoản chưa có cài đặt phù hợp với thiết bị này.",
+    account_signed_out: (n: number) => `Đã đăng xuất ${n} máy dùng lâu nhất, vì mỗi tài khoản đăng nhập tối đa 4 thiết bị.`,
     pay_title: "Chuyển khoản VietQR · SePay",
     pay_waiting: "Đang chờ chuyển khoản",
     pay_paid: "Đã thanh toán",
@@ -205,7 +215,9 @@ export const DICTIONARY = {
     hotkey_invalid: "Cần ít nhất một phím bổ trợ (Ctrl, Alt, Shift…) cùng một phím chữ/số/F",
     auto_trigger: "Tự hiện biểu tượng khi bôi đen",
     instant_translate: "Bôi đen là dịch ngay, không cần bấm biểu tượng hay phím tắt",
-    hover_translate: "Giữ Ctrl và rê chuột lên văn bản để dịch (thử nghiệm, chỉ ở ứng dụng hỗ trợ)",
+    hover_translate: IS_MAC
+      ? "Giữ ⌃ Control và rê chuột lên văn bản để dịch (thử nghiệm, chỉ ở ứng dụng hỗ trợ)"
+      : "Giữ Ctrl và rê chuột lên văn bản để dịch (thử nghiệm, chỉ ở ứng dụng hỗ trợ)",
     hover_sentence: "Khi rê chuột: dịch cả câu (từ đầu câu đến dấu chấm) thay vì một từ",
     listen_hide_captions: "Nghe tiếng: ẩn phụ đề tiếng Anh của Windows, chỉ hiện bản dịch ở đáy màn hình",
     explain_in_context: "Bôi đen 1–4 từ: giải thích nghĩa theo ngữ cảnh câu chứa chúng",
@@ -228,7 +240,9 @@ export const DICTIONARY = {
     translate_to: "Dịch sang",
     secondary_to: (name: string) => `Khi văn bản đã là ${name}, dịch sang`,
     excluded_title: "Ứng dụng không tự hiện biểu tượng",
-    excluded_help: "Mỗi dòng một tên file chạy, ví dụ: photoshop.exe",
+    excluded_help: IS_MAC
+      ? "Mỗi dòng một tên ứng dụng, ví dụ: photoshop"
+      : "Mỗi dòng một tên file chạy, ví dụ: photoshop.exe",
     profiles_title: "Hồ sơ theo ứng dụng",
     add_profile: "Thêm hồ sơ",
     default_engine: "Nguồn dịch: mặc định",
@@ -259,8 +273,9 @@ export const DICTIONARY = {
     offline_prompt_done: "Đã tải xong gói offline!",
     offline_prompt_later: "Để sau",
     offline_prompt_manage: "Xem chi tiết",
-    offline_help:
-      "Mỗi model dịch một chiều. Tải một lần, sau đó dịch không cần mạng. Windows không đọc được dấu tiếng Việt trên ảnh; tải model cuối danh sách để quét vùng màn hình có chữ tiếng Việt.",
+    offline_help: IS_MAC
+      ? "Mỗi model dịch một chiều. Tải một lần, sau đó dịch không cần mạng. macOS dùng Apple Vision để đọc trực tiếp tiếng Việt trên ảnh."
+      : "Mỗi model dịch một chiều. Tải một lần, sau đó dịch không cần mạng. Windows không đọc được dấu tiếng Việt trên ảnh; tải model cuối danh sách để quét vùng màn hình có chữ tiếng Việt.",
     model_ocr_label: "Đọc chữ tiếng Việt khi quét vùng màn hình",
     size_approx: (mb: number) => `khoảng ${mb} MB`,
     download_btn: "Tải về",
@@ -354,6 +369,8 @@ export const DICTIONARY = {
     about_title: "Giới thiệu",
     about_version: (ver: string) => `Swipelate ${ver ? `phiên bản ${ver}` : ""}`,
     store_notice: "Bản cài từ Microsoft Store: Store tự cập nhật Swipelate.",
+    open_store: "Mở Microsoft Store",
+    store_open_failed: "Không mở được Microsoft Store. Vui lòng thử lại.",
     new_version_available: (ver: string) => `Có bản mới ${ver}`,
     check_btn: "Kiểm tra cập nhật",
     checking: "Đang kiểm tra…",
@@ -362,6 +379,7 @@ export const DICTIONARY = {
     view_release_notes: "Xem ghi chú phát hành",
     update_downloading: "Đang tải bộ cài…",
     update_failed: (error: string) => `Không cập nhật được: ${error}`,
+    update_installing: "Đang cập nhật và khởi động lại ứng dụng…",
     update_mac_opened:
       "Đã mở bộ cài. Kéo Swipelate vào Applications để thay bản cũ, rồi mở lại app. Còn Quick Translate (tên cũ) trong Applications thì xoá đi.",
 
@@ -457,7 +475,17 @@ export const DICTIONARY = {
     capture_live_title: "Dịch thời gian thực",
     capture_fullscreen: "Toàn màn hình",
     capture_pick_region: "Chọn một vùng",
-    capture_live_captions: "Nghe tiếng (Live Captions)",
+    capture_live_captions: IS_MAC ? "Nghe tiếng hệ thống" : "Nghe tiếng (Live Captions)",
+    perm_title: "Quyền macOS (Privacy & Security)",
+    perm_help: "Cấp đủ quyền để bôi đen dịch, OCR màn hình và nghe tiếng hoạt động ổn định.",
+    perm_accessibility: "Trợ năng (Accessibility)",
+    perm_input_monitoring: "Giám sát đầu vào (Input Monitoring)",
+    perm_screen_recording: "Ghi màn hình (Screen Recording)",
+    perm_speech: "Nhận dạng giọng nói (Speech Recognition)",
+    perm_granted: "Đã cấp",
+    perm_missing: "Chưa cấp",
+    perm_open: "Mở Cài đặt",
+    perm_refresh: "Kiểm tra lại",
     capture_speaker: "Người nói dùng",
     capture_speaker_download: "sẽ tải",
     capture_esc_cancel: "Esc để huỷ",
@@ -472,7 +500,7 @@ export const DICTIONARY = {
     vocab_message_6: (p0: unknown, p1: unknown) => `Imported ${p0} new cards (${p1} duplicates skipped).`,
     vocab_message_7: (p0: unknown) => `Failed to read file: ${p0}`,
     vocab_message_8: (p0: unknown) => `Deleted ${p0} search results.`,
-    vocab_message_9: "Open on this PC",
+    vocab_message_9: IS_MAC ? "Open on this Mac" : "Open on this PC",
     vocab_message_10: "Newest card is too long for QR code. Use 'Copy link'.",
     vocab_message_11: (p0: unknown, p1: unknown) => `QR code holds newest ${p0} cards. Use 'Copy link' to transfer all ${p1} cards.`,
     vocab_message_12: (p0: unknown) => `QR code contains ${p0} cards. Scan again when saving more words; existing review history is preserved.`,
@@ -517,7 +545,7 @@ export const DICTIONARY = {
 
     // App notice
     app_updated_notice: (prev: string, ver: string) =>
-      `Updated${prev ? ` from ${prev}` : ""} to version ${ver}. App is running in the system tray.`,
+      `Updated${prev ? ` from ${prev}` : ""} to version ${ver}. App is running in the ${IS_MAC ? "menu bar" : "system tray"}.`,
     status_saved: "Saved",
     status_hotkey_conflict: (keys: string) => `Shortcut ${keys} is in use by another application.`,
 
@@ -558,7 +586,7 @@ export const DICTIONARY = {
     account_intro: "Translation is always free. An account is only needed for Pro: rewriting in a tone without your own AI key.",
     account_plan_free: "Free: translation, and grammar fixes through LanguageTool.",
     account_plan_key: "Your own key: use your Claude, Gemini, OpenAI or Ollama key in the Writing tab.",
-    account_plan_pro: "Pro: 39,000 VND/month or 390,000 VND/year, 3,000 polishes a month (200 a day at most; texts over 400 characters count as 2), on up to 2 devices. New accounts get 30 free polishes.",
+    account_plan_pro: "Pro: 39,000 VND/month or 390,000 VND/year, 3,000 polishes a month (200 a day at most; texts over 400 characters count as 2), on up to 4 devices. New accounts get 30 free polishes.",
     account_send_code: "Email me a sign-in code",
     account_code_sent: (email: string) => `A 6-digit code was sent to ${email}. It expires in 10 minutes.`,
     account_code: "6-digit code",
@@ -587,8 +615,14 @@ export const DICTIONARY = {
     account_polish_free: "Polishing is free right now for every signed-in account: no free polishes are used, 200 a day at most.",
     account_live_pro: "Live translation needs Pro right now.",
     account_topup_hint: "Bought polishes are only for the month you pay in.",
-    account_rules: "Texts over 400 characters count as 2 polishes. 200 a day and 2 devices at most; signing in on a third device signs out the one used longest ago.",
-    account_signed_out: (n: number) => `Signed out ${n} device${n > 1 ? "s" : ""} used longest ago: an account can be signed in on 2 devices at most.`,
+    account_rules: "Texts over 400 characters count as 2 polishes. 200 a day and 4 devices at most; signing in on a fifth device signs out the one used longest ago.",
+    account_prefs_help: "Save your target language and excluded apps to your account to apply them on another device. Translation history stays on this device.",
+    account_prefs_upload: "Save settings to account",
+    account_prefs_download: "Apply settings from account",
+    account_prefs_uploaded: "Settings saved to your account.",
+    account_prefs_applied: "Account settings applied.",
+    account_prefs_empty: "The account has no settings that apply to this device.",
+    account_signed_out: (n: number) => `Signed out ${n} device${n > 1 ? "s" : ""} used longest ago: an account can be signed in on 4 devices at most.`,
     pay_title: "VietQR bank transfer · SePay",
     pay_waiting: "Waiting for transfer",
     pay_paid: "Paid",
@@ -667,7 +701,9 @@ export const DICTIONARY = {
     hotkey_invalid: "Include a modifier (Ctrl, Alt, Shift…) plus a letter, number, or F-key",
     auto_trigger: "Show trigger icon automatically on text selection",
     instant_translate: "Translate immediately on selection without clicking icon or shortcut",
-    hover_translate: "Hold Ctrl and hover over text to translate (experimental)",
+    hover_translate: IS_MAC
+      ? "Hold ⌃ Control and hover over text to translate (experimental)"
+      : "Hold Ctrl and hover over text to translate (experimental)",
     hover_sentence: "When hovering: translate entire sentence instead of single word",
     listen_hide_captions: "Listening mode: hide Windows captions, show translation at screen bottom",
     explain_in_context: "Select 1–4 words: explain meaning in the context of the sentence",
@@ -690,7 +726,9 @@ export const DICTIONARY = {
     translate_to: "Translate into",
     secondary_to: (name: string) => `When text is already in ${name}, translate into`,
     excluded_title: "Excluded applications (disable auto icon)",
-    excluded_help: "One executable name per line, e.g., photoshop.exe",
+    excluded_help: IS_MAC
+      ? "One application name per line, e.g., photoshop"
+      : "One executable name per line, e.g., photoshop.exe",
     profiles_title: "Per-application profiles",
     add_profile: "Add profile",
     default_engine: "Translation engine: default",
@@ -721,8 +759,9 @@ export const DICTIONARY = {
     offline_prompt_done: "Offline packs are ready!",
     offline_prompt_later: "Later",
     offline_prompt_manage: "Manage models",
-    offline_help:
-      "Each model translates in one direction. Download once to translate anywhere without Internet. To recognize Vietnamese text with accents on screen, download the model at the bottom.",
+    offline_help: IS_MAC
+      ? "Each model translates in one direction. Download once to translate anywhere without Internet. macOS uses Apple Vision natively for Vietnamese screen OCR."
+      : "Each model translates in one direction. Download once to translate anywhere without Internet. To recognize Vietnamese text with accents on screen, download the model at the bottom.",
     model_ocr_label: "Recognize Vietnamese text in screen OCR",
     size_approx: (mb: number) => `approx. ${mb} MB`,
     download_btn: "Download",
@@ -816,6 +855,8 @@ export const DICTIONARY = {
     about_title: "About",
     about_version: (ver: string) => `Swipelate ${ver ? `version ${ver}` : ""}`,
     store_notice: "Installed from Microsoft Store: updates are managed by the Store.",
+    open_store: "Open Microsoft Store",
+    store_open_failed: "Could not open Microsoft Store. Please try again.",
     new_version_available: (ver: string) => `New version available: ${ver}`,
     check_btn: "Check for updates",
     checking: "Checking…",
@@ -824,6 +865,7 @@ export const DICTIONARY = {
     view_release_notes: "View release notes",
     update_downloading: "Downloading installer…",
     update_failed: (error: string) => `Update failed: ${error}`,
+    update_installing: "Updating and restarting app…",
     update_mac_opened: "Installer opened. Drag Swipelate to Applications to replace older version, then restart app.",
 
     // Window that offers a new version when the app starts
@@ -918,7 +960,17 @@ export const DICTIONARY = {
     capture_live_title: "Real-time translation",
     capture_fullscreen: "Full screen",
     capture_pick_region: "Select a region",
-    capture_live_captions: "Live Captions",
+    capture_live_captions: IS_MAC ? "System Audio" : "Live Captions",
+    perm_title: "macOS Permissions (Privacy & Security)",
+    perm_help: "Grant these permissions for selection translate, screen OCR, and live audio.",
+    perm_accessibility: "Accessibility",
+    perm_input_monitoring: "Input Monitoring",
+    perm_screen_recording: "Screen Recording",
+    perm_speech: "Speech Recognition",
+    perm_granted: "Granted",
+    perm_missing: "Not granted",
+    perm_open: "Open Settings",
+    perm_refresh: "Refresh",
     capture_speaker: "Speaker's language",
     capture_speaker_download: "will download",
     capture_esc_cancel: "Esc to cancel",

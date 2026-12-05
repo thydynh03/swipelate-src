@@ -192,9 +192,22 @@ fn acquire_model(dir: &Path) -> anyhow::Result<(Arc<Mutex<Model>>, ModelGuard<'s
         let id = |key: &str| config.get(key).and_then(Value::as_i64).ok_or_else(|| anyhow!("{}", crate::ui_format!("config.json thiếu {key}", "config.json is missing {key}")));
         let env = super::ort_env()?;
         let session = |file: &str| -> anyhow::Result<Session> {
+            let model_path = dir.join(file);
+            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+            {
+                if let Ok(builder) = Session::builder(&env) {
+                    if let Ok(mut builder) = builder.with_execution_providers([
+                        ort::ep::CoreML::default().build(),
+                    ]) {
+                        if let Ok(sess) = builder.commit_from_file(&model_path) {
+                            return Ok(sess);
+                        }
+                    }
+                }
+            }
             Session::builder(&env)
                 .map_err(|e| anyhow!("{e}"))?
-                .commit_from_file(dir.join(file))
+                .commit_from_file(&model_path)
                 .map_err(|e| anyhow!("{}", crate::ui_format!("Không nạp được {file}: {e}", "Could not load {file}: {e}")))
         };
         Ok(Model {
@@ -477,7 +490,8 @@ pub fn offline_downloads(window: tauri::WebviewWindow) -> Result<Vec<Progress>, 
 pub fn offline_models(app: AppHandle, window: tauri::WebviewWindow) -> Result<Vec<ModelInfo>, String> {
     crate::require_window(&window, &["main"])?;
     let root = models_dir(&app);
-    Ok(PAIRS
+    #[allow(unused_mut)]
+    let mut models: Vec<ModelInfo> = PAIRS
         .iter()
         .map(|(from, to)| ModelInfo {
             id: format!("{from}-{to}"),
@@ -486,14 +500,17 @@ pub fn offline_models(app: AppHandle, window: tauri::WebviewWindow) -> Result<Ve
             size_mb: APPROX_SIZE_MB,
             installed: installed(&root, from, to),
         })
-        .chain(std::iter::once(ModelInfo {
-            id: super::ocr_vi::ID.to_string(),
-            from: "ocr".to_string(),
-            to: "vi".to_string(),
-            size_mb: super::ocr_vi::APPROX_SIZE_MB,
-            installed: super::ocr_vi::installed(&root),
-        }))
-        .collect())
+        .collect();
+    // macOS uses Apple Vision natively for Vietnamese OCR; VietOCR (147 MB) is Windows-only.
+    #[cfg(not(target_os = "macos"))]
+    models.push(ModelInfo {
+        id: super::ocr_vi::ID.to_string(),
+        from: "ocr".to_string(),
+        to: "vi".to_string(),
+        size_mb: super::ocr_vi::APPROX_SIZE_MB,
+        installed: super::ocr_vi::installed(&root),
+    });
+    Ok(models)
 }
 
 fn pair_of(id: &str) -> Result<(&'static str, &'static str), String> {

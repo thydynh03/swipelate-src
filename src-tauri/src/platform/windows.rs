@@ -1026,6 +1026,117 @@ pub fn start_live_captions_owned(_generation: u64) -> anyhow::Result<bool> { sta
 pub fn close_live_captions_owned(_generation: u64) { close_live_captions(); }
 pub fn live_captions_error(_generation: u64) -> Option<String> { None }
 
+pub fn monitor_at(app: &tauri::AppHandle, x: i32, y: i32) -> (Rect, f64) {
+    let monitor = app
+        .monitor_from_point(x as f64, y as f64)
+        .ok()
+        .flatten()
+        .or_else(|| app.primary_monitor().ok().flatten());
+    match monitor {
+        Some(m) => {
+            let area = m.work_area();
+            (
+                Rect {
+                    left: area.position.x,
+                    top: area.position.y,
+                    right: area.position.x + area.size.width as i32,
+                    bottom: area.position.y + area.size.height as i32,
+                },
+                m.scale_factor(),
+            )
+        }
+        None => (Rect { left: 0, top: 0, right: 1920, bottom: 1080 }, 1.0),
+    }
+}
+
+pub fn monitor_full_at(app: &tauri::AppHandle, x: i32, y: i32) -> Option<(Rect, f64)> {
+    let monitor = app
+        .monitor_from_point(x as f64, y as f64)
+        .ok()
+        .flatten()
+        .or_else(|| app.primary_monitor().ok().flatten())?;
+    let (position, size) = (*monitor.position(), *monitor.size());
+    Some((
+        Rect {
+            left: position.x,
+            top: position.y,
+            right: position.x + size.width as i32,
+            bottom: position.y + size.height as i32,
+        },
+        monitor.scale_factor(),
+    ))
+}
+
+pub fn set_window_bounds(window: &tauri::WebviewWindow, rect: Rect) {
+    let w = (rect.right - rect.left).max(1) as u32;
+    let h = (rect.bottom - rect.top).max(1) as u32;
+    let _ = window.set_size(tauri::PhysicalSize::new(w, h));
+    let _ = window.set_position(tauri::PhysicalPosition::new(rect.left, rect.top));
+}
+
+pub fn set_window_pos(window: &tauri::WebviewWindow, x: i32, y: i32) {
+    let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
+}
+
+pub fn window_bounds(window: &tauri::WebviewWindow) -> Option<Rect> {
+    let position = window.outer_position().ok()?;
+    let size = window.outer_size().ok()?;
+    Some(Rect {
+        left: position.x,
+        top: position.y,
+        right: position.x + size.width as i32,
+        bottom: position.y + size.height as i32,
+    })
+}
+
+pub fn screen_access_check() -> anyhow::Result<()> {
+    Ok(())
+}
+
+pub fn permissions() -> super::Permissions {
+    super::Permissions {
+        accessibility: true,
+        input_monitoring: true,
+        screen_recording: true,
+        speech_recognition: true,
+    }
+}
+
+pub fn open_privacy_settings(_kind: &str) {}
+
+pub fn prepare_capture_overlay(_window: &tauri::WebviewWindow) {}
+
+pub fn show_clipboard_window(window: &tauri::WebviewWindow) {
+    let _ = window.show();
+    let _ = window.set_focus();
+}
+
+pub fn register_services(_app: &tauri::AppHandle) {}
+
+pub fn apply_main_vibrancy(_window: &tauri::WebviewWindow) {}
+
+pub fn save_export_file(app: &tauri::AppHandle, filename: &str, content: &str) -> anyhow::Result<Option<String>> {
+    use tauri::Manager;
+    let dir = app
+        .path()
+        .download_dir()
+        .or_else(|_| app.path().document_dir())
+        .unwrap_or_else(|_| std::env::temp_dir());
+    std::fs::create_dir_all(&dir)?;
+    let safe = std::path::Path::new(filename)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("swipelate-export.txt");
+    let path = dir.join(safe);
+    let mut bytes = Vec::with_capacity(content.len() + 3);
+    if safe.ends_with(".csv") && !content.starts_with('\u{FEFF}') {
+        bytes.extend_from_slice(b"\xEF\xBB\xBF");
+    }
+    bytes.extend_from_slice(content.as_bytes());
+    std::fs::write(&path, bytes)?;
+    Ok(Some(path.display().to_string()))
+}
+
 #[cfg(test)]
 mod clipboard_tests {
     use super::*;

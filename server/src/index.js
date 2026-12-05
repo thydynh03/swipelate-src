@@ -4,6 +4,7 @@
 // - form liên hệ trên web: POST /contact, đọc trong trang quản trị.
 import { CORS, DEVICE_ID_RE, adminCorsOrigin, dailySender, json, minuteCounter, network, noStoreJson } from "./util.js";
 import { logout, me, redeem, start, verify } from "./account.js";
+import { accountPreferences } from "./account-preferences.js";
 import { mobilePolish, polish } from "./polish.js";
 import { mobileLanguages, mobileTranslate } from "./mobile.js";
 import { checkout, orderStatus, sepayWebhook, webhook } from "./billing.js";
@@ -79,6 +80,7 @@ const isPrivatePath = (path) =>
   path === "/polish" ||
   path === "/v1/mobile/polish" ||
   path.startsWith("/v1/vocab/") ||
+  path === "/v1/account/preferences" ||
   path === "/billing/checkout" ||
   path === "/billing/order" ||
   path === "/billing/my-payments" ||
@@ -121,6 +123,8 @@ const ROUTES = {
   "POST /auth/verify": verify,
   "POST /auth/logout": logout,
   "GET /me": me,
+  "GET /v1/account/preferences": accountPreferences,
+  "POST /v1/account/preferences": accountPreferences,
   "POST /redeem": redeem,
   "GET /features": features.list,
   "POST /polish": polish,

@@ -44,6 +44,12 @@ CREATE TABLE IF NOT EXISTS sessions (
 );
 CREATE INDEX IF NOT EXISTS sessions_user ON sessions (user_id);
 
+CREATE TABLE IF NOT EXISTS account_preferences (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  target_language TEXT,
+  excluded_apps TEXT
+);
+
 -- Mã đăng nhập 6 số, lưu dạng băm, hết hạn sau 10 phút, tối đa 5 lần nhập sai.
 CREATE TABLE IF NOT EXISTS otps (
   email TEXT PRIMARY KEY,

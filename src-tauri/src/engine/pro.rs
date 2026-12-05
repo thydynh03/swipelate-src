@@ -96,8 +96,8 @@ fn failure(status: u16, json: &Value, ui: &str) -> anyhow::Error {
     match status {
         401 => anyhow::anyhow!(tr(
             ui,
-            "Phiên đăng nhập Swipelate đã hết hạn, hoặc tài khoản vừa đăng nhập trên máy khác (tối đa 2 máy). Đăng nhập lại trong Cài đặt → Tài khoản.",
-            "Your Swipelate session has ended, or the account was signed in on another device (2 at most). Sign in again in Settings → Account."
+            "Phiên đăng nhập Swipelate đã hết hạn, hoặc tài khoản vừa đăng nhập trên thiết bị khác. Đăng nhập lại trong Cài đặt → Tài khoản.",
+            "Your Swipelate session has ended, or the account was signed in on another device. Sign in again in Settings → Account."
         )),
         402 => anyhow::anyhow!("{LIMIT}: {message}"),
         _ if !message.is_empty() => anyhow::anyhow!(message),
@@ -384,6 +384,10 @@ pub async fn request_refund(token: &str, input: &RefundRequestInput, ui: &str) -
 /// Two-way Flashcard sync with `POST /v1/vocab/sync`.
 pub async fn vocab_sync(token: &str, payload: Value, ui: &str) -> anyhow::Result<Value> {
     call("/v1/vocab/sync", Some(token), Some(payload), ui).await
+}
+
+pub async fn account_preferences(token: &str, payload: Option<Value>, ui: &str) -> anyhow::Result<Value> {
+    call("/v1/account/preferences", Some(token), payload, ui).await
 }
 
 #[cfg(test)]

@@ -8,12 +8,15 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services.dart';
 import '../services/reader_cache.dart';
+import '../services/vocab_store.dart';
 import '../theme/tokens.dart';
+import '../widgets/app_components.dart';
 import '../widgets/brand_wordmark.dart';
 import '../widgets/offline_settings.dart';
 import 'reader_screen.dart';
 import 'translate_screen.dart';
 import 'writing_screen.dart';
+import 'vocab_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key, required this.api, required this.preferences});
@@ -26,12 +29,23 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   late final _cache = ReaderCache(widget.preferences);
+  late final _vocab = VocabStore();
+  late final _vocabSync = VocabSyncService(_vocab, widget.api);
   int _tab = 0;
   bool _readerOpened = false;
   Json? _shared;
   String? _replyLanguage;
   int _replyRequest = 0;
   Map<String, String> _languages = fallbackLanguages;
+  late String _preferredTarget =
+      widget.preferences.getString('preferred_target') ?? 'auto';
+
+  Future<void> _savePreferredTarget(String language) async {
+    if (!await widget.preferences.setString('preferred_target', language)) {
+      throw ApiError(widget.api.messages.operationError);
+    }
+    if (mounted) setState(() => _preferredTarget = language);
+  }
 
   @override
   void initState() {
@@ -80,6 +94,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void dispose() {
     if (Platform.isAndroid) bridge.setMethodCallHandler(null);
+    _vocab.dispose();
     super.dispose();
   }
 
@@ -90,6 +105,15 @@ class _HomeScreenState extends State<HomeScreen> {
       appBar: AppBar(
         title: const BrandWordmark(),
         actions: [
+          IconButton(
+            tooltip: context.l10n.vocabTitle,
+            onPressed: () => Navigator.of(context).push<void>(
+              MaterialPageRoute(
+                builder: (_) => VocabScreen(store: _vocab, sync: _vocabSync),
+              ),
+            ),
+            icon: const Icon(Icons.bookmarks_outlined),
+          ),
           IconButton(
             tooltip: context.l10n.settings,
             onPressed: () => showModalBottomSheet<void>(
@@ -112,6 +136,20 @@ class _HomeScreenState extends State<HomeScreen> {
               api: widget.api,
               languages: _languages,
               shared: shared,
+              vocab: _vocab,
+              preferredTarget: _preferredTarget,
+              onPreferredTargetChanged: (language) {
+                unawaited(
+                  _savePreferredTarget(language).catchError((Object _) {
+                    if (mounted) {
+                      showAppToast(
+                        this.context,
+                        widget.api.messages.operationError,
+                      );
+                    }
+                  }),
+                );
+              },
               preferences: widget.preferences,
               onReply: (language) {
                 setState(() {
@@ -123,7 +161,12 @@ class _HomeScreenState extends State<HomeScreen> {
               },
             ),
             if (_readerOpened)
-              ReaderView(active: _tab == 1, api: widget.api, cache: _cache)
+              ReaderView(
+                active: _tab == 1,
+                api: widget.api,
+                cache: _cache,
+                vocab: _vocab,
+              )
             else
               const SizedBox.shrink(),
             WritingView(
@@ -132,6 +175,8 @@ class _HomeScreenState extends State<HomeScreen> {
               requestedLanguage: _replyLanguage,
               replyRequest: _replyRequest,
               active: _tab == 2,
+              preferredTarget: _preferredTarget,
+              onApplyTarget: _savePreferredTarget,
             ),
           ],
         ),

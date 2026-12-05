@@ -965,6 +965,20 @@ pub async fn vocab_sync(app: AppHandle, window: tauri::WebviewWindow) -> Result<
 
 /// Exports active cards to CSV format suitable for Anki, Quizlet, or Excel.
 #[tauri::command]
+pub async fn vocab_save_export(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    filename: String,
+    content: String,
+) -> Result<Option<String>, String> {
+    crate::require_window(&window, &["main"])?;
+    tauri::async_runtime::spawn_blocking(move || crate::platform::save_export_file(&app, &filename, &content))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 pub fn vocab_export_csv(app: AppHandle, window: tauri::WebviewWindow) -> Result<String, String> {
     crate::require_window(&window, &["main"])?;
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());

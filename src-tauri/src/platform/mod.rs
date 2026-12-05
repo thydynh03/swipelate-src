@@ -79,6 +79,14 @@ pub struct Copied {
     pub html: Option<String>,
 }
 
+#[derive(Clone, Copy, Debug, Default, Serialize)]
+pub struct Permissions {
+    pub accessibility: bool,
+    pub input_monitoring: bool,
+    pub screen_recording: bool,
+    pub speech_recognition: bool,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub enum MouseEvent {
     LeftDown { x: i32, y: i32 },
@@ -103,5 +111,27 @@ mod tests {
 
         let kept = non_empty_selection("word ".into(), None, None).unwrap();
         assert_eq!(kept.text, "word ");
+    }
+
+    #[test]
+    fn windows_and_macos_expose_same_public_functions() {
+        use std::collections::BTreeSet;
+        let extract = |src: &str| -> BTreeSet<String> {
+            src.lines()
+                .filter_map(|line| {
+                    let rest = line.trim_start().strip_prefix("pub fn ")?;
+                    let name = rest.split(|c: char| !c.is_alphanumeric() && c != '_').next()?;
+                    (!name.is_empty()).then(|| name.to_string())
+                })
+                .collect()
+        };
+        let win = extract(include_str!("windows.rs"));
+        let mac = extract(include_str!("macos.rs"));
+        let only_win: Vec<_> = win.difference(&mac).collect();
+        let only_mac: Vec<_> = mac.difference(&win).collect();
+        assert!(
+            only_win.is_empty() && only_mac.is_empty(),
+            "Platform parity mismatch! only in windows.rs: {only_win:?}; only in macos.rs: {only_mac:?}"
+        );
     }
 }

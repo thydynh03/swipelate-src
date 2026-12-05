@@ -1,4 +1,5 @@
 import { DesktopGoogleThrottled, desktopLanguages, translateDesktop } from "./desktop-google.js";
+import { say } from "./messages.js";
 import { clientNetwork, dailySender, json, limited, readJson } from "./util.js";
 
 const GOOGLE = "https://translation.googleapis.com/language/translate/v2";
@@ -66,6 +67,11 @@ export async function mobileTranslate(request, env) {
   const ceiling = Number(env.MOBILE_TRANSLATION_DAILY_CHARS);
   const desktop = env.MOBILE_TRANSLATION_PROVIDER === "desktop-google";
   if ((!desktop && !env.GOOGLE_TRANSLATION_KEY) || !Number.isSafeInteger(ceiling) || ceiling < 1) return unavailable();
+  const configuredNetworkCeiling = Number(env.MOBILE_TRANSLATION_PER_NETWORK_CHARS);
+  const networkCeiling =
+    Number.isSafeInteger(configuredNetworkCeiling) && configuredNetworkCeiling > 0 && configuredNetworkCeiling < ceiling
+      ? configuredNetworkCeiling
+      : Math.min(5000, Math.floor(ceiling / 2));
   const address = clientNetwork(request);
   const input = parse(await readJson(request, 32768));
   if (!input) return json({ error: "Văn bản hoặc ngôn ngữ không hợp lệ." }, 400);
@@ -85,12 +91,14 @@ export async function mobileTranslate(request, env) {
   ).bind(cost, day, bucket))) : Promise.resolve();
   let reserved = false;
   try {
-    if (await reserve(database, day, network, cost, Math.min(ceiling, 100000))) {
-      held.push(network);
-      if (await reserve(database, day, "total", cost, ceiling)) {
-        held.push("total");
-        reserved = true;
-      }
+    if (!await reserve(database, day, network, cost, networkCeiling)) {
+      const code = "mobile_network_quota";
+      return json({ code, error: say(request, code) }, 429);
+    }
+    held.push(network);
+    if (await reserve(database, day, "total", cost, ceiling)) {
+      held.push("total");
+      reserved = true;
     }
   } catch (error) {
     await refund();
@@ -98,7 +106,8 @@ export async function mobileTranslate(request, env) {
   }
   if (!reserved) {
     await refund();
-    return json({ error: "Đã đạt giới hạn dịch trực tuyến hôm nay." }, 429);
+    const code = "mobile_global_quota";
+    return json({ code, error: say(request, code) }, 429);
   }
 
   try {

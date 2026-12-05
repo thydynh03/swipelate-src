@@ -31,10 +31,13 @@ export function useUpdateProgress(t: Strings) {
     setProgress(0);
     setStatus(t.update_downloading);
     try {
-      await invoke("update_install");
-      // Windows quits here to run the installer; macOS opens the disk image.
-      setStatus(t.update_mac_opened);
-      setOpened(true);
+      const mode = await invoke<string>("update_install");
+      if (mode === "opened_dmg") {
+        setStatus(t.update_mac_opened);
+        setOpened(true);
+      } else {
+        setStatus(t.update_installing);
+      }
     } catch (error) {
       setStatus(t.update_failed(String(error)));
     } finally {

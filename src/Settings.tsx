@@ -109,7 +109,15 @@ function About({
       <p className="help">{t.send_computer_name_help}</p>
 
       {store ? (
-        <p className="help">{t.store_notice}</p>
+        <div className="update">
+          <p className="help">{t.store_notice}</p>
+          <button onClick={async () => {
+            setStatus("");
+            try { await openUrl("ms-windows-store://pdp/?ProductId=9NWX2CTRQ2RX"); }
+            catch { setStatus(t.store_open_failed); }
+          }}>{t.open_store}</button>
+          {status && <p className="help" role="status">{status}</p>}
+        </div>
       ) : (
         <div className="update">
           {update?.available ? (
@@ -206,7 +214,7 @@ function ProfileRow({
     <div className="profile" style={{ marginBottom: "8px" }}>
       <input
         aria-label={t.profile_executable}
-        placeholder="chrome.exe"
+        placeholder={IS_MAC ? "google chrome" : "chrome.exe"}
         value={app}
         onChange={(e) => setApp(e.target.value)}
         onBlur={commitApp}
@@ -267,6 +275,15 @@ export default function Settings() {
     );
   }
   const [autostart, setAutostart] = useState(false);
+  const [perms, setPerms] = useState<{
+    accessibility: boolean;
+    input_monitoring: boolean;
+    screen_recording: boolean;
+    speech_recognition: boolean;
+  } | null>(null);
+  const loadPerms = () => {
+    if (IS_MAC) invoke<typeof perms>("get_permissions").then(setPerms).catch(() => {});
+  };
   const [status, setStatus] = useState("");
   const [sample, setSample] = useState("The quick brown fox jumps over the lazy dog.");
   const [sampleResult, setSampleResult] = useState<Translation | null>(null);
@@ -314,6 +331,7 @@ export default function Settings() {
   useEffect(() => {
     load();
     invoke<boolean>("autostart_get").then(setAutostart).catch(() => {});
+    loadPerms();
     const unlisten = listen("settings-changed", load);
     return () => {
       unlisten.then((off) => off());
@@ -768,6 +786,39 @@ export default function Settings() {
                 </div>
               </>
             )}
+            {IS_MAC && perms && (
+              <div className="card-box" style={{ marginTop: "12px" }}>
+                <h3>
+                  <span>{t.perm_title}</span>
+                  <button type="button" onClick={loadPerms} style={{ marginLeft: "auto", fontSize: "12px" }}>
+                    {t.perm_refresh}
+                  </button>
+                </h3>
+                <p className="help">{t.perm_help}</p>
+                {(
+                  [
+                    ["accessibility", t.perm_accessibility, perms.accessibility],
+                    ["input_monitoring", t.perm_input_monitoring, perms.input_monitoring],
+                    ["screen_recording", t.perm_screen_recording, perms.screen_recording],
+                    ["speech_recognition", t.perm_speech, perms.speech_recognition],
+                  ] as const
+                ).map(([kind, label, ok]) => (
+                  <div key={kind} className="perm-row" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "6px 0", gap: "8px" }}>
+                    <span>{label}</span>
+                    <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                      <span className="badge-tag" style={{ opacity: ok ? 1 : 0.8 }}>
+                        {ok ? `✓ ${t.perm_granted}` : t.perm_missing}
+                      </span>
+                      {!ok && (
+                        <button type="button" onClick={() => invoke("open_privacy_pane", { kind })}>
+                          {t.perm_open}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </>
         )}
 
@@ -1050,7 +1101,9 @@ export default function Settings() {
 
         {tab === "writing" && <Writing config={config} update={update} t={t} />}
 
-        {tab === "account" && <Account config={config} t={t} />}
+        {tab === "account" && (
+          <Account config={config} t={t} applyPreferences={(patch) => syncRef.current!.update(patch)} />
+        )}
 
         {tab === "subtitles" && <Subtitles lang={appLang} />}
 

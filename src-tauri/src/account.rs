@@ -98,6 +98,27 @@ pub async fn account_me(app: AppHandle, window: tauri::WebviewWindow) -> Result<
 }
 
 #[tauri::command]
+pub async fn account_preferences(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    upload: bool,
+) -> Result<serde_json::Value, String> {
+    crate::require_window(&window, &["main"])?;
+    let token = token(&app)?;
+    let payload = upload.then(|| {
+        let state = app.state::<AppState>();
+        let settings = state.settings.read();
+        serde_json::json!({
+            "target_language": settings.primary_lang,
+            "excluded_apps": settings.excluded_apps,
+        })
+    });
+    pro::account_preferences(&token, payload, &ui(&app))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 pub async fn account_logout(app: AppHandle, window: tauri::WebviewWindow) -> Result<(), String> {
     crate::require_window(&window, &["main"])?;
     if let Ok(token) = token(&app) {

@@ -3,6 +3,13 @@ fn main() {
     // Build scripts run on the host; select by target so Windows is unaffected.
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         link_macos_compiler_rt();
+        if let Ok(manifest_dir) = std::env::var("CARGO_MANIFEST_DIR") {
+            let plist = std::path::Path::new(&manifest_dir).join("Info.plist");
+            if plist.exists() {
+                println!("cargo:rerun-if-changed={}", plist.display());
+                println!("cargo:rustc-link-arg-bins=-Wl,-sectcreate,__TEXT,__info_plist,{}", plist.display());
+            }
+        }
     }
     tauri_build::build()
 }

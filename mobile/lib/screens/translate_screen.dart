@@ -7,11 +7,13 @@ import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../services.dart';
 import '../services/translation_session.dart';
+import '../services/vocab_store.dart';
 import '../theme/tokens.dart';
 import '../widgets/app_components.dart';
 import '../widgets/language_button.dart';
 import '../widgets/photo_sheet.dart';
 import '../widgets/translation_result.dart';
+import '../widgets/vocab_bookmark.dart';
 
 class TranslateView extends StatefulWidget {
   const TranslateView({
@@ -22,6 +24,9 @@ class TranslateView extends StatefulWidget {
     required this.onReply,
     required this.preferences,
     this.imagePicker,
+    this.vocab,
+    this.preferredTarget,
+    this.onPreferredTargetChanged,
   });
   final SwipelateApi api;
   final Map<String, String> languages;
@@ -29,6 +34,9 @@ class TranslateView extends StatefulWidget {
   final ValueChanged<String> onReply;
   final SharedPreferences preferences;
   final ImagePicker? imagePicker;
+  final VocabStore? vocab;
+  final String? preferredTarget;
+  final ValueChanged<String>? onPreferredTargetChanged;
   @override
   State<TranslateView> createState() => _TranslateViewState();
 }
@@ -42,6 +50,7 @@ class _TranslateViewState extends State<TranslateView>
   @override
   void initState() {
     super.initState();
+    _session.target = widget.preferredTarget ?? 'auto';
     WidgetsBinding.instance.addObserver(this);
     _session.addListener(_update);
     _input.addListener(_inputChanged);
@@ -61,6 +70,10 @@ class _TranslateViewState extends State<TranslateView>
   @override
   void didUpdateWidget(covariant TranslateView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.preferredTarget != oldWidget.preferredTarget &&
+        widget.preferredTarget != _session.target) {
+      _session.language(to: widget.preferredTarget ?? 'auto');
+    }
     if (widget.shared != oldWidget.shared && widget.shared != null) {
       _receive(widget.shared!);
     }
@@ -219,7 +232,10 @@ class _TranslateViewState extends State<TranslateView>
           options: widget.languages,
           recent: _session.recentLanguages,
           onSource: (v) => _session.language(from: v),
-          onTarget: (v) => _session.language(to: v),
+          onTarget: (v) {
+            _session.language(to: v);
+            widget.onPreferredTargetChanged?.call(v);
+          },
           onSwap: _session.canSwap
               ? () {
                   _session.swap();
@@ -284,7 +300,17 @@ class _TranslateViewState extends State<TranslateView>
           ),
         if (result != null) ...[
           const SizedBox(height: AppSpacing.lg),
-          TranslationResult(result: result, onReply: widget.onReply),
+          TranslationResult(
+            result: result,
+            onReply: widget.onReply,
+            bookmark: widget.vocab == null
+                ? null
+                : VocabBookmark(
+                    store: widget.vocab!,
+                    front: _session.input,
+                    translation: result,
+                  ),
+          ),
         ],
         if (_session.input.isEmpty)
           AppStatus(message: context.l10n.selectionHint),

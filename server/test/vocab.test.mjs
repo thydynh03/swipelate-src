@@ -58,6 +58,26 @@ test("rejects unauthenticated requests and enforces Cache-Control: no-store", as
   assert.equal(r2.headers.get("cache-control"), "no-store");
 });
 
+test("vocabulary cursor can resume a page of cards sharing an update timestamp", async () => {
+  const { sqlite, DB, token } = await setupUser(31);
+  const stamp = Date.now();
+  const insert = sqlite.prepare(
+    "INSERT INTO vocab_cards (user_id,card_key,front,back,to_lang,created_at,updated_at) VALUES (31,?,?,?,'vi',?,?)",
+  );
+  for (let index = 0; index <= MAX_SYNC_BATCH; index++) {
+    const word = `card-${String(index).padStart(3, "0")}`;
+    insert.run(`vi|${word}`, word, "Bản dịch", stamp, stamp);
+  }
+  const sync = body => call({ DB }, "POST", "/v1/vocab/sync", token, body).then(response => response.json());
+  const first = await sync({ since: 0 });
+  assert.equal(first.has_more, true);
+  const last = first.cards.at(-1);
+  const second = await sync({ since: last.updated_at, since_key: last.key });
+  assert.equal(second.has_more, false);
+  assert.deepEqual(second.cards.map(card => card.key), ["vi|card-200"]);
+  assert.deepEqual((await sync({ since: last.updated_at })).cards, []);
+});
+
 test("two-way /v1/vocab/sync merges new cards, LWW text, newer SRS, soft-deletes, stats, and prefs", async () => {
   const { DB, token } = await setupUser(11);
   const env = { DB };

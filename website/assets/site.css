@@ -307,6 +307,25 @@ kbd {
   color: var(--ink);
 }
 
+.btn-store {
+  align-items: center;
+  padding-inline: 1.1em;
+}
+
+.btn-store svg {
+  flex: 0 0 20px;
+}
+
+.cta .btn,
+.download-actions .btn {
+  max-width: 100%;
+}
+
+.cta .btn:not(.btn-store),
+.download-actions .btn:not(.btn-store) {
+  flex-wrap: wrap;
+}
+
 .btn.small {
   padding: 0.5em 1.1em;
   font-size: 0.95rem;
@@ -798,6 +817,26 @@ section {
 .download .btn {
   background: var(--paper);
   color: var(--ink);
+}
+
+.download-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  margin-top: auto;
+  max-width: 100%;
+}
+
+.download-actions .btn,
+.download-actions .fine {
+  margin: 0;
+}
+
+.download .btn.ghost {
+  background: transparent;
+  color: var(--paper);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--paper) 45%, transparent);
 }
 
 .tag {

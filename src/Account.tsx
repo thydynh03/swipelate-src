@@ -6,6 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import {
   Account as AccountInfo,
   CheckoutSession,
+  LANGUAGES,
   MyPayments,
   OrderStatus,
   RefundRequestItem,
@@ -16,6 +17,7 @@ import { useT } from "./i18n";
 type Props = {
   config: Config;
   t: ReturnType<typeof useT>;
+  applyPreferences?: (patch: Partial<Config>) => Promise<unknown>;
 };
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -59,7 +61,7 @@ async function compressQrFile(file: File): Promise<string> {
   return canvas.toDataURL("image/jpeg", 0.5);
 }
 
-export default function Account({ config, t }: Props) {
+export default function Account({ config, t, applyPreferences }: Props) {
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [sent, setSent] = useState(false);
@@ -98,8 +100,13 @@ export default function Account({ config, t }: Props) {
 
   const loadPayments = async () => {
     try {
-      const data = await invoke<MyPayments>("account_my_payments");
-      setMyPayments(data);
+      const data = await invoke<Partial<MyPayments> | null | undefined>("account_my_payments");
+      if (data && typeof data === "object") {
+        setMyPayments({
+          payments: Array.isArray(data.payments) ? data.payments : [],
+          refunds: Array.isArray(data.refunds) ? data.refunds : [],
+        });
+      }
     } catch {
       // Non-fatal: older servers may not expose /billing/my-payments yet.
     }
@@ -338,6 +345,31 @@ export default function Account({ config, t }: Props) {
       setRefundBusy(false);
     }
   };
+
+  const preferences = (upload: boolean) =>
+    run(async () => {
+      const remote = await invoke<{ target_language: string | null; excluded_apps: string[] | null }>(
+        "account_preferences", { upload },
+      );
+      if (upload) {
+        setNote(t.account_prefs_uploaded);
+        return;
+      }
+      const patch: Partial<Config> = {};
+      if (remote.target_language && LANGUAGES.some(([code]) => code === remote.target_language)) {
+        patch.primary_lang = remote.target_language;
+        if (remote.target_language === config.secondary_lang && remote.target_language !== config.primary_lang) {
+          patch.secondary_lang = config.primary_lang;
+        }
+      }
+      if (remote.excluded_apps) patch.excluded_apps = remote.excluded_apps;
+      if (!Object.keys(patch).length) {
+        setNote(t.account_prefs_empty);
+        return;
+      }
+      await applyPreferences?.(patch);
+      setNote(t.account_prefs_applied);
+    });
 
   if (!signedIn) {
     return (
@@ -775,6 +807,15 @@ export default function Account({ config, t }: Props) {
           {t.account_promo_apply}
         </button>
       </label>
+      {applyPreferences && (
+        <>
+          <p className="hint">{t.account_prefs_help}</p>
+          <div className="account-actions">
+            <button disabled={busy} onClick={() => preferences(true)}>{t.account_prefs_upload}</button>
+            <button disabled={busy} onClick={() => preferences(false)}>{t.account_prefs_download}</button>
+          </div>
+        </>
+      )}
       {note && <p className="hint">{note}</p>}
       {error && <p className="error">{error}</p>}
     </div>
