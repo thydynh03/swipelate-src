@@ -78,3 +78,7 @@
 
 - 2026-12-02 E2 Play: preserve com.swipelate.swipelate_mobile to retain the existing Android identity; mobile version remains independent at pubspec 0.1.0+1. Pin compile/target 36 to current phone Play policy, min 24 for existing plugin support. Missing key.properties permits debug signing for local release verification; present-but-incomplete configuration fails instead of silently falling back. Real signing keys belong to the owner outside the repository.
 - 2026-12-02 (#152): Added usage.reserved_cost via owner-run server/polish-reservations.sql to cover in-flight Pro/Grace/Open cost without recording tokens before success. Conservative request-byte/output-limit holds and a 60-second timeout; operational details and abrupt-termination limitation in docs/POLISH-RESERVATIONS.md. No remote migration performed.
+
+- 2026-12-05 (Store button, website): Prefer the public Microsoft Store listing 9NWX2CTRQ2RX at both Windows download entry points; retain GitHub EXE as secondary and existing macOS detection. Keep inline Windows SVGs outside translated spans. Limit installer-warning copy to GitHub packages; keep package and asset cache versions at 0.1.44.
+
+- 2026-12-05 (Store button, desktop): Use the existing opener for ms-windows-store://pdp/?ProductId=9NWX2CTRQ2RX only in Store builds. Scope the additional main-window permission to that product; escape the query delimiter as [?] because the opener uses Rust glob patterns. Retain standalone updating and show localized retry guidance if opening fails.
