@@ -1104,6 +1104,39 @@ pub fn permissions() -> super::Permissions {
 
 pub fn open_privacy_settings(_kind: &str) {}
 
+pub fn prepare_capture_overlay(_window: &tauri::WebviewWindow) {}
+
+pub fn show_clipboard_window(window: &tauri::WebviewWindow) {
+    let _ = window.show();
+    let _ = window.set_focus();
+}
+
+pub fn register_services(_app: &tauri::AppHandle) {}
+
+pub fn apply_main_vibrancy(_window: &tauri::WebviewWindow) {}
+
+pub fn save_export_file(app: &tauri::AppHandle, filename: &str, content: &str) -> anyhow::Result<Option<String>> {
+    use tauri::Manager;
+    let dir = app
+        .path()
+        .download_dir()
+        .or_else(|_| app.path().document_dir())
+        .unwrap_or_else(|_| std::env::temp_dir());
+    std::fs::create_dir_all(&dir)?;
+    let safe = std::path::Path::new(filename)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("swipelate-export.txt");
+    let path = dir.join(safe);
+    let mut bytes = Vec::with_capacity(content.len() + 3);
+    if safe.ends_with(".csv") && !content.starts_with('\u{FEFF}') {
+        bytes.extend_from_slice(b"\xEF\xBB\xBF");
+    }
+    bytes.extend_from_slice(content.as_bytes());
+    std::fs::write(&path, bytes)?;
+    Ok(Some(path.display().to_string()))
+}
+
 #[cfg(test)]
 mod clipboard_tests {
     use super::*;

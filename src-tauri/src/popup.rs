@@ -499,6 +499,20 @@ fn prepare_polish(popup: &mut PopupState, anchor: Option<Rect>) -> (u64, Rect) {
     (popup.generation, popup.anchor)
 }
 
+/// Opens the card on the "Polish" tab for arbitrary text (e.g. macOS Services / URL scheme).
+pub fn polish_text(app: &AppHandle, text: String, anchor: Option<Rect>) {
+    let text = text.trim().to_string();
+    if text.is_empty() {
+        return;
+    }
+    let anchor = anchor.unwrap_or_else(|| {
+        let (x, y) = platform::cursor_pos();
+        Rect { left: x, top: y - 10, right: x, bottom: y + 12 }
+    });
+    state(app).popup.lock().target = platform::foreground_handle();
+    show_polish(app, text, Some(anchor));
+}
+
 /// Shows `text` on the "Polish" tab; the card runs the polish itself.
 fn show_polish(app: &AppHandle, text: String, anchor: Option<Rect>) {
     let text = crate::text::clean(&text);

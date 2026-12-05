@@ -192,9 +192,22 @@ fn acquire_model(dir: &Path) -> anyhow::Result<(Arc<Mutex<Model>>, ModelGuard<'s
         let id = |key: &str| config.get(key).and_then(Value::as_i64).ok_or_else(|| anyhow!("{}", crate::ui_format!("config.json thiếu {key}", "config.json is missing {key}")));
         let env = super::ort_env()?;
         let session = |file: &str| -> anyhow::Result<Session> {
+            let model_path = dir.join(file);
+            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+            {
+                if let Ok(builder) = Session::builder(&env) {
+                    if let Ok(mut builder) = builder.with_execution_providers([
+                        ort::ep::CoreML::default().build(),
+                    ]) {
+                        if let Ok(sess) = builder.commit_from_file(&model_path) {
+                            return Ok(sess);
+                        }
+                    }
+                }
+            }
             Session::builder(&env)
                 .map_err(|e| anyhow!("{e}"))?
-                .commit_from_file(dir.join(file))
+                .commit_from_file(&model_path)
                 .map_err(|e| anyhow!("{}", crate::ui_format!("Không nạp được {file}: {e}", "Could not load {file}: {e}")))
         };
         Ok(Model {

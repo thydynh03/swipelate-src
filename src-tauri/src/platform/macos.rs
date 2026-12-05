@@ -858,6 +858,40 @@ pub fn start_mouse_hook(tx: Sender<MouseEvent>) {
 
 // ----------------------------------------------------------------- overlay
 
+unsafe extern "C" {
+    fn object_getClass(obj: *mut AnyObject) -> *const objc2::runtime::AnyClass;
+    fn object_setClass(obj: *mut AnyObject, cls: *const objc2::runtime::AnyClass) -> *const objc2::runtime::AnyClass;
+}
+
+unsafe extern "C-unwind" fn always_no(_this: *mut AnyObject, _sel: objc2::runtime::Sel) -> objc2::runtime::Bool {
+    objc2::runtime::Bool::NO
+}
+
+unsafe fn make_non_activating(ns_window: *mut AnyObject) {
+    use objc2::runtime::{AnyClass, Bool, ClassBuilder, Sel};
+    use std::sync::OnceLock;
+    static SUBCLASS: OnceLock<Option<&'static AnyClass>> = OnceLock::new();
+    let cls = SUBCLASS.get_or_init(|| {
+        let super_cls = object_getClass(ns_window).as_ref()?;
+        let mut builder = ClassBuilder::new(c"SwipelateNonActivatingWindow", super_cls)?;
+        builder.add_method(
+            sel!(canBecomeKeyWindow),
+            always_no as unsafe extern "C-unwind" fn(*mut AnyObject, Sel) -> Bool,
+        );
+        builder.add_method(
+            sel!(canBecomeMainWindow),
+            always_no as unsafe extern "C-unwind" fn(*mut AnyObject, Sel) -> Bool,
+        );
+        Some(builder.register())
+    });
+    if let Some(sub) = cls {
+        object_setClass(ns_window, *sub as *const AnyClass);
+    }
+    // NSWindowStyleMaskNonactivatingPanel (1 << 7)
+    let mask: usize = msg_send![ns_window, styleMask];
+    let _: () = msg_send![ns_window, setStyleMask: mask | (1usize << 7)];
+}
+
 pub fn prepare_overlay(window: &tauri::WebviewWindow) {
     use tauri::Manager;
     let _ = CURSOR_APP.set(window.app_handle().clone());
@@ -866,16 +900,199 @@ pub fn prepare_overlay(window: &tauri::WebviewWindow) {
         refresh_keycodes_on_main_thread();
         if let Ok(handle) = configured.ns_window() {
             if !handle.is_null() {
-                // NSWindowCollectionBehaviorCanJoinAllSpaces (1 << 0)
-                // | NSWindowCollectionBehaviorFullScreenAuxiliary (1 << 8)
                 const COLLECTION_BEHAVIOR: usize = (1 << 0) | (1 << 8);
-                // NSFloatingWindowLevel
                 const FLOATING_LEVEL: isize = 3;
+                unsafe {
+                    let ns_window = handle as *mut AnyObject;
+                    make_non_activating(ns_window);
+                    let _: () = msg_send![ns_window, setHidesOnDeactivate: false];
+                    let _: () = msg_send![ns_window, setCollectionBehavior: COLLECTION_BEHAVIOR];
+                    let _: () = msg_send![ns_window, setLevel: FLOATING_LEVEL];
+                }
+            }
+        }
+    });
+}
+
+pub fn prepare_capture_overlay(window: &tauri::WebviewWindow) {
+    let configured = window.clone();
+    let _ = window.run_on_main_thread(move || {
+        if let Ok(handle) = configured.ns_window() {
+            if !handle.is_null() {
+                const COLLECTION_BEHAVIOR: usize = (1 << 0) | (1 << 8);
+                // NSPopUpMenuWindowLevel (101) covers Menu Bar (24) and Dock (20).
+                const POPUP_MENU_LEVEL: isize = 101;
                 unsafe {
                     let ns_window = handle as *mut AnyObject;
                     let _: () = msg_send![ns_window, setHidesOnDeactivate: false];
                     let _: () = msg_send![ns_window, setCollectionBehavior: COLLECTION_BEHAVIOR];
+                    let _: () = msg_send![ns_window, setLevel: POPUP_MENU_LEVEL];
+                }
+            }
+        }
+    });
+}
+
+pub fn show_clipboard_window(window: &tauri::WebviewWindow) {
+    let _ = window.show();
+    let shown = window.clone();
+    let _ = window.run_on_main_thread(move || {
+        refresh_keycodes_on_main_thread();
+        if let Ok(handle) = shown.ns_window() {
+            if !handle.is_null() {
+                const COLLECTION_BEHAVIOR: usize = (1 << 0) | (1 << 8);
+                const FLOATING_LEVEL: isize = 3;
+                unsafe {
+                    let ns_window = handle as *mut AnyObject;
+                    let _: () = msg_send![ns_window, setCollectionBehavior: COLLECTION_BEHAVIOR];
                     let _: () = msg_send![ns_window, setLevel: FLOATING_LEVEL];
+                    let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+                    if !app.is_null() {
+                        let _: () = msg_send![app, activateIgnoringOtherApps: true];
+                    }
+                    let _: () = msg_send![ns_window, makeKeyAndOrderFront: ptr::null_mut::<AnyObject>()];
+                }
+            }
+        }
+    });
+}
+
+pub fn apply_main_vibrancy(window: &tauri::WebviewWindow) {
+    use tauri::window::{Effect, EffectState, EffectsBuilder};
+    let effects = EffectsBuilder::new()
+        .effect(Effect::Sidebar)
+        .state(EffectState::FollowsWindowActiveState)
+        .build();
+    let _ = window.set_effects(effects);
+}
+
+pub fn save_export_file(app: &tauri::AppHandle, filename: &str, content: &str) -> anyhow::Result<Option<String>> {
+    let (tx, rx) = std::sync::mpsc::sync_channel::<Option<String>>(1);
+    let suggested = filename.to_string();
+    app.run_on_main_thread(move || {
+        let chosen = autoreleasepool(|_| unsafe {
+            let panel: *mut AnyObject = msg_send![class!(NSSavePanel), savePanel];
+            if panel.is_null() {
+                return None;
+            }
+            let name = CFString::new(&suggested);
+            let _: () = msg_send![panel, setNameFieldStringValue: name.as_concrete_TypeRef() as *mut AnyObject];
+            let _: () = msg_send![panel, setCanCreateDirectories: true];
+            let response: isize = msg_send![panel, runModal];
+            if response != 1 {
+                return None;
+            }
+            let url: *mut AnyObject = msg_send![panel, URL];
+            if url.is_null() {
+                return None;
+            }
+            let path_obj: *mut AnyObject = msg_send![url, path];
+            if path_obj.is_null() {
+                return None;
+            }
+            let utf8: *const c_char = msg_send![path_obj, UTF8String];
+            if utf8.is_null() {
+                None
+            } else {
+                Some(CStr::from_ptr(utf8).to_string_lossy().into_owned())
+            }
+        });
+        let _ = tx.send(chosen);
+    })?;
+    let Some(path) = rx.recv()? else {
+        return Ok(None);
+    };
+    let mut bytes = Vec::with_capacity(content.len() + 3);
+    if filename.ends_with(".csv") && !content.starts_with('\u{FEFF}') {
+        bytes.extend_from_slice(b"\xEF\xBB\xBF");
+    }
+    bytes.extend_from_slice(content.as_bytes());
+    std::fs::write(&path, bytes)?;
+    Ok(Some(path))
+}
+
+// ----------------------------------------------------------------- services
+
+static SERVICES_APP: std::sync::OnceLock<tauri::AppHandle> = std::sync::OnceLock::new();
+
+unsafe fn read_service_text(pboard: *mut AnyObject) -> Option<String> {
+    if pboard.is_null() {
+        return None;
+    }
+    for kind in ["public.utf8-plain-text", "NSStringPboardType"] {
+        let cf_type = CFString::from_static_string(kind);
+        let value: *mut AnyObject = msg_send![pboard, stringForType: cf_type.as_concrete_TypeRef() as *mut AnyObject];
+        if !value.is_null() {
+            let utf8: *const c_char = msg_send![value, UTF8String];
+            if !utf8.is_null() {
+                let s = CStr::from_ptr(utf8).to_string_lossy().trim().to_string();
+                if !s.is_empty() {
+                    return Some(s);
+                }
+            }
+        }
+    }
+    None
+}
+
+unsafe extern "C-unwind" fn service_translate_text(
+    _this: *mut AnyObject,
+    _sel: objc2::runtime::Sel,
+    pboard: *mut AnyObject,
+    _user_data: *mut AnyObject,
+    _error: *mut *mut AnyObject,
+) {
+    if let (Some(app), Some(text)) = (SERVICES_APP.get(), read_service_text(pboard)) {
+        crate::popup::translate_text(app, text, None);
+    }
+}
+
+unsafe extern "C-unwind" fn service_polish_text(
+    _this: *mut AnyObject,
+    _sel: objc2::runtime::Sel,
+    pboard: *mut AnyObject,
+    _user_data: *mut AnyObject,
+    _error: *mut *mut AnyObject,
+) {
+    if let (Some(app), Some(text)) = (SERVICES_APP.get(), read_service_text(pboard)) {
+        crate::popup::polish_text(app, text, None);
+    }
+}
+
+pub fn register_services(app: &tauri::AppHandle) {
+    let _ = SERVICES_APP.set(app.clone());
+    let _ = app.run_on_main_thread(|| {
+        use objc2::runtime::{AnyClass, ClassBuilder, Sel};
+        use std::sync::OnceLock;
+        static PROVIDER_CLASS: OnceLock<Option<&'static AnyClass>> = OnceLock::new();
+        static PROVIDER_OBJ: OnceLock<usize> = OnceLock::new();
+        let cls = PROVIDER_CLASS.get_or_init(|| {
+            let mut builder = ClassBuilder::new(c"SwipelateServicesProvider", class!(NSObject))?;
+            unsafe {
+                builder.add_method(
+                    sel!(translateText:userData:error:),
+                    service_translate_text
+                        as unsafe extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject, *mut AnyObject, *mut *mut AnyObject),
+                );
+                builder.add_method(
+                    sel!(polishText:userData:error:),
+                    service_polish_text
+                        as unsafe extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject, *mut AnyObject, *mut *mut AnyObject),
+                );
+            }
+            Some(builder.register())
+        });
+        if let Some(cls) = cls {
+            let ptr = *PROVIDER_OBJ.get_or_init(|| unsafe {
+                let obj: *mut AnyObject = msg_send![*cls, new];
+                obj as usize
+            });
+            if ptr != 0 {
+                unsafe {
+                    let ns_app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+                    if !ns_app.is_null() {
+                        let _: () = msg_send![ns_app, setServicesProvider: ptr as *mut AnyObject];
+                    }
                 }
             }
         }
