@@ -72,7 +72,7 @@ test("SePay checkout creates order, returns VietQR page + PII-free /billing/orde
   const checkoutBody = await checkoutRes.json();
   assert.equal(checkoutBody.provider, "sepay");
   assert.match(checkoutBody.orderCode, /^SWP[2-9A-HJ-NP-Z]{8}$/);
-  assert.equal(checkoutBody.url, `https://swipelate.com/pricing.html?pay=${checkoutBody.orderCode}`);
+  assert.equal("url" in checkoutBody, false);
   assert.equal(
     checkoutBody.qrUrl,
     `https://vietqr.app/img?bank=MBBank&acc=0359731884&template=compact&showinfo=true&holder=NGUYEN%20DINH%20THI&amount=39000&des=${checkoutBody.orderCode}`,

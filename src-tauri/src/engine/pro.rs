@@ -333,18 +333,25 @@ pub async fn fetch_qr_data_url(qr_url: &str, ui: &str) -> anyhow::Result<String>
 /// Creates a payment checkout session for `plan` ("month", "year" or "topup").
 pub async fn checkout_session(token: &str, plan: &str, ui: &str) -> anyhow::Result<CheckoutSession> {
     let json = call("/billing/checkout", Some(token), Some(json!({ "plan": plan })), ui).await?;
-    let url = json
-        .get("url")
-        .and_then(Value::as_str)
-        .map(str::to_string)
-        .ok_or_else(|| anyhow::anyhow!("{}", tr(ui, "Máy chủ Swipelate không trả về link thanh toán", "The Swipelate server sent no payment link")))?;
+    let provider = json.get("provider").and_then(Value::as_str).unwrap_or("payos").to_string();
+    let url = json.get("url").and_then(Value::as_str).unwrap_or("").to_string();
+    if provider != "sepay" && url.is_empty() {
+        anyhow::bail!(
+            "{}",
+            tr(
+                ui,
+                "Máy chủ Swipelate không trả về link thanh toán",
+                "The Swipelate server sent no payment link"
+            )
+        );
+    }
     let order_code = match json.get("orderCode") {
         Some(Value::String(s)) => s.clone(),
         Some(Value::Number(n)) => n.to_string(),
         _ => String::new(),
     };
     Ok(CheckoutSession {
-        provider: json.get("provider").and_then(Value::as_str).unwrap_or("payos").to_string(),
+        provider,
         url,
         order_code,
         amount: json.get("amount").and_then(Value::as_u64).unwrap_or(0),

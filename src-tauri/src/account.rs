@@ -141,8 +141,8 @@ pub async fn account_redeem(app: AppHandle, window: tauri::WebviewWindow, code: 
 }
 
 /// Starts checkout for `plan` ("month", "year" or "topup").
-/// For SePay, returns full transfer details + base64 QR data URL for in-app payment
-/// (leaving `qr_data_url` empty on image fetch failure so the UI offers a browser fallback).
+/// For SePay, returns full transfer details + base64 QR data URL for in-app desktop payment
+/// (leaving `qr_data_url` empty on image fetch failure so the user can retry or copy the bank details).
 /// For legacy PayOS, opens the checkout URL in the default browser.
 #[tauri::command]
 pub async fn account_checkout(
@@ -154,7 +154,6 @@ pub async fn account_checkout(
     let token = token(&app)?;
     let ui = ui(&app);
     let mut session = pro::checkout_session(&token, &plan, &ui).await.map_err(|e| e.to_string())?;
-    session.url = validate_checkout_url(&session.url, &ui)?;
     if session.provider == "sepay" {
         if !session.qr_url.is_empty() {
             match pro::fetch_qr_data_url(&session.qr_url, &ui).await {
@@ -164,6 +163,7 @@ pub async fn account_checkout(
         }
         return Ok(session);
     }
+    session.url = validate_checkout_url(&session.url, &ui)?;
     app.opener().open_url(&session.url, None::<&str>).map_err(|e| e.to_string())?;
     Ok(session)
 }
@@ -184,15 +184,6 @@ pub async fn account_order_status(
 ) -> Result<pro::OrderStatus, String> {
     crate::require_window(&window, &["main"])?;
     pro::order_status(&order_code, &ui(&app)).await.map_err(|e| e.to_string())
-}
-
-/// Opens a validated HTTPS checkout URL in the user's default browser (fallback if QR cannot display).
-#[tauri::command]
-pub async fn account_open_checkout_url(app: AppHandle, window: tauri::WebviewWindow, url: String) -> Result<(), String> {
-    crate::require_window(&window, &["main"])?;
-    let ui = ui(&app);
-    let url = validate_checkout_url(&url, &ui)?;
-    app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
 }
 
 /// Lists the signed-in user's paid orders and refund requests.

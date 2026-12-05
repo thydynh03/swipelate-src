@@ -226,10 +226,8 @@ export async function checkout(request, env) {
     }
     if (!inserted) return json({ error: say(request, "checkout_failed") }, 503);
     const qrUrl = sepayQrUrl(sepay, { amount: terms.amount, des: ref });
-    const url = `${site}/pricing.html?pay=${encodeURIComponent(ref)}`;
     return json({
       provider: "sepay",
-      url,
       orderCode: ref,
       amount: terms.amount,
       description: ref,

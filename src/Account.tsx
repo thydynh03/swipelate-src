@@ -1,5 +1,5 @@
 // Settings → Account: sign in to Swipelate with an emailed code, see the plan,
-// upgrade to Pro right inside the app via SePay VietQR (with browser fallback),
+// upgrade to Pro right inside the desktop app via SePay VietQR,
 // and submit refund requests with QR image or bank details.
 import { ChangeEvent, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -241,15 +241,6 @@ export default function Account({ config, t, applyPreferences }: Props) {
       setQrBroken(true);
     } finally {
       setQrRetrying(false);
-    }
-  };
-
-  const openPayInBrowser = async () => {
-    if (!activePay?.url) return;
-    try {
-      await invoke("account_open_checkout_url", { url: activePay.url });
-    } catch (e) {
-      setError(String(e));
     }
   };
 
@@ -581,15 +572,9 @@ export default function Account({ config, t, applyPreferences }: Props) {
                       <button type="button" disabled={qrRetrying} onClick={retryQr}>
                         {t.pay_qr_retry}
                       </button>
-                      <button className="primary" type="button" onClick={openPayInBrowser}>
-                        {t.pay_open_web_btn}
-                      </button>
                     </div>
                   </div>
                 )}
-                <button className="link pay-web-link" type="button" onClick={openPayInBrowser}>
-                  {t.pay_open_web}
-                </button>
               </div>
 
               <div className="pay-info">
