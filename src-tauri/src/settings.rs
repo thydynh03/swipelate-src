@@ -126,8 +126,8 @@ impl Settings {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
-            hotkey: if cfg!(target_os = "macos") { "Option+Q".into() } else { "Alt+Q".into() },
-            ocr_hotkey: if cfg!(target_os = "macos") { "Option+W".into() } else { "Alt+W".into() },
+            hotkey: if cfg!(target_os = "macos") { "Control+Option+Q".into() } else { "Alt+Q".into() },
+            ocr_hotkey: if cfg!(target_os = "macos") { "Control+Option+W".into() } else { "Alt+W".into() },
             auto_trigger: true,
             hover_translate: true,
             engine: "google".into(),
@@ -143,8 +143,8 @@ impl Default for Settings {
             english_definitions: true,
             oxford_app_id: String::new(),
             oxford_app_key: String::new(),
-            window_hotkey: if cfg!(target_os = "macos") { "Option+E".into() } else { "Alt+E".into() },
-            live_hotkey: if cfg!(target_os = "macos") { "Option+R".into() } else { "Alt+R".into() },
+            window_hotkey: if cfg!(target_os = "macos") { "Control+Option+E".into() } else { "Alt+E".into() },
+            live_hotkey: if cfg!(target_os = "macos") { "Control+Option+R".into() } else { "Alt+R".into() },
             // Windows has its own (Win+V).
             clipboard_hotkey: if cfg!(target_os = "macos") { "Cmd+Shift+V".into() } else { String::new() },
             instant_translate: true,
@@ -162,9 +162,9 @@ impl Default for Settings {
             send_computer_name: false,
             theme: "system".into(),
             app_language: "vi".into(),
-            polish_hotkey: if cfg!(target_os = "macos") { "Option+T".into() } else { "Alt+T".into() },
-            // X for "exit", next to the other Alt shortcuts.
-            quit_hotkey: if cfg!(target_os = "macos") { "Option+X".into() } else { "Alt+X".into() },
+            polish_hotkey: if cfg!(target_os = "macos") { "Control+Option+T".into() } else { "Alt+T".into() },
+            // X for "exit", next to the other shortcuts.
+            quit_hotkey: if cfg!(target_os = "macos") { "Control+Option+X".into() } else { "Alt+X".into() },
             polish_tone: "fix".into(),
             polish_engine: "auto".into(),
             writing_model: "claude-haiku-5-5".into(),
@@ -199,25 +199,34 @@ pub fn load(app: &AppHandle) -> Settings {
         .unwrap_or_default();
 
     #[cfg(target_os = "macos")]
-    let settings = {
-        let mut settings = settings;
-        let migrate = |s: &str| -> String {
-            s.replace("Alt+", "Option+").replace("Super+", "Cmd+")
-        };
-        settings.hotkey = migrate(&settings.hotkey);
-        settings.ocr_hotkey = migrate(&settings.ocr_hotkey);
-        settings.window_hotkey = migrate(&settings.window_hotkey);
-        settings.live_hotkey = migrate(&settings.live_hotkey);
-        settings.clipboard_hotkey = migrate(&settings.clipboard_hotkey);
-        settings.polish_hotkey = migrate(&settings.polish_hotkey);
-        settings.quit_hotkey = migrate(&settings.quit_hotkey);
-        // 0.1.39 shipped a three-modifier default; move it to the shorter one.
-        if matches!(settings.quit_hotkey.as_str(), "Ctrl+Alt+Shift+Q" | "Ctrl+Option+Shift+Q") {
-            settings.quit_hotkey = Settings::default().quit_hotkey;
-        }
-        settings
-    };
+    let settings = migrate_macos_hotkeys(settings);
 
+    settings
+}
+
+/// Migrates only legacy Windows-style defaults (`Alt+Q`, `Super+Shift+V`, etc.)
+/// to macOS-friendly defaults, preserving any custom shortcuts the user saved.
+#[cfg(any(target_os = "macos", test))]
+fn migrate_macos_hotkeys(mut settings: Settings) -> Settings {
+    let migrate_legacy = |value: &str, legacy_win: &str, mac_default: &str| -> String {
+        if value == legacy_win {
+            mac_default.to_string()
+        } else {
+            value.to_string()
+        }
+    };
+    settings.hotkey = migrate_legacy(&settings.hotkey, "Alt+Q", "Control+Option+Q");
+    settings.ocr_hotkey = migrate_legacy(&settings.ocr_hotkey, "Alt+W", "Control+Option+W");
+    settings.window_hotkey = migrate_legacy(&settings.window_hotkey, "Alt+E", "Control+Option+E");
+    settings.live_hotkey = migrate_legacy(&settings.live_hotkey, "Alt+R", "Control+Option+R");
+    settings.polish_hotkey = migrate_legacy(&settings.polish_hotkey, "Alt+T", "Control+Option+T");
+    settings.quit_hotkey = migrate_legacy(&settings.quit_hotkey, "Alt+X", "Control+Option+X");
+    if settings.clipboard_hotkey == "Super+Shift+V" {
+        settings.clipboard_hotkey = "Cmd+Shift+V".into();
+    }
+    if matches!(settings.quit_hotkey.as_str(), "Ctrl+Alt+Shift+Q" | "Ctrl+Option+Shift+Q") {
+        settings.quit_hotkey = "Control+Option+X".into();
+    }
     settings
 }
 
@@ -345,6 +354,26 @@ mod tests {
         assert!(s5.is_ok(), "Command+Q: {:?}", s5.err());
         assert!(s6.is_ok(), "Cmd+Shift+V: {:?}", s6.err());
         assert!(s7.is_ok(), "Option+Shift+V: {:?}", s7.err());
+        let s8 = tauri_plugin_global_shortcut::Shortcut::from_str("Control+Option+Q");
+        assert!(s8.is_ok(), "Control+Option+Q: {:?}", s8.err());
+    }
+
+    #[test]
+    fn migrates_legacy_windows_defaults_without_clobbering_custom_macos_hotkeys() {
+        let legacy = Settings {
+            hotkey: "Alt+Q".into(),
+            ocr_hotkey: "Option+W".into(),
+            window_hotkey: "Alt+E".into(),
+            clipboard_hotkey: "Super+Shift+V".into(),
+            quit_hotkey: "Ctrl+Option+Shift+Q".into(),
+            ..Default::default()
+        };
+        let migrated = migrate_macos_hotkeys(legacy);
+        assert_eq!(migrated.hotkey, "Control+Option+Q");
+        assert_eq!(migrated.ocr_hotkey, "Option+W");
+        assert_eq!(migrated.window_hotkey, "Control+Option+E");
+        assert_eq!(migrated.clipboard_hotkey, "Cmd+Shift+V");
+        assert_eq!(migrated.quit_hotkey, "Control+Option+X");
     }
 
     #[test]

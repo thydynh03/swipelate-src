@@ -79,6 +79,14 @@ pub struct Copied {
     pub html: Option<String>,
 }
 
+#[derive(Clone, Copy, Debug, Default, Serialize)]
+pub struct Permissions {
+    pub accessibility: bool,
+    pub input_monitoring: bool,
+    pub screen_recording: bool,
+    pub speech_recognition: bool,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub enum MouseEvent {
     LeftDown { x: i32, y: i32 },

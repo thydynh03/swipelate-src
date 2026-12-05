@@ -1093,6 +1093,17 @@ pub fn screen_access_check() -> anyhow::Result<()> {
     Ok(())
 }
 
+pub fn permissions() -> super::Permissions {
+    super::Permissions {
+        accessibility: true,
+        input_monitoring: true,
+        screen_recording: true,
+        speech_recognition: true,
+    }
+}
+
+pub fn open_privacy_settings(_kind: &str) {}
+
 #[cfg(test)]
 mod clipboard_tests {
     use super::*;
