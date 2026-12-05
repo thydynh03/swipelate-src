@@ -11,7 +11,7 @@
 
 use std::ffi::{c_char, c_void, CStr};
 use std::ptr;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
@@ -725,7 +725,12 @@ unsafe extern "C" {}
 
 /// Window number of the live overlay while it must stay out of captures.
 static HIDDEN_FROM_CAPTURE: AtomicU32 = AtomicU32::new(0);
-static EXCLUDE_LIVE_OVERLAY: AtomicBool = AtomicBool::new(false);
+/// Raw `NSWindow*` of the live overlay currently excluded from capture (0 when inactive).
+static EXCLUDED_NS_WINDOW: AtomicUsize = AtomicUsize::new(0);
+
+fn should_refresh_hidden_capture(excluded_ns_window: usize, handle: usize) -> bool {
+    excluded_ns_window != 0 && excluded_ns_window == handle
+}
 
 /// Reading the screen needs the Screen Recording permission. The first call
 /// without it makes macOS show its dialog.
@@ -741,12 +746,14 @@ fn screen_access() -> anyhow::Result<()> {
     ))
 }
 
-/// A picture of a screen rectangle (CoreGraphics global logical points). Release it with `CGImageRelease`.
-unsafe fn screenshot(rect: Rect) -> anyhow::Result<*mut CGImageOpaque> {
+/// A picture of a screen rectangle (CoreGraphics global logical points) and the
+/// actual rectangle captured (which may be clipped to one display when a region
+/// spans two monitors). Release the image with `CGImageRelease`.
+unsafe fn screenshot(rect: Rect) -> anyhow::Result<(*mut CGImageOpaque, Rect)> {
     screenshot_scaled(rect, None)
 }
 
-unsafe fn screenshot_scaled(rect: Rect, max_dim: Option<usize>) -> anyhow::Result<*mut CGImageOpaque> {
+unsafe fn screenshot_scaled(rect: Rect, max_dim: Option<usize>) -> anyhow::Result<(*mut CGImageOpaque, Rect)> {
     anyhow::ensure!(rect.right > rect.left && rect.bottom > rect.top, "{}", crate::ui_format!("vùng chọn rỗng", "empty selection"));
     screen_access()?;
     let bounds = CGRect::new(
@@ -754,7 +761,7 @@ unsafe fn screenshot_scaled(rect: Rect, max_dim: Option<usize>) -> anyhow::Resul
         &CGSize::new((rect.right - rect.left) as f64, (rect.bottom - rect.top) as f64),
     );
     let display_scale = scale_for_rect(rect);
-    let exclude = EXCLUDE_LIVE_OVERLAY.load(Ordering::Relaxed) || HIDDEN_FROM_CAPTURE.load(Ordering::Relaxed) != 0;
+    let exclude = EXCLUDED_NS_WINDOW.load(Ordering::Relaxed) != 0 || HIDDEN_FROM_CAPTURE.load(Ordering::Relaxed) != 0;
     if let Some(result) = screen_capture::capture(
         rect,
         VisionRect {
@@ -778,19 +785,33 @@ unsafe fn screenshot_scaled(rect: Rect, max_dim: Option<usize>) -> anyhow::Resul
     if image.is_null() {
         return Err(super::CaptureUnavailable.into());
     }
-    Ok(image)
+    Ok((image, rect))
+}
+
+fn offset_lines(mut lines: Vec<(Rect, String)>, requested: Rect, captured: Rect) -> Vec<(Rect, String)> {
+    let dx = captured.left - requested.left;
+    let dy = captured.top - requested.top;
+    if dx != 0 || dy != 0 {
+        for (box_rect, _) in &mut lines {
+            box_rect.left += dx;
+            box_rect.top += dy;
+            box_rect.right += dx;
+            box_rect.bottom += dy;
+        }
+    }
+    lines
 }
 
 /// Reads the text in a screen rectangle, line by line, with each line's box
 /// relative to the rectangle. The Vision framework reads Vietnamese itself,
 /// so the separate Vietnamese recogniser is not used here.
 pub fn ocr_lines(rect: Rect, _vietnamese: Option<&std::path::Path>) -> anyhow::Result<Vec<(Rect, String)>> {
-    let (width, height) = ((rect.right - rect.left) as f64, (rect.bottom - rect.top) as f64);
     unsafe {
-        let image = screenshot(rect)?;
+        let (image, captured) = screenshot(rect)?;
+        let (width, height) = ((captured.right - captured.left) as f64, (captured.bottom - captured.top) as f64);
         let lines = recognise(image, width, height);
         CGImageRelease(image);
-        lines
+        lines.map(|lines| offset_lines(lines, rect, captured))
     }
 }
 
@@ -929,8 +950,14 @@ unsafe fn recognise(image: *mut CGImageOpaque, width: f64, height: f64) -> anyho
     Ok(lines)
 }
 
-/// Renders `image` into a tight top-down BGRA buffer at `width` × `height`.
-unsafe fn image_to_bgra(image: *mut CGImageOpaque, width: usize, height: usize) -> Option<(Vec<u8>, i32, i32)> {
+/// Renders `image` (covering `captured`) into a tight top-down BGRA buffer covering `requested`.
+unsafe fn image_to_bgra(
+    image: *mut CGImageOpaque,
+    requested: Rect,
+    captured: Rect,
+) -> Option<(Vec<u8>, i32, i32)> {
+    let width = usize::try_from(requested.right - requested.left).ok()?;
+    let height = usize::try_from(requested.bottom - requested.top).ok()?;
     if image.is_null() || width == 0 || height == 0 || width > 16384 || height > 16384 {
         return None;
     }
@@ -947,7 +974,14 @@ unsafe fn image_to_bgra(image: *mut CGImageOpaque, width: usize, height: usize) 
     if ctx.is_null() {
         return None;
     }
-    let dest = CGRect::new(&CGPoint::new(0.0, 0.0), &CGSize::new(width as f64, height as f64));
+    let off_x = (captured.left - requested.left) as f64;
+    let off_y = (captured.top - requested.top) as f64;
+    let cap_w = (captured.right - captured.left).max(0) as f64;
+    let cap_h = (captured.bottom - captured.top).max(0) as f64;
+    // CoreGraphics bitmap context has its origin at bottom-left, while `requested`/`captured`
+    // are top-down. Flip Y so `off_y = 0` draws at the top of the buffer.
+    let dest_y = height as f64 - (off_y + cap_h);
+    let dest = CGRect::new(&CGPoint::new(off_x, dest_y), &CGSize::new(cap_w, cap_h));
     CGContextDrawImage(ctx, dest, image);
     CGContextRelease(ctx);
     Some((pixels, width as i32, height as i32))
@@ -955,11 +989,9 @@ unsafe fn image_to_bgra(image: *mut CGImageOpaque, width: usize, height: usize) 
 
 /// The pixels of a screen rectangle (top-down BGRA), for a blurred backdrop.
 pub fn pixels(rect: Rect) -> Option<(Vec<u8>, i32, i32)> {
-    let width = usize::try_from(rect.right - rect.left).ok()?;
-    let height = usize::try_from(rect.bottom - rect.top).ok()?;
     unsafe {
-        let image = screenshot(rect).ok()?;
-        let bgra = image_to_bgra(image, width, height);
+        let (image, captured) = screenshot(rect).ok()?;
+        let bgra = image_to_bgra(image, rect, captured);
         CGImageRelease(image);
         bgra
     }
@@ -969,7 +1001,7 @@ pub fn pixels(rect: Rect) -> Option<(Vec<u8>, i32, i32)> {
 pub fn fingerprint(rect: Rect) -> Option<u64> {
     use std::hash::{Hash, Hasher};
     unsafe {
-        let image = screenshot_scaled(rect, Some(640)).ok()?;
+        let (image, _) = screenshot_scaled(rect, Some(640)).ok()?;
         let data = CGDataProviderCopyData(CGImageGetDataProvider(image));
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         (CGImageGetWidth(image), CGImageGetHeight(image), CGImageGetBytesPerRow(image)).hash(&mut hasher);
@@ -1038,17 +1070,23 @@ pub fn foreground_rect() -> Option<Rect> {
 /// Keeps a window out of the pictures taken here (or lets it back in), so
 /// the screen under it can still be read.
 pub fn exclude_from_capture(window: &tauri::WebviewWindow, exclude: bool) {
-    EXCLUDE_LIVE_OVERLAY.store(exclude, Ordering::Relaxed);
     if !exclude {
+        EXCLUDED_NS_WINDOW.store(0, Ordering::Relaxed);
         HIDDEN_FROM_CAPTURE.store(0, Ordering::Relaxed);
         return;
     }
-    let number = match window.ns_window() {
-        Ok(handle) if !handle.is_null() => unsafe {
-            let number: isize = msg_send![handle as *mut AnyObject, windowNumber];
-            number.max(0) as u32
-        },
-        _ => 0,
+    let handle = match window.ns_window() {
+        Ok(handle) if !handle.is_null() => handle,
+        _ => {
+            EXCLUDED_NS_WINDOW.store(0, Ordering::Relaxed);
+            HIDDEN_FROM_CAPTURE.store(0, Ordering::Relaxed);
+            return;
+        }
+    };
+    EXCLUDED_NS_WINDOW.store(handle as usize, Ordering::Relaxed);
+    let number = unsafe {
+        let number: isize = msg_send![handle as *mut AnyObject, windowNumber];
+        number.max(0) as u32
     };
     if number != 0 {
         HIDDEN_FROM_CAPTURE.store(number, Ordering::Relaxed);
@@ -1064,7 +1102,7 @@ pub fn show_passive(window: &tauri::WebviewWindow) {
                 unsafe {
                     let ns_window = handle as *mut AnyObject;
                     let _: () = msg_send![ns_window, orderFrontRegardless];
-                    if EXCLUDE_LIVE_OVERLAY.load(Ordering::Relaxed) {
+                    if should_refresh_hidden_capture(EXCLUDED_NS_WINDOW.load(Ordering::Relaxed), handle as usize) {
                         let number: isize = msg_send![ns_window, windowNumber];
                         if number > 0 {
                             HIDDEN_FROM_CAPTURE.store(number as u32, Ordering::Relaxed);
@@ -1347,15 +1385,47 @@ mod tests {
             CGContextRelease(ctx);
             assert!(!image.is_null());
 
-            let (bgra, width, height) = image_to_bgra(image, 2, 2).expect("bgra");
-            CGImageRelease(image);
+            let full = Rect { left: 0, top: 0, right: 2, bottom: 2 };
+            let (bgra, width, height) = image_to_bgra(image, full, full).expect("bgra");
             assert_eq!((width, height), (2, 2));
             assert_eq!(bgra.len(), 16);
             // Row 0 (top): red in BGRA = [0, 0, 255, 255]
             assert_eq!(&bgra[0..4], &[0, 0, 255, 255]);
             // Row 1 (bottom): blue in BGRA = [255, 0, 0, 255]
             assert_eq!(&bgra[8..12], &[255, 0, 0, 255]);
+
+            // Clipped cross-monitor capture: 2x2 image occupies the right-top quadrant of a 4x4 request.
+            let requested = Rect { left: -2, top: 10, right: 2, bottom: 14 };
+            let captured = Rect { left: 0, top: 10, right: 2, bottom: 12 };
+            let (clipped_bgra, cw, ch) = image_to_bgra(image, requested, captured).expect("clipped bgra");
+            CGImageRelease(image);
+            assert_eq!((cw, ch), (4, 4));
+            // Row 0, col 0..2 untouched (transparent), col 2..4 red
+            assert_eq!(&clipped_bgra[0..4], &[0, 0, 0, 0]);
+            assert_eq!(&clipped_bgra[8..12], &[0, 0, 255, 255]);
+            // Row 1, col 2..4 blue
+            assert_eq!(&clipped_bgra[16 + 8..16 + 12], &[255, 0, 0, 255]);
+            // Row 2, col 2..4 untouched (transparent)
+            assert_eq!(&clipped_bgra[32 + 8..32 + 12], &[0, 0, 0, 0]);
         }
+    }
+
+    #[test]
+    fn clipped_capture_offsets_ocr_boxes_into_requested_rect() {
+        let requested = Rect { left: -200, top: 50, right: 600, bottom: 350 };
+        let captured = Rect { left: 0, top: 50, right: 600, bottom: 350 };
+        let lines = vec![(Rect { left: 10, top: 20, right: 120, bottom: 44 }, "hello".to_string())];
+        let shifted = offset_lines(lines, requested, captured);
+        assert_eq!(shifted[0].0, Rect { left: 210, top: 20, right: 320, bottom: 44 });
+    }
+
+    #[test]
+    fn show_passive_only_refreshes_hidden_capture_for_excluded_overlay() {
+        let overlay = 0x1000usize;
+        let popup = 0x2000usize;
+        assert!(!should_refresh_hidden_capture(0, overlay));
+        assert!(should_refresh_hidden_capture(overlay, overlay));
+        assert!(!should_refresh_hidden_capture(overlay, popup));
     }
 
     #[test]

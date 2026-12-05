@@ -45,10 +45,24 @@ impl Drop for Image {
 
 struct CachedFrame {
     rect: Rect,
+    captured: Rect,
     exclude: bool,
     max_dim: Option<usize>,
     at: Instant,
     image: Image,
+}
+
+fn vision_rect_to_rect(r: VisionRect) -> Rect {
+    let left = r.x.round() as i32;
+    let top = r.y.round() as i32;
+    let right = (r.x + r.width).round() as i32;
+    let bottom = (r.y + r.height).round() as i32;
+    Rect {
+        left,
+        top,
+        right: right.max(left + 1),
+        bottom: bottom.max(top + 1),
+    }
 }
 
 fn clip_to_display(bounds: VisionRect, frame: VisionRect) -> Option<VisionRect> {
@@ -83,7 +97,7 @@ pub(super) fn capture(
     display_scale: f64,
     exclude: bool,
     max_dim: Option<usize>,
-) -> Option<anyhow::Result<*mut CGImageOpaque>> {
+) -> Option<anyhow::Result<(*mut CGImageOpaque, Rect)>> {
     if !available() { return None; }
     // ocr_lines() and pixels() immediately following it reuse the same full-res frame.
     // CGImages are immutable; the cache owns one reference and each caller gets
@@ -97,12 +111,12 @@ pub(super) fn capture(
             && (f.max_dim == max_dim || f.max_dim.is_none())
     });
     if let Some(frame) = usable {
-        return Some(Ok(unsafe { CGImageRetain(frame.image.0 as *mut CGImageOpaque) }));
+        return Some(Ok((unsafe { CGImageRetain(frame.image.0 as *mut CGImageOpaque) }, frame.captured)));
     }
     let result = autoreleasepool(|_| unsafe { capture_new(bounds, display_scale, exclude, max_dim) });
-    Some(result.map(|image| {
-        *cache = Some(CachedFrame { rect, exclude, max_dim, at: Instant::now(), image: Image(image as usize) });
-        unsafe { CGImageRetain(image) }
+    Some(result.map(|(image, captured)| {
+        *cache = Some(CachedFrame { rect, captured, exclude, max_dim, at: Instant::now(), image: Image(image as usize) });
+        (unsafe { CGImageRetain(image) }, captured)
     }))
 }
 
@@ -111,7 +125,7 @@ unsafe fn capture_new(
     display_scale: f64,
     exclude: bool,
     max_dim: Option<usize>,
-) -> anyhow::Result<*mut CGImageOpaque> {
+) -> anyhow::Result<(*mut CGImageOpaque, Rect)> {
     let (tx, rx) = mpsc::sync_channel(1);
     let completed = RcBlock::new(move |content: *mut AnyObject, error: *mut AnyObject| {
         let result = if content.is_null() { Err(error_message(error)) } else {
@@ -189,5 +203,5 @@ unsafe fn capture_new(
             None => crate::platform::CaptureUnavailable.into(),
         })?;
     let retained = CGImageRetain(image.0 as *mut CGImageOpaque);
-    Ok(retained)
+    Ok((retained, vision_rect_to_rect(clipped)))
 }
