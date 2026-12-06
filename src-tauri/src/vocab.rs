@@ -359,9 +359,17 @@ fn active_count(cards: &[Card]) -> usize {
 }
 
 /// Puts `card` first, replacing an older card for the same text (preserving SRS & created_at),
-/// and caps active cards at `MAX_CARDS`.
-pub fn push(cards: &mut Vec<Card>, mut card: Card) {
-    let existing = cards.iter().position(|c| same(c, &card.front, &card.to)).map(|i| cards.remove(i));
+/// rejecting additions at `MAX_CARDS` without discarding any saved or pending data.
+pub fn push(cards: &mut Vec<Card>, mut card: Card) -> Result<(), String> {
+    let index = cards.iter().position(|c| same(c, &card.front, &card.to));
+    let replaces_active = index.is_some_and(|i| cards[i].deleted_at.is_none());
+    if !replaces_active && active_count(cards) >= MAX_CARDS {
+        return Err(crate::i18n::text(
+            "Đã đạt giới hạn 5.000 thẻ. Hãy xoá một thẻ trước khi lưu từ mới.",
+            "The 5,000-card limit has been reached. Delete a card before saving a new word.",
+        ).into());
+    }
+    let existing = index.map(|i| cards.remove(i));
     if let Some(old) = existing {
         if card.created_at == 0 {
             card.created_at = old.created_at;
@@ -372,15 +380,7 @@ pub fn push(cards: &mut Vec<Card>, mut card: Card) {
     }
     card.deleted_at = None;
     cards.insert(0, card);
-    // Cap active cards while keeping dirty tombstones intact.
-    let mut seen_active = 0usize;
-    cards.retain(|c| {
-        if c.deleted_at.is_some() {
-            return true;
-        }
-        seen_active += 1;
-        seen_active <= MAX_CARDS
-    });
+    Ok(())
 }
 
 /// Soft-deletes cards matching predicate, setting tombstone `deleted_at` and `dirty = true`.
@@ -646,7 +646,7 @@ pub fn vocab_add(app: AppHandle, window: tauri::WebviewWindow, mut card: Card) -
 
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut cards = read(&app)?;
-    push(&mut cards, card.clone());
+    push(&mut cards, card.clone())?;
     write(&app, &cards)?;
     let key = (card.front.to_lowercase(), card.to.trim().to_lowercase());
     if let Some(set) = cache().lock().as_mut() {
@@ -1212,11 +1212,50 @@ mod tests {
     #[test]
     fn newest_first_and_case_insensitive() {
         let mut list = Vec::new();
-        push(&mut list, card("word", 1));
-        push(&mut list, card("other", 2));
-        push(&mut list, card("Word", 3));
+        push(&mut list, card("word", 1)).unwrap();
+        push(&mut list, card("other", 2)).unwrap();
+        push(&mut list, card("Word", 3)).unwrap();
         assert_eq!(list.iter().map(|c| c.front.as_str()).collect::<Vec<_>>(), ["Word", "other"]);
         assert_eq!(list[0].at, 3);
+    }
+
+    #[test]
+    fn full_library_rejects_new_cards_without_losing_synced_or_pending_data() {
+        for dirty in [false, true] {
+            let mut cards: Vec<Card> = (0..MAX_CARDS).map(|i| {
+                let mut c = card(&format!("word{i}"), i as u64 + 1);
+                c.dirty = dirty;
+                c
+            }).collect();
+            let mut deleted = card("deleted", 1);
+            deleted.deleted_at = Some(2000);
+            deleted.dirty = true;
+            cards.push(deleted);
+            let before = serde_json::to_value(&cards).unwrap();
+            for front in ["new word", "deleted"] {
+                let error = push(&mut cards, card(front, 9999)).unwrap_err();
+                assert!(error.contains("5.000") || error.contains("5,000"));
+                assert_eq!(serde_json::to_value(&cards).unwrap(), before);
+            }
+
+            // Enriching an existing card still works at capacity.
+            let mut updated = card("WORD0", 9999);
+            updated.back = "new meaning".into();
+            updated.dirty = true;
+            push(&mut cards, updated).unwrap();
+            assert_eq!(active_count(&cards), MAX_CARDS);
+            assert_eq!(cards[0].back, "new meaning");
+            assert_eq!(cards[0].created_at, 1000);
+            assert!(cards[0].dirty);
+
+            // An explicit deletion frees a slot and retains its sync tombstone.
+            soft_delete_where(&mut cards, 9999000, |c| same(c, "word1", "vi"));
+            push(&mut cards, card("new word", 9999)).unwrap();
+            assert_eq!(active_count(&cards), MAX_CARDS);
+            let removed = cards.iter().find(|c| c.front == "word1").unwrap();
+            assert_eq!(removed.deleted_at, Some(9999000));
+            assert!(removed.dirty);
+        }
     }
 
     #[test]

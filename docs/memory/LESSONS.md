@@ -114,3 +114,5 @@
 - 2026-12-06 (#220): Vocabulary continuation needs (updated_at, card_key), including timestamp ties. Commit only a fully drained delta; preserve the earliest request boundary with a one-millisecond overlap for concurrent writes. Client regressions cover 201/401 ties, empty/stalled pages and network failures. Cargo: 214 passed, 20 ignored; existing lib.rs:1033 capability-test failure remains.
 
 - 2026-12-06 (#221): A sync acknowledgement must match the full uploaded card revision, not just its key or millisecond timestamp. Preserve pending local mutations through older echoes and rebase their text timestamp over server stamps so the next upload persists them. Edit/review/delete and new-card regressions pass. Cargo: 216 passed, 20 ignored; existing capability-test failure remains.
+
+- 2026-12-06 (#225): Enforce vocabulary capacity before mutation. Reject new cards and tombstone resurrection at 5,000 active cards; never truncate saved or dirty cards. Existing active cards can still be updated.
