@@ -1,5 +1,7 @@
 # LESSONS
 
+- 2026-12-06 #230: On-device OCR/translation describes content processing, not all network traffic. Disclose ML Kit/Firebase metadata separately, including Google as recipient and opt-out/deletion limits; test no-JS HTML, VI/EN switching and the pinned mobile SDK inventory together.
+
 - 2026-12-02: ort-sys rc.13 linked clang_rt.osx for Apple Darwin; rc.15 removed that prerequisite from build/static_link/mod.rs while its aarch64 Darwin distribution still contains CoreML. Undefined ___isPlatformVersionAtLeast therefore needs compiler-rt, not a disabled execution provider or a deployment-target bump. Compare the local Cargo registry sources and upstream https://github.com/pykeio/ort/pull/600/files. Newer-macOS object warnings are separate: a successful link does not prove macOS 11 runtime compatibility. Exercise the release LTO/DMG build before tagging, not only cargo test.
 
 - Khai báo nhiều cửa sổ trong `tauri.conf.json` làm WebView2 lỗi `0x800700AA` lúc khởi động. Tạo popup và lớp OCR bằng code trong `setup`.
