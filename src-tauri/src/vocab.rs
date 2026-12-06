@@ -850,6 +850,33 @@ impl From<RemoteCard> for Card {
     }
 }
 
+/// Acknowledge only the exact uploaded snapshot. Edits made during HTTP stay
+/// pending, even if the server stamped its older echo after the local edit.
+fn apply_sync_cards(cards: &mut Vec<Card>, sent: &[Card], remote: Vec<Card>) {
+    let sent: HashMap<String, &Card> = sent.iter().map(|c| (c.key(), c)).collect();
+    let mut by_key: HashMap<String, usize> = cards.iter().enumerate().map(|(i, c)| (c.key(), i)).collect();
+    for card in cards.iter_mut() {
+        if sent.get(&card.key()).is_some_and(|snapshot| *snapshot == card) {
+            card.dirty = false;
+        }
+    }
+    for remote in remote {
+        let key = remote.key();
+        if let Some(&idx) = by_key.get(&key) {
+            if cards[idx].dirty {
+                // This local revision has not been acknowledged. Rebase its
+                // text/tombstone timestamp over the echo so the next upload wins.
+                cards[idx].updated_at = cards[idx].updated_at.max(remote.updated_at.saturating_add(1));
+            } else {
+                cards[idx] = merge_card(&cards[idx], &remote);
+            }
+        } else {
+            by_key.insert(key, cards.len());
+            cards.push(remote);
+        }
+    }
+}
+
 struct SyncDownload {
     cards: Vec<Card>,
     stats: Vec<DailyStat>,
@@ -920,7 +947,6 @@ pub async fn vocab_sync(app: AppHandle, window: tauri::WebviewWindow) -> Result<
     let mut synced_at = u64::MAX;
     let mut all_remote_cards: Vec<Card> = Vec::new();
     let mut all_remote_stats: Vec<DailyStat> = Vec::new();
-    let mut sent_keys: HashSet<String> = HashSet::new();
 
     // Send dirty cards in chunks of SYNC_BATCH_SIZE and stats in chunks of 90
     // so every pending day is synced before advancing `last_sync_at`.
@@ -934,7 +960,6 @@ pub async fn vocab_sync(app: AppHandle, window: tauri::WebviewWindow) -> Result<
         let cards_json: Vec<_> = chunk
             .iter()
             .map(|c| {
-                sent_keys.insert(c.key());
                 json!({
                     "key": c.key(),
                     "front": c.front,
@@ -974,30 +999,7 @@ pub async fn vocab_sync(app: AppHandle, window: tauri::WebviewWindow) -> Result<
         let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
         check_session(session)?;
         let mut cards = read(&app)?;
-        let mut by_key: HashMap<String, usize> = cards
-            .iter()
-            .enumerate()
-            .map(|(i, c)| (c.key(), i))
-            .collect();
-
-        for key in &sent_keys {
-            if let Some(&idx) = by_key.get(key) {
-                cards[idx].dirty = false;
-            }
-        }
-
-        for remote in all_remote_cards {
-            let key = remote.key();
-            if let Some(&idx) = by_key.get(&key) {
-                let was_dirty = cards[idx].dirty;
-                let mut merged = merge_card(&cards[idx], &remote);
-                merged.dirty = was_dirty;
-                cards[idx] = merged;
-            } else {
-                by_key.insert(key, cards.len());
-                cards.push(remote);
-            }
-        }
+        apply_sync_cards(&mut cards, &dirty_cards, all_remote_cards);
 
         cards.sort_by(|a, b| b.created_at.cmp(&a.created_at));
         prune_old_tombstones(&mut cards, synced_at);
@@ -1084,6 +1086,49 @@ mod tests {
             updated_at: at * 1000,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn edits_reviews_and_deletes_during_http_remain_pending_until_next_sync() {
+        for mutation in ["edit", "review", "delete"] {
+            let mut snapshot = card("word", 1);
+            snapshot.dirty = true;
+            let mut current = snapshot.clone();
+            // Deliberately reuse the same timestamp: full revision comparison
+            // must catch multiple mutations in a single millisecond too.
+            match mutation {
+                "edit" => current.back = "edited while waiting".into(),
+                "review" => current.srs = Some(sm2_next(None, 2, 1000)),
+                _ => current.deleted_at = Some(1000),
+            }
+            let mut echo = snapshot.clone();
+            echo.dirty = false;
+            echo.updated_at = 2000; // server timestamp later than the local edit
+            let mut cards = vec![current.clone()];
+            apply_sync_cards(&mut cards, &[snapshot], vec![echo.clone()]);
+            assert!(cards[0].dirty, "{mutation}");
+            assert_eq!(cards[0].back, current.back);
+            assert_eq!(cards[0].srs, current.srs);
+            assert_eq!(cards[0].deleted_at, current.deleted_at);
+            assert!(cards[0].updated_at > echo.updated_at);
+            let next_upload: Vec<_> = cards.iter().filter(|c| c.dirty).cloned().collect();
+            assert_eq!(next_upload.len(), 1);
+            let server = merge_card(&echo, &next_upload[0]);
+            assert_eq!(server.back, current.back);
+            assert_eq!(server.srs, current.srs);
+            assert_eq!(server.deleted_at, current.deleted_at);
+            apply_sync_cards(&mut cards, &next_upload, vec![server]);
+            assert!(!cards[0].dirty);
+        }
+    }
+
+    #[test]
+    fn sync_does_not_acknowledge_cards_created_during_http() {
+        let mut new = card("new while waiting", 1);
+        new.dirty = true;
+        let mut cards = vec![new.clone()];
+        apply_sync_cards(&mut cards, &[], vec![]);
+        assert_eq!(cards, vec![new]);
     }
 
     #[test]
