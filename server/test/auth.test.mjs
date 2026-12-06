@@ -190,6 +190,98 @@ test("failed OTP delivery refunds the daily reservation", async t => {
   const response = await start(request({email: "refund@example.test"}, "192.0.2.231"), { DB, OTP_DAILY_CAP: "1", RESEND_KEY: "test", MAIL_PROVIDER: "resend" });
   assert.equal(response.status, 502);
   assert.equal(sqlite.prepare("SELECT count FROM otp_daily").get().count, 0);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM otps").get().n, 0);
+});
+
+for (const existing of [false, true]) {
+  test(`parallel OTP starts send once and refund the loser (${existing ? "resend" : "first code"})`, async t => {
+    const { sqlite, DB } = database();
+    const address = `parallel-${existing}@example.test`;
+    const now = Date.now();
+    t.mock.method(Date, "now", () => now);
+    if (existing) {
+      sqlite.prepare("INSERT INTO otps VALUES (?, ?, ?, ?, ?)")
+        .run(address, "old-hash", now + 600000, 4, now - 60000);
+    }
+    const sent = [];
+    t.mock.method(globalThis, "fetch", async (url, options) => {
+      assert.equal(url, "https://api.resend.com/emails");
+      sent.push(JSON.parse(options.body));
+      return new Response("{}", { status: 200 });
+    });
+    const env = { DB, OTP_DAILY_CAP: "10", RESEND_KEY: "test", MAIL_PROVIDER: "resend" };
+    const responses = await Promise.all([
+      start(request({ email: address }, "192.0.2.232"), env),
+      start(request({ email: ` ${address.toUpperCase()} ` }, "192.0.2.233"), env),
+    ]);
+    assert.deepEqual(responses.map(r => r.status).sort(), [200, 429]);
+    assert.equal(sent.length, 1);
+    assert.deepEqual(sent[0].to, [address]);
+    const code = sent[0].subject.match(/\d{6}/)[0];
+    const saved = sqlite.prepare("SELECT * FROM otps WHERE email = ?").get(address);
+    assert.equal(saved.code_hash, await sha256(`${address}:${code}`));
+    assert.equal(saved.sent_at, now);
+    assert.equal(saved.attempts, 0);
+    assert.equal(sqlite.prepare("SELECT count FROM otp_daily").get().count, 1);
+
+    // A denied resend must not erase accumulated verification attempts.
+    sqlite.prepare("UPDATE otps SET attempts = 3 WHERE email = ?").run(address);
+    assert.equal((await start(request({ email: address }, "192.0.2.234"), env)).status, 429);
+    assert.equal(sqlite.prepare("SELECT attempts FROM otps WHERE email = ?").get(address).attempts, 3);
+    assert.equal(sent.length, 1);
+    assert.equal(sqlite.prepare("SELECT count FROM otp_daily").get().count, 1);
+  });
+}
+
+test("late failed OTP delivery cannot delete a newer code and refunds its original UTC day", async t => {
+  const { sqlite, DB } = database();
+  const address = "late-mail@example.test";
+  let now = Date.parse("2026-12-05T23:59:30Z");
+  t.mock.method(Date, "now", () => now);
+  // Even a repeated random code must not allow an old failure to delete the new OTP.
+  t.mock.method(crypto, "getRandomValues", values => values.fill(123456));
+  t.mock.method(console, "log", () => {});
+  let releaseOld, reachedMail;
+  const waiting = new Promise(resolve => { reachedMail = resolve; });
+  const oldDelivery = new Promise(resolve => { releaseOld = resolve; });
+  let calls = 0;
+  t.mock.method(globalThis, "fetch", async () => {
+    if (++calls === 1) {
+      reachedMail();
+      return oldDelivery;
+    }
+    return new Response("{}", { status: 200 });
+  });
+  const env = { DB, OTP_DAILY_CAP: "10", RESEND_KEY: "test", MAIL_PROVIDER: "resend" };
+  const old = start(request({ email: address }, "192.0.2.235"), env);
+  await waiting;
+  try {
+    now += 60000;
+    assert.equal((await start(request({ email: address }, "192.0.2.236"), env)).status, 200);
+    const newer = sqlite.prepare("SELECT * FROM otps WHERE email = ?").get(address);
+    releaseOld(new Response("failed", { status: 500 }));
+    assert.equal((await old).status, 502);
+    assert.deepEqual(sqlite.prepare("SELECT * FROM otps WHERE email = ?").get(address), newer);
+    assert.equal(sqlite.prepare("SELECT count FROM otp_daily WHERE day = '2026-12-05'").get().count, 0);
+    assert.equal(sqlite.prepare("SELECT count FROM otp_daily WHERE day = '2026-12-06'").get().count, 1);
+    assert.equal(calls, 2);
+  } finally {
+    releaseOld(new Response("failed", { status: 500 }));
+    await old;
+  }
+});
+
+test("OTP claim database failure refunds quota without sending email", async t => {
+  const { sqlite, DB } = database();
+  t.mock.method(globalThis, "fetch", () => assert.fail("must not send without an OTP claim"));
+  const brokenDB = { ...DB, prepare(sql) {
+    if (sql.startsWith("INSERT INTO otps")) throw new Error("database unavailable");
+    return DB.prepare(sql);
+  } };
+  await assert.rejects(start(request({ email: "claim-failure@example.test" }, "192.0.2.237"), {
+    DB: brokenDB, OTP_DAILY_CAP: "10", RESEND_KEY: "test", MAIL_PROVIDER: "resend",
+  }), /database unavailable/);
+  assert.equal(sqlite.prepare("SELECT count FROM otp_daily").get().count, 0);
 });
 
 test("verify enforces IP rate limit and AUTH_LIMITER before querying D1", async () => {

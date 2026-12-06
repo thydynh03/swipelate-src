@@ -84,26 +84,37 @@ export async function start(request, env) {
   if (!EMAIL.test(email)) return json({ error: say(request, "email_invalid") }, 400);
 
   const now = Date.now();
-  const previous = await env.DB.prepare("SELECT sent_at FROM otps WHERE email = ?").bind(email).first();
-  if (previous && now - previous.sent_at < RESEND_AFTER) {
-    return json({ error: say(request, "code_just_sent") }, 429);
-  }
+  const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, "0");
+  const hash = await codeHash(email, code);
   if (!(await reserveOtpGlobal(env, now))) {
     return json({ error: say(request, "otp_daily_cap") }, 429);
   }
-  const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, "0");
-  await env.DB.prepare(
-    "INSERT INTO otps (email, code_hash, expires_at, attempts, sent_at) VALUES (?, ?, ?, 0, ?) " +
-      "ON CONFLICT (email) DO UPDATE SET code_hash = excluded.code_hash, expires_at = excluded.expires_at, attempts = 0, sent_at = excluded.sent_at",
-  )
-    .bind(email, await codeHash(email, code), now + CODE_TTL, now)
-    .run();
+  let claimed;
+  try {
+    // The database grants one sender per email/window, including across isolates.
+    claimed = await env.DB.prepare(
+      "INSERT INTO otps (email, code_hash, expires_at, attempts, sent_at) VALUES (?, ?, ?, 0, ?) " +
+        "ON CONFLICT (email) DO UPDATE SET code_hash = excluded.code_hash, expires_at = excluded.expires_at, attempts = 0, sent_at = excluded.sent_at " +
+        "WHERE otps.sent_at <= ?",
+    ).bind(email, hash, now + CODE_TTL, now, now - RESEND_AFTER).run();
+  } catch (error) {
+    await releaseOtpGlobal(env, now);
+    throw error;
+  }
+  if (claimed.meta.changes !== 1) {
+    await releaseOtpGlobal(env, now);
+    return json({ error: say(request, "code_just_sent") }, 429);
+  }
   try {
     await sendMail(env, codeMessage(email, code));
   } catch (error) {
     console.log(`mail failed: ${error.message}`);
-    await releaseOtpGlobal(env, now);
-    await env.DB.prepare("DELETE FROM otps WHERE email = ?").bind(email).run();
+    try {
+      await env.DB.prepare("DELETE FROM otps WHERE email = ? AND code_hash = ? AND sent_at = ? AND expires_at = ?")
+        .bind(email, hash, now, now + CODE_TTL).run();
+    } finally {
+      await releaseOtpGlobal(env, now);
+    }
     return json({ error: say(request, "mail_failed") }, 502);
   }
   return json({ ok: true });

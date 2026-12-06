@@ -118,3 +118,5 @@
 - 2026-12-06 (#225): Enforce vocabulary capacity before mutation. Reject new cards and tombstone resurrection at 5,000 active cards; never truncate saved or dirty cards. Existing active cards can still be updated.
 
 - 2026-12-06 (#224): Clipboard thumbnails are display-only. Persist a separate lossless original for pinned images, budget and deduplicate by originals, and report missing originals instead of pasting old thumbnails. A 1920x1080 pixel-exact history/pin/reload/paste regression and UI error test cover this. Full Cargo: 220 passed, 20 ignored; the existing capability-test failure remains. Desktop scripts: 57 passed; frontend build passed.
+
+- 2026-12-06 (#226): Claim OTP sending with one conditional UPSERT and check changes before email. Refund rejected/failed claims and match the exact code hash, sent_at and expiry on delivery cleanup; an old failure must not delete a newer OTP. Mock-email SQLite race, resend, attempts, UTC rollover and DB-failure regressions pass; server suite: 176 passed.
