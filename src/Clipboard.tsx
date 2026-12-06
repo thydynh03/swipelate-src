@@ -378,8 +378,8 @@ export default function Clipboard() {
     try {
       const pasted = await invoke<boolean>("clipboard_paste", { id: item.id });
       if (!pasted) setNotice(t.clipboard_message_5(MOD));
-    } catch {
-      setNotice(t.clipboard_message_6);
+    } catch (error) {
+      setNotice(`${t.clipboard_message_6} ${String(error)}`);
     }
   };
   const translate = (item?: Item) => item && !item.image && invoke("clipboard_translate", { id: item.id });

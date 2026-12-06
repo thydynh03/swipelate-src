@@ -116,3 +116,5 @@
 - 2026-12-06 (#221): A sync acknowledgement must match the full uploaded card revision, not just its key or millisecond timestamp. Preserve pending local mutations through older echoes and rebase their text timestamp over server stamps so the next upload persists them. Edit/review/delete and new-card regressions pass. Cargo: 216 passed, 20 ignored; existing capability-test failure remains.
 
 - 2026-12-06 (#225): Enforce vocabulary capacity before mutation. Reject new cards and tombstone resurrection at 5,000 active cards; never truncate saved or dirty cards. Existing active cards can still be updated.
+
+- 2026-12-06 (#224): Clipboard thumbnails are display-only. Persist a separate lossless original for pinned images, budget and deduplicate by originals, and report missing originals instead of pasting old thumbnails. A 1920x1080 pixel-exact history/pin/reload/paste regression and UI error test cover this. Full Cargo: 220 passed, 20 ignored; the existing capability-test failure remains. Desktop scripts: 57 passed; frontend build passed.

@@ -42,6 +42,9 @@ pub struct Item {
     /// Base64 data URL (data:image/png;base64,...) for previewing screenshots/images.
     #[serde(default)]
     pub image_data: Option<String>,
+    /// Lossless original for pasting and pinned persistence; never use the preview to paste.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_original: Option<String>,
     /// Rich text HTML format when available, preserving fonts, styles, and colors.
     #[serde(default)]
     pub html: Option<String>,
@@ -57,12 +60,13 @@ fn now() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|since| since.as_millis() as u64).unwrap_or(0)
 }
 
-fn rgba_to_png_data_url(width: u32, height: u32, rgba: &[u8]) -> Option<String> {
+fn rgba_to_png_data_urls(width: u32, height: u32, rgba: &[u8]) -> (Option<String>, Option<String>) {
     use image::{ImageBuffer, Rgba};
-    use std::io::Cursor;
-    use base64::Engine;
 
-    let img: ImageBuffer<Rgba<u8>, _> = ImageBuffer::from_raw(width, height, rgba.to_vec())?;
+    let Some(img): Option<ImageBuffer<Rgba<u8>, _>> = ImageBuffer::from_raw(width, height, rgba.to_vec()) else {
+        return (None, None);
+    };
+    let original = png_data_url(&img).filter(|url| url.len() <= MAX_IMAGE_BYTES);
     let max_dim = 160;
     let preview = if width > max_dim || height > max_dim {
         let (nw, nh) = if width > height {
@@ -74,14 +78,23 @@ fn rgba_to_png_data_url(width: u32, height: u32, rgba: &[u8]) -> Option<String> 
     } else {
         img
     };
-    let mut buf = Cursor::new(Vec::new());
-    preview.write_to(&mut buf, image::ImageFormat::Png).ok()?;
+    (original, png_data_url(&preview))
+}
+
+fn png_data_url(img: &image::RgbaImage) -> Option<String> {
+    use base64::Engine;
+    let mut buf = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut buf, image::ImageFormat::Png).ok()?;
     let b64 = base64::engine::general_purpose::STANDARD.encode(buf.into_inner());
     Some(format!("data:image/png;base64,{b64}"))
 }
 
-fn set_clipboard_image_from_data_url(data_url: &str) -> anyhow::Result<()> {
+fn write_clipboard_image(item: &Item, write: impl FnOnce(arboard::ImageData<'static>) -> anyhow::Result<()>) -> anyhow::Result<()> {
     use base64::Engine;
+    let data_url = item.image_original.as_deref().ok_or_else(|| anyhow::anyhow!(crate::i18n::text(
+        "Ảnh gốc không khả dụng. Hãy sao chép lại ảnh từ ứng dụng nguồn.",
+        "The original image is unavailable. Copy the image again from its source application.",
+    )))?;
     let b64 = data_url.strip_prefix("data:image/png;base64,").unwrap_or(data_url);
     let bytes = base64::engine::general_purpose::STANDARD.decode(b64)?;
     let dynamic = image::load_from_memory(&bytes)?;
@@ -93,9 +106,7 @@ fn set_clipboard_image_from_data_url(data_url: &str) -> anyhow::Result<()> {
         height,
         bytes: std::borrow::Cow::Owned(raw),
     };
-    let mut cb = arboard::Clipboard::new()?;
-    cb.set_image(img_data)?;
-    Ok(())
+    write(img_data)
 }
 
 /// Copied texts, newest first.
@@ -108,17 +119,17 @@ pub struct Store {
 impl Store {
     /// Puts a copied text on top; a text already known moves up instead.
     pub fn add(&mut self, text: &str, html: Option<String>, app: Option<String>) -> bool {
-        self.add_item(text, html, false, None, None, None, app)
+        self.add_item(text, html, false, None, None, None, None, app)
     }
 
     /// Puts an image placeholder on top with language-neutral dimensions and preview data.
-    pub fn add_image(&mut self, data_url: Option<String>, width: usize, height: usize, app: Option<String>) -> bool {
+    pub fn add_image(&mut self, original: Option<String>, preview: Option<String>, width: usize, height: usize, app: Option<String>) -> bool {
         let (image_width, image_height, label) = if width > 0 && height > 0 {
             (Some(width), Some(height), format!("{width}×{height}"))
         } else {
             (None, None, String::new())
         };
-        self.add_item(&label, None, true, image_width, image_height, data_url, app)
+        self.add_item(&label, None, true, image_width, image_height, preview, original, app)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -130,12 +141,13 @@ impl Store {
         image_width: Option<usize>,
         image_height: Option<usize>,
         image_data: Option<String>,
+        image_original: Option<String>,
         app: Option<String>,
     ) -> bool {
         if !image && (text.trim().is_empty() || text.len() > MAX_BYTES) {
             return false;
         }
-        if let Some(newest) = self.items.first_mut().filter(|item| item.text == text && item.image == image && (!image || (image_data.is_some() && item.image_data == image_data))) {
+        if let Some(newest) = self.items.first_mut().filter(|item| item.text == text && item.image == image && (!image || (image_original.is_some() && item.image_original == image_original))) {
             newest.app = app;
             newest.at = now();
             if html.is_some() {
@@ -147,14 +159,14 @@ impl Store {
             }
             return false;
         }
-        let pinned = match self.items.iter().position(|item| item.text == text && item.image == image && (!image || (image_data.is_some() && item.image_data == image_data))) {
+        let pinned = match self.items.iter().position(|item| item.text == text && item.image == image && (!image || (image_original.is_some() && item.image_original == image_original))) {
             Some(index) => self.items.remove(index).pinned,
             None => false,
         };
         self.next += 1;
         self.items.insert(
             0,
-            Item { id: self.next, text: text.to_string(), image, image_width, image_height, image_data, html, pinned, app, at: now() },
+            Item { id: self.next, text: text.to_string(), image, image_width, image_height, image_data, image_original, html, pinned, app, at: now() },
         );
         self.trim_images(MAX_IMAGE_BYTES);
         let mut loose = 0;
@@ -172,13 +184,13 @@ impl Store {
     fn trim_images(&mut self, budget: usize) {
         let newest = self.items.iter().position(|item| item.image);
         let mut bytes: usize = self.items.iter().filter(|item| item.image)
-            .map(|item| item.image_data.as_ref().map_or(0, String::len)).sum();
+            .map(image_bytes).sum();
         for pinned in [false, true] {
             for index in (0..self.items.len()).rev() {
                 if bytes <= budget { return; }
                 let item = &self.items[index];
                 if Some(index) != newest && item.image && item.pinned == pinned {
-                    bytes -= item.image_data.as_ref().map_or(0, String::len);
+                    bytes -= image_bytes(item);
                     self.items.remove(index);
                 }
             }
@@ -207,6 +219,19 @@ impl Store {
     fn pinned(&self) -> Vec<Item> {
         self.items.iter().filter(|item| item.pinned).cloned().collect()
     }
+
+    fn load_pinned(&mut self, json: &str) {
+        let mut pinned: Vec<Item> = serde_json::from_str(json).unwrap_or_default();
+        self.next = pinned.iter().map(|item| item.id).max().unwrap_or(0);
+        pinned.retain(|item| item.pinned);
+        self.items = pinned;
+        self.trim_images(MAX_IMAGE_BYTES);
+    }
+}
+
+fn image_bytes(item: &Item) -> usize {
+    item.image_data.as_ref().map_or(0, String::len)
+        + item.image_original.as_ref().map_or(0, String::len)
 }
 
 static STORE: LazyLock<Mutex<Store>> = LazyLock::new(Mutex::default);
@@ -282,12 +307,7 @@ pub fn create_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
 /// Loads the pinned texts and starts watching the clipboard.
 pub fn start(app: AppHandle) {
     if let Ok(json) = std::fs::read_to_string(pinned_path(&app)) {
-        let mut pinned: Vec<Item> = serde_json::from_str(&json).unwrap_or_default();
-        let mut store = STORE.lock();
-        store.next = pinned.iter().map(|item| item.id).max().unwrap_or(0);
-        pinned.retain(|item| item.pinned);
-        store.items = pinned;
-        store.trim_images(MAX_IMAGE_BYTES);
+        STORE.lock().load_pinned(&json);
     }
     std::thread::spawn(move || watch(app));
 }
@@ -366,7 +386,9 @@ fn watch(app: AppHandle) {
         if BUSY.load(Ordering::SeqCst) > 0 || OWN.load(Ordering::SeqCst) != own_snapshot {
             continue;
         }
-        // Try text first; fall back to an image placeholder when the clipboard holds a picture.
+        let pinned_ids = || STORE.lock().items.iter().filter(|item| item.pinned).map(|item| item.id).collect::<Vec<_>>();
+        let previous_pins = pinned_ids();
+        // Try text first; fall back to an image when the clipboard holds a picture.
         let added = if let Some(text) = arboard::Clipboard::new().and_then(|mut cb| cb.get_text()).ok() {
             let html = platform::clipboard_html();
             if BUSY.load(Ordering::SeqCst) > 0 || OWN.load(Ordering::SeqCst) != own_snapshot {
@@ -375,21 +397,25 @@ fn watch(app: AppHandle) {
                 STORE.lock().add(&text, html, source)
             }
         } else if platform::clipboard_has_image() {
-            let (data_url, w, h) = if let Ok(img) = arboard::Clipboard::new().and_then(|mut cb| cb.get_image()) {
-                let url = rgba_to_png_data_url(img.width as u32, img.height as u32, &img.bytes);
-                (url, img.width, img.height)
+            let (original, preview, w, h) = if let Ok(img) = arboard::Clipboard::new().and_then(|mut cb| cb.get_image()) {
+                let (original, preview) = rgba_to_png_data_urls(img.width as u32, img.height as u32, &img.bytes);
+                (original, preview, img.width, img.height)
             } else {
-                (None, 0, 0)
+                (None, None, 0, 0)
             };
             if BUSY.load(Ordering::SeqCst) > 0 || OWN.load(Ordering::SeqCst) != own_snapshot {
                 false
             } else {
-                STORE.lock().add_image(data_url, w, h, source)
+                STORE.lock().add_image(original, preview, w, h, source)
             }
         } else {
             false
         };
         if added {
+            // Budget eviction or moving a known pinned item must survive restart too.
+            if previous_pins != pinned_ids() {
+                save_pinned(&app);
+            }
             changed(&app);
         }
     }
@@ -438,7 +464,13 @@ pub fn blurred(app: &AppHandle) {
 
 #[tauri::command]
 pub fn clipboard_list() -> Vec<Item> {
-    STORE.lock().items.clone()
+    STORE.lock().items.iter().map(|item| Item {
+        image_original: None,
+        id: item.id, text: item.text.clone(), pinned: item.pinned, image: item.image,
+        image_width: item.image_width, image_height: item.image_height,
+        image_data: item.image_data.clone(), html: item.html.clone(),
+        app: item.app.clone(), at: item.at,
+    }).collect()
 }
 
 async fn auto_paste(app: AppHandle, target: isize) -> Result<bool, String> {
@@ -558,8 +590,10 @@ pub async fn clipboard_paste(app: AppHandle, id: u64) -> Result<bool, String> {
     let target = TARGET.load(Ordering::SeqCst);
     own(|| -> Result<(), String> {
         if item.image {
-            let data = item.image_data.as_deref().ok_or(crate::i18n::text("Dữ liệu ảnh không khả dụng", "Image data is unavailable"))?;
-            set_clipboard_image_from_data_url(data).map_err(|error| error.to_string())
+            write_clipboard_image(&item, |image| {
+                arboard::Clipboard::new()?.set_image(image)?;
+                Ok(())
+            }).map_err(|error| error.to_string())
         } else {
             write_clipboard_text(&item.text, item.html.as_deref(),
                 platform::set_clipboard_html,
@@ -619,6 +653,63 @@ pub fn clipboard_translate(app: AppHandle, id: u64) {
 mod tests {
     use super::*;
 
+    #[test]
+    fn full_resolution_image_survives_history_pinning_restart_and_paste() {
+        use base64::Engine;
+        let (width, height) = (1920, 1080);
+        let pixels: Vec<u8> = (0..width * height).flat_map(|i| {
+            [(i % 256) as u8, (i / width % 256) as u8, (i / 7 % 256) as u8, 255]
+        }).collect();
+        let (original, preview) = rgba_to_png_data_urls(width, height, &pixels);
+        let preview_bytes = base64::engine::general_purpose::STANDARD
+            .decode(preview.as_ref().unwrap().strip_prefix("data:image/png;base64,").unwrap()).unwrap();
+        let thumbnail = image::load_from_memory(&preview_bytes).unwrap();
+        assert_eq!((thumbnail.width(), thumbnail.height()), (160, 90));
+        let mut store = Store::default();
+        assert!(store.add_image(original, preview, width as usize, height as usize, None));
+        let assert_paste = |item: &Item| {
+            write_clipboard_image(item, |image| {
+                assert_eq!((image.width, image.height), (1920, 1080));
+                assert_eq!(image.bytes.as_ref(), pixels.as_slice());
+                Ok(())
+            }).unwrap();
+        };
+        assert_paste(&store.items[0]);
+        store.pin(store.items[0].id, true);
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/clipboard-image-roundtrip.json");
+        std::fs::write(&path, serde_json::to_vec(&store.pinned()).unwrap()).unwrap();
+        let mut restarted = Store::default();
+        restarted.load_pinned(&std::fs::read_to_string(&path).unwrap());
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(restarted.items.len(), 1);
+        assert!(restarted.items[0].pinned);
+        assert_paste(&restarted.items[0]);
+    }
+
+    #[test]
+    fn legacy_thumbnail_only_image_cannot_be_pasted_as_an_original() {
+        let (_, preview) = rgba_to_png_data_urls(1920, 1080, &vec![255; 1920 * 1080 * 4]);
+        let mut store = Store::default();
+        store.load_pinned(&serde_json::json!([{
+            "id": 1, "text": "1920×1080", "pinned": true, "image": true,
+            "image_width": 1920, "image_height": 1080, "image_data": preview,
+        }]).to_string());
+        assert!(write_clipboard_image(&store.items[0], |_| panic!("must not write thumbnail")).is_err());
+    }
+
+    #[test]
+    fn budget_and_identity_use_originals_even_when_thumbnails_match() {
+        let mut store = Store::default();
+        store.add_image(Some("original-a".into()), Some("same".into()), 1920, 1080, None);
+        store.add_image(Some("original-b".into()), Some("same".into()), 1920, 1080, None);
+        assert_eq!(store.items.len(), 2);
+        store.trim_images(28); // 2 * (10-byte original + 4-byte preview).
+        assert_eq!(store.items.len(), 2);
+        store.trim_images(27);
+        assert_eq!(store.items.len(), 1);
+        assert_eq!(store.items[0].image_original.as_deref(), Some("original-b"));
+    }
+
     fn texts(store: &Store) -> Vec<&str> {
         store.items.iter().map(|item| item.text.as_str()).collect()
     }
@@ -638,18 +729,18 @@ mod tests {
     #[test]
     fn distinct_images_with_equal_dimensions_are_kept_and_notify() {
         let mut store = Store::default();
-        assert!(store.add_image(Some("first".into()), 100, 100, None));
-        assert!(store.add_image(Some("second".into()), 100, 100, None));
+        assert!(store.add_image(Some("first".into()), None, 100, 100, None));
+        assert!(store.add_image(Some("second".into()), None, 100, 100, None));
         assert_eq!(store.items.len(), 2);
-        assert_eq!(store.items[0].image_data.as_deref(), Some("second"));
-        assert!(!store.add_image(Some("second".into()), 100, 100, None));
-        assert!(store.add_image(Some("first".into()), 100, 100, None));
+        assert_eq!(store.items[0].image_original.as_deref(), Some("second"));
+        assert!(!store.add_image(Some("second".into()), None, 100, 100, None));
+        assert!(store.add_image(Some("first".into()), None, 100, 100, None));
         assert_eq!(store.items.len(), 2);
-        assert!(store.add_image(None, 100, 100, None));
+        assert!(store.add_image(None, None, 100, 100, None));
     }
 
     fn image_item(store: &mut Store, data: &str, pinned: bool) -> u64 {
-        assert!(store.add_image(Some(data.into()), 100, 100, None));
+        assert!(store.add_image(Some(data.into()), None, 100, 100, None));
         let id = store.items[0].id;
         store.pin(id, pinned);
         id
@@ -694,7 +785,7 @@ mod tests {
         assert_eq!(store.items.len(), 2);
         assert_eq!(store.items[0].text, "keep text");
         assert_eq!(store.items[1].id, newest);
-        assert_eq!(store.items[1].image_data.as_deref(), Some("oversized"));
+        assert_eq!(store.items[1].image_original.as_deref(), Some("oversized"));
     }
 
     #[test]
@@ -702,22 +793,22 @@ mod tests {
         let mut store = Store::default();
         image_item(&mut store, "data:image/png;base64,AAAA", false);
         image_item(&mut store, "data:image/png;base64,BBBB", false);
-        let bytes = store.items.iter().map(|i| i.image_data.as_ref().unwrap().len()).sum();
+        let bytes = store.items.iter().map(|i| i.image_original.as_ref().unwrap().len()).sum();
         store.trim_images(bytes);
         assert_eq!(store.items.len(), 2);
         store.trim_images(bytes - 1);
         assert_eq!(store.items.len(), 1);
-        assert_eq!(store.items[0].image_data.as_deref(), Some("data:image/png;base64,BBBB"));
+        assert_eq!(store.items[0].image_original.as_deref(), Some("data:image/png;base64,BBBB"));
     }
 
     #[test]
     fn adding_images_enforces_production_budget_and_preserves_text() {
         let mut store = Store::default();
         store.add("keep text", None, None);
-        store.add_image(Some("a".repeat(MAX_IMAGE_BYTES / 2 + 1)), 1, 1, None);
-        store.add_image(Some("b".repeat(MAX_IMAGE_BYTES / 2)), 1, 1, None);
+        store.add_image(Some("a".repeat(MAX_IMAGE_BYTES / 2 + 1)), None, 1, 1, None);
+        store.add_image(Some("b".repeat(MAX_IMAGE_BYTES / 2)), None, 1, 1, None);
         assert_eq!(store.items.len(), 2);
-        assert_eq!(store.items[0].image_data.as_ref().unwrap().len(), MAX_IMAGE_BYTES / 2);
+        assert_eq!(store.items[0].image_original.as_ref().unwrap().len(), MAX_IMAGE_BYTES / 2);
         assert_eq!(store.items[1].text, "keep text");
     }
 
@@ -803,7 +894,7 @@ mod tests {
     #[test]
     fn image_items_store_language_neutral_metadata() {
         let mut store = Store::default();
-        assert!(store.add_image(Some("data:image/png;base64,AA".into()), 640, 480, None));
+        assert!(store.add_image(Some("data:image/png;base64,AA".into()), None, 640, 480, None));
         let item = &store.items[0];
         assert!(item.image);
         assert_eq!(item.image_width, Some(640));
