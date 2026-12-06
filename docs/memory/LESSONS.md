@@ -110,3 +110,5 @@
 - 2026-12-06 (#222): Account changes must share the vocabulary file lock and invalidate the saved-word cache and in-flight sync generation; token changes alone leave cards/cursors shared.
 
 - 2026-12-06 (#223): A D1 batch cannot protect a merge calculated from reads before that batch. Merge text/SRS/tombstones and admit the whole card batch in a single SQLite statement; test adversarial request ordering and capacity races.
+
+- 2026-12-06 (#220): Vocabulary continuation needs (updated_at, card_key), including timestamp ties. Commit only a fully drained delta; preserve the earliest request boundary with a one-millisecond overlap for concurrent writes. Client regressions cover 201/401 ties, empty/stalled pages and network failures. Cargo: 214 passed, 20 ignored; existing lib.rs:1033 capability-test failure remains.

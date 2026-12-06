@@ -850,10 +850,48 @@ impl From<RemoteCard> for Card {
     }
 }
 
+struct SyncDownload {
+    cards: Vec<Card>,
+    stats: Vec<DailyStat>,
+    watermark: u64,
+}
+
+/// Complete a delta before returning any watermark to the caller. A failed or
+/// non-progressing page leaves local cards, dirty flags and metadata untouched.
+async fn download_pages<F, Fut>(mut payload: serde_json::Value, mut request: F) -> Result<SyncDownload, String>
+where
+    F: FnMut(serde_json::Value) -> Fut,
+    Fut: std::future::Future<Output = Result<SyncResponse, String>>,
+{
+    let mut result = SyncDownload { cards: Vec::new(), stats: Vec::new(), watermark: u64::MAX };
+    let mut cursor = (payload["since"].as_u64().unwrap_or(0), String::new());
+    loop {
+        let response = request(payload).await?;
+        // Keep the earliest request boundary, including same-millisecond writes
+        // that can commit after this response's query.
+        result.watermark = result.watermark.min(response.server_now.saturating_sub(1));
+        let more = response.has_more;
+        if more {
+            let last = response.cards.last().ok_or("Empty vocabulary continuation page")?;
+            let next = (last.updated_at, card_key(&last.front, &last.to));
+            if next <= cursor {
+                return Err("Vocabulary cursor did not advance".into());
+            }
+            cursor = next;
+        }
+        result.cards.extend(response.cards.into_iter().map(Card::from));
+        result.stats.extend(response.stats);
+        if !more {
+            return Ok(result);
+        }
+        payload = json!({ "since": cursor.0, "since_key": cursor.1, "cards": [] });
+    }
+}
+
 #[tauri::command]
 pub async fn vocab_sync(app: AppHandle, window: tauri::WebviewWindow) -> Result<VocabSyncResult, String> {
     crate::require_window(&window, &["main"])?;
-    let (token, ui, session, dirty_cards, stats_to_send, mut since) = {
+    let (token, ui, session, dirty_cards, stats_to_send, since) = {
         let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let state = app.state::<AppState>();
         let s = state.settings.read();
@@ -879,7 +917,7 @@ pub async fn vocab_sync(app: AppHandle, window: tauri::WebviewWindow) -> Result<
 
     let mut pushed = 0usize;
     let mut pulled = 0usize;
-    let mut synced_at = now_ms();
+    let mut synced_at = u64::MAX;
     let mut all_remote_cards: Vec<Card> = Vec::new();
     let mut all_remote_stats: Vec<DailyStat> = Vec::new();
     let mut sent_keys: HashSet<String> = HashSet::new();
@@ -916,41 +954,20 @@ pub async fn vocab_sync(app: AppHandle, window: tauri::WebviewWindow) -> Result<
             "cards": cards_json,
             "stats": serde_json::to_value(stats_chunk).unwrap_or_else(|_| json!([])),
         });
-        check_session(session)?;
-        let raw = pro::vocab_sync(&token, payload, &ui).await.map_err(|e| e.to_string())?;
-        let resp: SyncResponse = serde_json::from_value(raw).map_err(|e| e.to_string())?;
+        let download = download_pages(payload, |payload| {
+            let token = &token;
+            let ui = &ui;
+            async move {
+                check_session(session)?;
+                let raw = pro::vocab_sync(token, payload, ui).await.map_err(|e| e.to_string())?;
+                serde_json::from_value(raw).map_err(|e| e.to_string())
+            }
+        }).await?;
         pushed += chunk.len();
-        synced_at = resp.server_now;
-        pulled += resp.cards.len();
-        if let Some(last) = resp.cards.last() {
-            if resp.has_more {
-                since = last.updated_at;
-            }
-        }
-        all_remote_cards.extend(resp.cards.into_iter().map(Card::from));
-        all_remote_stats.extend(resp.stats);
-
-        // Drain any additional server delta pages.
-        let mut has_more = resp.has_more;
-        let mut guard_pages = 0;
-        while has_more && guard_pages < 30 {
-            guard_pages += 1;
-            check_session(session)?;
-            let raw = pro::vocab_sync(&token, json!({ "since": since, "cards": [] }), &ui)
-                .await
-                .map_err(|e| e.to_string())?;
-            let page: SyncResponse = serde_json::from_value(raw).map_err(|e| e.to_string())?;
-            synced_at = page.server_now;
-            pulled += page.cards.len();
-            if let Some(last) = page.cards.last() {
-                since = last.updated_at;
-            } else {
-                break;
-            }
-            has_more = page.has_more;
-            all_remote_cards.extend(page.cards.into_iter().map(Card::from));
-            all_remote_stats.extend(page.stats);
-        }
+        synced_at = synced_at.min(download.watermark);
+        pulled += download.cards.len();
+        all_remote_cards.extend(download.cards);
+        all_remote_stats.extend(download.stats);
     }
 
     {
@@ -1067,6 +1084,50 @@ mod tests {
             updated_at: at * 1000,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn downloads_all_timestamp_ties_and_keeps_a_safe_watermark() {
+        for count in [201, 401] {
+            let remote: Vec<Card> = (0..count).map(|i| card(&format!("word-{i:04}"), 1)).collect();
+            let request = |payload: serde_json::Value| {
+                let since = payload["since"].as_u64().unwrap();
+                let key = payload["since_key"].as_str();
+                let delta: Vec<_> = remote.iter().filter(|c| c.updated_at > since
+                    || (c.updated_at == since && key.is_some_and(|key| c.key().as_str() > key))).collect();
+                std::future::ready(Ok(serde_json::from_value(json!({
+                    "server_now": 2000, "has_more": delta.len() > SYNC_BATCH_SIZE,
+                    "cards": delta.into_iter().take(SYNC_BATCH_SIZE).collect::<Vec<_>>()
+                })).unwrap()))
+            };
+            let result = tauri::async_runtime::block_on(download_pages(json!({ "since": 0 }), request)).unwrap();
+            assert_eq!(result.cards.len(), count);
+            assert_eq!(result.cards.iter().map(Card::key).collect::<HashSet<_>>().len(), count);
+            assert_eq!(result.watermark, 1999);
+            let next = tauri::async_runtime::block_on(download_pages(json!({ "since": result.watermark }), request)).unwrap();
+            assert!(next.cards.is_empty());
+        }
+    }
+
+    #[test]
+    fn incomplete_or_nonadvancing_pages_cannot_commit_a_watermark() {
+        for empty in [false, true] {
+            let result = tauri::async_runtime::block_on(download_pages(json!({ "since": 0 }), |_| {
+                std::future::ready(Ok(serde_json::from_value(json!({
+                    "server_now": 2000, "has_more": true,
+                    "cards": if empty { vec![] } else { vec![card("same", 1)] }
+                })).unwrap()))
+            }));
+            assert!(result.is_err());
+        }
+        let mut calls = 0;
+        let result = tauri::async_runtime::block_on(download_pages(json!({ "since": 0 }), |_| {
+            calls += 1;
+            std::future::ready(if calls == 1 {
+                Ok(serde_json::from_value(json!({ "server_now": 2000, "has_more": true, "cards": [card("first", 1)] })).unwrap())
+            } else { Err("network failure".into()) })
+        }));
+        assert!(result.is_err());
     }
 
     #[test]
