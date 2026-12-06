@@ -289,3 +289,53 @@ test("pagination safety limit and stalled cursor never commit a successful check
     dom.window.close();
   }
 });
+
+test("slow sync preserves added, edited, deleted and reviewed cards and blocks overlap", async () => {
+  let release;
+  const requests = [];
+  const dom = bootLearn({ preStorage: { "qt-sync-auth": account("a") }, fetchImpl: async (_url, init) => {
+    const body = JSON.parse(init.body); requests.push(body);
+    if (requests.length === 1) return new Promise(resolve => { release = () => resolve(response({ server_now: Date.now() + 100, cards: body.cards.map(c => ({ ...c, updated_at: Date.now() + 100 })) })); });
+    return response();
+  } });
+  const api = dom.window.__SwipelateLearn;
+  const doc = dom.window.document;
+  api.merge([["review", "old", "", "en", "vi"], ["edit", "old", "", "en", "vi"], ["delete", "old", "", "en", "vi"], ["unchanged", "old", "", "en", "vi"]]);
+  const pending = api.syncNow();
+  assert.equal(await api.syncNow(), null);
+  assert.equal(requests.length, 1);
+  await api.importFile({ text: async () => JSON.stringify([{ front: "new", back: "new", to: "vi" }]) });
+  api.merge([["edit", "changed", "", "en", "vi"]]);
+  [...doc.querySelectorAll('#list li')].find(li => li.querySelector('p').textContent === 'delete').querySelector('button').click();
+  doc.getElementById("start-study").click();
+  doc.getElementById("g2").click();
+  const reviewed = JSON.parse(JSON.stringify(api.getDb().cards["vi|review"].srs));
+  assert.ok(reviewed);
+  release();
+  assert.ok(await pending);
+  for (const key of ["new", "edit", "delete", "review"]) assert.equal(api.getDb().cards[`vi|${key}`].dirty, true, key);
+  assert.equal(api.getDb().cards["vi|edit"].back, "changed");
+  assert.ok(api.getDb().cards["vi|delete"].deleted_at);
+  assert.deepEqual(JSON.parse(JSON.stringify(api.getDb().cards["vi|review"].srs)), reviewed);
+  assert.equal(api.getDb().cards["vi|unchanged"].dirty, false);
+  await api.syncNow();
+  assert.deepEqual(requests[1].cards.map(c => c.key).sort(), ["vi|delete", "vi|edit", "vi|new", "vi|review"]);
+  assert.deepEqual(requests[1].cards.find(c => c.key === "vi|review").srs, reviewed);
+  dom.window.close();
+});
+
+test("failed batches retain dirty cards and release the sync lock for retry", async () => {
+  let fail = true;
+  const dom = bootLearn({ preStorage: { "qt-sync-auth": account("a") }, fetchImpl: async () => {
+    if (fail) throw new Error("offline");
+    return response();
+  } });
+  const api = dom.window.__SwipelateLearn;
+  api.merge([["retry", "value", "", "en", "vi"]]);
+  assert.equal(await api.syncNow(), null);
+  assert.equal(api.getDb().cards["vi|retry"].dirty, true);
+  fail = false;
+  assert.ok(await api.syncNow());
+  assert.equal(api.getDb().cards["vi|retry"].dirty, false);
+  dom.window.close();
+});

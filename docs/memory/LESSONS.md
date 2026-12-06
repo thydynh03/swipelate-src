@@ -110,3 +110,5 @@
 - 2026-12-06 #228: A shared PWA deck plus a reset checkpoint uploaded the previous account data. Account-owned storage and session guards must cover cards, tombstones, stats and checkpoints.
 
 - 2026-12-06 #227: Timestamp-only PWA pagination skipped equal-timestamp cards. Mirror the server composite cursor and never advance the durable checkpoint on stalled or capped pagination.
+
+- 2026-12-06 #229: Sync acknowledgement must compare each current card with its detached request snapshot. Preserve pending edits during response merge and serialize sync within a session; review must resolve the current stored card after a remote merge.

@@ -270,7 +270,7 @@
       updated_at: Math.max(local.updated_at || 0, remote.updated_at || 0),
       deleted_at: winner.deleted_at ?? null,
       srs: mergeSrs(local.srs, remote.srs),
-      dirty: false,
+      dirty: Boolean(local.dirty),
     };
   }
 
@@ -590,6 +590,8 @@
 
   function grade(g) {
     if (!current) return;
+    current = db.cards[keyOf(current)];
+    if (!current || current.deleted_at) return nextCard();
     const isNew = !current.srs;
     if (isNew) {
       if (db.fresh.day !== today()) db.fresh = { day: today(), count: 0 };
@@ -730,14 +732,31 @@
     }
   }
 
+  const syncCard = (key, c) => ({
+    key,
+    front: c.front,
+    back: c.back,
+    detail: c.detail || "",
+    from: c.from || "",
+    to: c.to || "",
+    created_at: c.created_at || c.added,
+    updated_at: c.updated_at || c.added,
+    deleted_at: c.deleted_at ?? null,
+    srs: c.srs ? { ...c.srs } : null,
+  });
+  let syncFlight = null;
+
   async function syncNow() {
     activateSession();
     const generation = sessionGeneration;
+    if (syncFlight?.generation === generation) return null;
     const auth = getAuth();
     if (!auth) {
       setSyncStatus(isEn() ? "Sign in first to sync." : "Đăng nhập trước khi đồng bộ.");
       return null;
     }
+    const flight = { generation };
+    syncFlight = flight;
     const isCurrentSession = () => generation === sessionGeneration && getAuth()?.token === auth.token;
     const btn = $("sync-now");
     if (btn) btn.disabled = true;
@@ -746,18 +765,7 @@
     try {
       const dirtyCards = Object.entries(db.cards)
         .filter(([, c]) => c.dirty || db.lastSyncAt === 0)
-        .map(([k, c]) => ({
-          key: k,
-          front: c.front,
-          back: c.back,
-          detail: c.detail || "",
-          from: c.from || "",
-          to: c.to || "",
-          created_at: c.created_at || c.added || Date.now(),
-          updated_at: c.updated_at || c.added || Date.now(),
-          deleted_at: c.deleted_at ?? null,
-          srs: c.srs || null,
-        }));
+        .map(([k, c]) => syncCard(k, c));
 
       const statsList = Object.values(db.stats || {})
         .filter((s) => (s.updated_at || 0) >= db.lastSyncAt || db.lastSyncAt === 0)
@@ -815,6 +823,12 @@
         if (!isCurrentSession()) return null;
         if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
 
+        // Acknowledge only the exact state sent in this successful batch.
+        // New/imported/reviewed/deleted cards remain dirty for the next sync.
+        for (const sent of batch) {
+          const local = db.cards[sent.key];
+          if (local && JSON.stringify(syncCard(sent.key, local)) === JSON.stringify(sent)) local.dirty = false;
+        }
         totalPushed += batch.length;
         chunkIdx++;
         serverTime = Number(data.server_now ?? data.server_time) || serverTime;
@@ -825,6 +839,7 @@
         for (const rc of remoteCards) {
           const k = rc.key || keyOf(rc);
           const local = db.cards[k];
+          if (local?.dirty) continue;
           const updatedAt = Number(rc.updated_at) || Date.now();
           const normalizedRemote = {
             key: k,
@@ -875,7 +890,7 @@
           const nextKey = last && (last.key || keyOf(last));
           if (!Number.isFinite(nextSince) || !nextKey || nextSince < since ||
               (nextSince === since && sinceKey !== null && nextKey <= sinceKey)) {
-            throw new Error(isEn() ? "Sync cursor did not advance. Retry sync." : "Con tr? ??ng b? kh?ng ti?n. H?y th? l?i.");
+            throw new Error(isEn() ? "Sync cursor did not advance. Retry sync." : "Con trỏ đồng bộ không tiến. Hãy thử lại.");
           }
           since = nextSince;
           sinceKey = nextKey;
@@ -888,10 +903,9 @@
         }
       }
       if (!completed) {
-        throw new Error(isEn() ? "Sync incomplete. Retry sync." : "??ng b? ch?a ho?n t?t. H?y th? l?i.");
+        throw new Error(isEn() ? "Sync incomplete. Retry sync." : "Đồng bộ chưa hoàn tất. Hãy thử lại.");
       }
 
-      for (const c of Object.values(db.cards)) c.dirty = false;
       db.lastSyncAt = checkpoint;
       save();
       home();
@@ -905,6 +919,7 @@
       setSyncStatus(isEn() ? `Sync failed: ${err.message}` : `Đồng bộ thất bại: ${err.message}`);
       return null;
     } finally {
+      if (syncFlight === flight) syncFlight = null;
       if (isCurrentSession() && btn) btn.disabled = false;
     }
   }
