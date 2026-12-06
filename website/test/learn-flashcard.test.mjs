@@ -339,3 +339,59 @@ test("failed batches retain dirty cards and release the sync lock for retry", as
   assert.equal(api.getDb().cards["vi|retry"].dirty, false);
   dom.window.close();
 });
+
+test("sync batches count and UTF-8 bytes including stats and preferences", async () => {
+  const requests = [];
+  const dom = bootLearn({ preStorage: { "qt-sync-auth": account("a") }, fetchImpl: async (_url, init) => {
+    assert.ok(Buffer.byteLength(init.body, "utf8") <= 512 * 1024);
+    const body = JSON.parse(init.body); requests.push(body);
+    assert.ok(body.cards.length <= 200);
+    return response({ server_now: 2000 });
+  } });
+  const api = dom.window.__SwipelateLearn;
+  api.merge(Array.from({ length: 200 }, (_, i) => [`word-${i}`, "\u6f22".repeat(1000), "", "en", "vi"]));
+  api.getDb().stats["2026-12-06"] = { day: "2026-12-06", reviewed: 4, updated_at: 1000 };
+  dom.window.document.getElementById("reverse").click();
+  assert.equal((await api.syncNow()).pushed, 200);
+  assert.ok(requests.length > 1);
+  assert.equal(requests[0].stats.length, 1);
+  assert.equal(requests[0].prefs.reverse, true);
+  assert.equal(new Set(requests.flatMap(r => r.cards.map(c => c.key))).size, 200);
+  assert.ok(Object.values(api.getDb().cards).every(c => !c.dirty));
+  dom.window.close();
+});
+
+test("a failed byte-limited batch keeps unsent cards dirty and persists successful acknowledgements", async () => {
+  const requests = [];
+  const dom = bootLearn({ preStorage: { "qt-sync-auth": account("a") }, fetchImpl: async (_url, init) => {
+    requests.push(JSON.parse(init.body));
+    if (requests.length === 2) throw new Error("offline");
+    return response();
+  } });
+  const api = dom.window.__SwipelateLearn;
+  api.merge(Array.from({ length: 400 }, (_, i) => [`word-${i}`, "\u6f22".repeat(1000), "", "en", "vi"]));
+  assert.equal(await api.syncNow(), null);
+  const accepted = new Set(requests[0].cards.map(c => c.key));
+  const saved = JSON.parse(dom.window.localStorage.getItem("qt-deck-v1:account:a%40example.test"));
+  for (const [key, card] of Object.entries(saved.cards)) assert.equal(card.dirty, !accepted.has(key));
+  assert.equal(saved.lastSyncAt, 0);
+  dom.window.close();
+});
+
+test("one oversized card stays dirty while valid cards continue syncing", async () => {
+  const sent = [];
+  const dom = bootLearn({ preStorage: { "qt-sync-auth": account("a") }, fetchImpl: async (_url, init) => {
+    assert.ok(Buffer.byteLength(init.body) <= 512 * 1024);
+    sent.push(...JSON.parse(init.body).cards); return response();
+  } });
+  const api = dom.window.__SwipelateLearn;
+  api.merge([["oversized", "x".repeat(512 * 1024), "", "en", "vi"], ["valid", "ok", "", "en", "vi"]]);
+  assert.equal(await api.syncNow(), null);
+  assert.deepEqual(sent.map(c => c.key), ["vi|valid"]);
+  assert.equal(api.getDb().cards["vi|oversized"].dirty, true);
+  assert.equal(api.getDb().cards["vi|valid"].dirty, false);
+  api.merge([["oversized", "shortened", "", "en", "vi"]]);
+  assert.ok(await api.syncNow());
+  assert.equal(api.getDb().cards["vi|oversized"].dirty, false);
+  dom.window.close();
+});

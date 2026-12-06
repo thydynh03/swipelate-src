@@ -778,11 +778,12 @@
         }));
 
       const SYNC_BATCH = 200;
-      const chunks = [];
-      for (let i = 0; i < dirtyCards.length; i += SYNC_BATCH) {
-        chunks.push(dirtyCards.slice(i, i + SYNC_BATCH));
-      }
-      if (!chunks.length) chunks.push([]);
+      const MAX_SYNC_BYTES = 512 * 1024; // server/src/vocab.js MAX_BODY_BYTES
+      const byteSize = (payload) => new Blob([JSON.stringify(payload)]).size;
+      const skipped = [];
+      const prefs = (db.prefsUpdatedAt || 0) > 0
+        ? { new_per_day: NEW_PER_DAY, reverse: Boolean(db.reverse), updated_at: db.prefsUpdatedAt }
+        : null;
 
       let since = db.lastSyncAt || 0;
       let sinceKey = null;
@@ -791,19 +792,26 @@
       let totalPulled = 0;
       let totalPushed = 0;
       let serverTime = Date.now();
-      let chunkIdx = 0;
+      let cardIndex = 0;
 
       for (let page = 0; page < 40; page++) {
-        const batch = chunkIdx < chunks.length ? chunks[chunkIdx] : [];
+        const batch = [];
         const isFirst = page === 0;
-        const payload = {
-          since,
-          since_key: sinceKey,
-          cards: batch,
-          stats: isFirst ? statsList : [],
-        };
-        if (isFirst && (db.prefsUpdatedAt || 0) > 0) {
-          payload.prefs = { new_per_day: NEW_PER_DAY, reverse: Boolean(db.reverse), updated_at: db.prefsUpdatedAt };
+        const payload = { since, since_key: sinceKey, cards: batch, stats: isFirst ? statsList : [] };
+        if (isFirst && prefs) payload.prefs = prefs;
+        if (byteSize(payload) > MAX_SYNC_BYTES) throw new Error("Sync metadata exceeds 512 KiB.");
+        while (cardIndex < dirtyCards.length && batch.length < SYNC_BATCH) {
+          const card = dirtyCards[cardIndex];
+          batch.push(card);
+          if (byteSize(payload) > MAX_SYNC_BYTES) {
+            batch.pop();
+            if (batch.length) break;
+            // An individual oversized card stays dirty, without blocking other cards.
+            skipped.push(card.key);
+            cardIndex++;
+            continue;
+          }
+          cardIndex++;
         }
         const res = await fetch(`${apiBase()}/v1/vocab/sync`, {
           method: "POST",
@@ -830,7 +838,6 @@
           if (local && JSON.stringify(syncCard(sent.key, local)) === JSON.stringify(sent)) local.dirty = false;
         }
         totalPushed += batch.length;
-        chunkIdx++;
         serverTime = Number(data.server_now ?? data.server_time) || serverTime;
         if (checkpoint === null) checkpoint = serverTime;
 
@@ -894,7 +901,7 @@
           }
           since = nextSince;
           sinceKey = nextKey;
-        } else if (chunkIdx < chunks.length) {
+        } else if (cardIndex < dirtyCards.length) {
           since = serverTime;
           sinceKey = null;
         } else {
@@ -909,6 +916,11 @@
       db.lastSyncAt = checkpoint;
       save();
       home();
+      if (skipped.length) {
+        throw new Error(isEn()
+          ? `${skipped.length} oversized cards remain unsynced. Shorten their content and retry.`
+          : `${skipped.length} th\u1ebb qu\u00e1 l\u1edbn ch\u01b0a \u0111\u01b0\u1ee3c \u0111\u1ed3ng b\u1ed9. H\u00e3y r\u00fat ng\u1eafn n\u1ed9i dung r\u1ed3i th\u1eed l\u1ea1i.`);
+      }
       const msg = isEn()
         ? `Synced (${totalPushed} pushed, ${totalPulled} pulled).`
         : `Đã đồng bộ (đẩy ${totalPushed}, nhận ${totalPulled}).`;
@@ -916,6 +928,7 @@
       return { pushed: totalPushed, pulled: totalPulled, synced_at: serverTime };
     } catch (err) {
       if (!isCurrentSession()) return null;
+      save();
       setSyncStatus(isEn() ? `Sync failed: ${err.message}` : `Đồng bộ thất bại: ${err.message}`);
       return null;
     } finally {

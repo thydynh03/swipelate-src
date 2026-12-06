@@ -112,3 +112,5 @@
 - 2026-12-06 #227: Timestamp-only PWA pagination skipped equal-timestamp cards. Mirror the server composite cursor and never advance the durable checkpoint on stalled or capped pagination.
 
 - 2026-12-06 #229: Sync acknowledgement must compare each current card with its detached request snapshot. Preserve pending edits during response merge and serialize sync within a session; review must resolve the current stored card after a remote merge.
+
+- 2026-12-06 #232: Count-based sync batches can exceed the 512 KiB body limit with valid multibyte text. Measure the complete UTF-8 JSON envelope, retain oversized cards as dirty and preserve successful batch acknowledgements after later failures.
