@@ -777,6 +777,9 @@
       if (!chunks.length) chunks.push([]);
 
       let since = db.lastSyncAt || 0;
+      let sinceKey = null;
+      let completed = false;
+      let checkpoint = null;
       let totalPulled = 0;
       let totalPushed = 0;
       let serverTime = Date.now();
@@ -787,6 +790,7 @@
         const isFirst = page === 0;
         const payload = {
           since,
+          since_key: sinceKey,
           cards: batch,
           stats: isFirst ? statsList : [],
         };
@@ -814,15 +818,14 @@
         totalPushed += batch.length;
         chunkIdx++;
         serverTime = Number(data.server_now ?? data.server_time) || serverTime;
+        if (checkpoint === null) checkpoint = serverTime;
 
         const remoteCards = Array.isArray(data.cards) ? data.cards : [];
         totalPulled += remoteCards.length;
-        let maxCardUpdated = since;
         for (const rc of remoteCards) {
           const k = rc.key || keyOf(rc);
           const local = db.cards[k];
           const updatedAt = Number(rc.updated_at) || Date.now();
-          if (updatedAt > maxCardUpdated) maxCardUpdated = updatedAt;
           const normalizedRemote = {
             key: k,
             front: rc.front,
@@ -866,18 +869,30 @@
         }
 
         if (data.has_more) {
-          const nextSince = Number(data.next_since) || maxCardUpdated;
-          if (nextSince <= since && chunkIdx >= chunks.length) break;
-          if (nextSince > since) since = nextSince;
+          // Mirror the server's ORDER BY updated_at, card_key cursor contract.
+          const last = remoteCards[remoteCards.length - 1];
+          const nextSince = Number(last?.updated_at);
+          const nextKey = last && (last.key || keyOf(last));
+          if (!Number.isFinite(nextSince) || !nextKey || nextSince < since ||
+              (nextSince === since && sinceKey !== null && nextKey <= sinceKey)) {
+            throw new Error(isEn() ? "Sync cursor did not advance. Retry sync." : "Con tr? ??ng b? kh?ng ti?n. H?y th? l?i.");
+          }
+          since = nextSince;
+          sinceKey = nextKey;
         } else if (chunkIdx < chunks.length) {
           since = serverTime;
+          sinceKey = null;
         } else {
+          completed = true;
           break;
         }
       }
+      if (!completed) {
+        throw new Error(isEn() ? "Sync incomplete. Retry sync." : "??ng b? ch?a ho?n t?t. H?y th? l?i.");
+      }
 
       for (const c of Object.values(db.cards)) c.dirty = false;
-      db.lastSyncAt = serverTime;
+      db.lastSyncAt = checkpoint;
       save();
       home();
       const msg = isEn()

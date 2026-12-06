@@ -108,3 +108,5 @@
 - Cloudflare Workers fetch không hỗ trợ `redirect: "error"` (throw ngay). Dùng `"manual"` rồi coi 3xx là lỗi. Đã gặp 3 lần: update-release, store-stats, release-rollout.
 
 - 2026-12-06 #228: A shared PWA deck plus a reset checkpoint uploaded the previous account data. Account-owned storage and session guards must cover cards, tombstones, stats and checkpoints.
+
+- 2026-12-06 #227: Timestamp-only PWA pagination skipped equal-timestamp cards. Mirror the server composite cursor and never advance the durable checkpoint on stalled or capped pagination.

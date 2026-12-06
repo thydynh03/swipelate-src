@@ -252,3 +252,40 @@ test("unowned legacy deck stays local and is never automatically uploaded on sig
   assert.equal(dom.window.__SwipelateLearn.getDb().cards["vi|legacy"].back, "private");
   dom.window.close();
 });
+
+for (const count of [201, 401]) {
+  test(`sync reads all ${count} equal-timestamp cards using the server composite cursor`, async () => {
+    const cards = Array.from({ length: count }, (_, i) => ({ key: `vi|word-${String(i).padStart(4, "0")}`, front: `word-${String(i).padStart(4, "0")}`, back: "value", to: "vi", created_at: 900, updated_at: 1000, deleted_at: i === count - 1 ? 1000 : null }));
+    const requests = [];
+    const dom = bootLearn({ preStorage: { "qt-sync-auth": account("a") }, fetchImpl: async (_url, init) => {
+      const body = JSON.parse(init.body); requests.push(body);
+      const delta = cards.filter(c => c.updated_at > body.since || (c.updated_at === body.since && body.since_key != null && c.key > body.since_key));
+      return response({ server_now: 2000, cards: delta.slice(0, 200), has_more: delta.length > 200 });
+    } });
+    const api = dom.window.__SwipelateLearn;
+    assert.equal((await api.syncNow()).pulled, count);
+    assert.equal(Object.keys(api.getDb().cards).length, count);
+    assert.equal(api.getDb().tombstones[cards.at(-1).key], 1000);
+    assert.equal(requests[1].since, 1000);
+    assert.equal(requests[1].since_key, cards[199].key);
+    assert.equal(api.getDb().lastSyncAt, 2000);
+    assert.equal((await api.syncNow()).pulled, 0);
+    assert.equal(requests.length, Math.ceil(count / 200) + 1);
+    dom.window.close();
+  });
+}
+
+test("pagination safety limit and stalled cursor never commit a successful checkpoint", async () => {
+  for (const stalled of [true, false]) {
+    let requests = 0;
+    const dom = bootLearn({ preStorage: { "qt-sync-auth": account("a") }, fetchImpl: async () => {
+      requests++;
+      return response({ cards: [{ key: "vi|remote", front: "remote", back: "value", to: "vi", updated_at: stalled ? 100 : requests }], has_more: true });
+    } });
+    const api = dom.window.__SwipelateLearn;
+    assert.equal(await api.syncNow(), null);
+    assert.equal(api.getDb().lastSyncAt, 0);
+    assert.equal(requests, stalled ? 2 : 40);
+    dom.window.close();
+  }
+});
