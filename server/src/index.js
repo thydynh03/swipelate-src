@@ -7,6 +7,7 @@ import { logout, me, redeem, start, verify } from "./account.js";
 import { accountPreferences } from "./account-preferences.js";
 import { mobilePolish, polish } from "./polish.js";
 import { mobileLanguages, mobileTranslate } from "./mobile.js";
+import { extensionTranslate } from "./extension.js";
 import { checkout, webhook } from "./billing.js";
 import * as admin from "./admin.js";
 import * as deviceNames from "./device-names.js";
@@ -78,6 +79,7 @@ const isPrivatePath = (path) =>
   path === "/redeem" ||
   path === "/polish" ||
   path === "/v1/mobile/polish" ||
+  path === "/v1/extension/translate" ||
   path.startsWith("/v1/vocab/") ||
   path === "/v1/account/preferences" ||
   path === "/billing/checkout";
@@ -125,6 +127,7 @@ const ROUTES = {
   "POST /v1/mobile/polish": mobilePolish,
   "GET /v1/mobile/languages": mobileLanguages,
   "POST /v1/mobile/translate": mobileTranslate,
+  "POST /v1/extension/translate": extensionTranslate,
   "POST /v1/vocab/sync": vocab.sync,
   "GET /v1/vocab/stats": vocab.stats,
   "POST /billing/checkout": checkout,

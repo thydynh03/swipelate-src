@@ -2,9 +2,22 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { act, component, t, mount, type, enter } from "./ui-test-helpers.mjs";
 const Account = (await component("Account")).default;
+const DEFAULT_PLANS = {
+  plans: {
+    month: { amount: 39000, months: 1 },
+    year: { amount: 390000, months: 12 },
+    topup: { amount: 15000, months: 0 },
+  },
+  editable: true,
+};
+
 test("email and OTP Enter obey validation and busy guard; changing email clears errors and code", async () => {
   const calls = [];
-  globalThis.invokeMock = async (name) => { calls.push(name); if (name === "account_verify") throw new Error("Invalid code"); };
+  globalThis.invokeMock = async (name) => {
+    if (name === "account_plans") return DEFAULT_PLANS;
+    calls.push(name);
+    if (name === "account_verify") throw new Error("Invalid code");
+  };
   const view = await mount(Account, { config: { account_email: "" }, t });
   const email = view.container.querySelector("input");
   await enter(email); assert.equal(calls.length, 0);
@@ -33,6 +46,7 @@ test("repeated Enter cannot send or verify twice while a request is pending", as
   const calls = [];
   let finish;
   globalThis.invokeMock = (name) => {
+    if (name === "account_plans") return Promise.resolve(DEFAULT_PLANS);
     calls.push(name);
     return new Promise((resolve) => { finish = resolve; });
   };

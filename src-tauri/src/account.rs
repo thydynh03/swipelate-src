@@ -140,15 +140,41 @@ pub async fn account_redeem(app: AppHandle, window: tauri::WebviewWindow, code: 
     pro::redeem(&token, &code, &ui).await.map_err(|e| e.to_string())
 }
 
-/// Opens the payment page for `plan` ("month", "year" or "topup") in the browser.
+/// Fetches the live Pro pricing catalogue from `GET /billing/plans`.
 #[tauri::command]
-pub async fn account_checkout(app: AppHandle, window: tauri::WebviewWindow, plan: String) -> Result<(), String> {
+pub async fn account_plans(app: AppHandle, window: tauri::WebviewWindow) -> Result<pro::PlansResponse, String> {
+    crate::require_window(&window, &["main"])?;
+    pro::plans(&ui(&app)).await.map_err(|e| e.to_string())
+}
+
+/// Opens the payment page for `plan` ("month", "year" or "topup") in the browser,
+/// or returns `CheckoutResponse::PlanChanged` when pricing changed so the UI can refresh and confirm.
+#[tauri::command]
+pub async fn account_checkout(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    plan: String,
+    expected_amount: Option<i64>,
+    expected_months: Option<i64>,
+) -> Result<pro::CheckoutResponse, String> {
     crate::require_window(&window, &["main"])?;
     let token = token(&app)?;
     let ui = ui(&app);
-    let url = pro::checkout(&token, &plan, &ui).await.map_err(|e| e.to_string())?;
-    let url = validate_checkout_url(&url, &ui)?;
-    app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
+    match pro::checkout_session(&token, &plan, expected_amount, expected_months, &ui)
+        .await
+        .map_err(|e| e.to_string())?
+    {
+        pro::CheckoutStatus::PlanChanged(changed) => Ok(pro::CheckoutResponse::PlanChanged {
+            ok: false,
+            error: "plan_changed".into(),
+            plan: changed,
+        }),
+        pro::CheckoutStatus::Session(mut session) => {
+            session.url = validate_checkout_url(&session.url, &ui)?;
+            app.opener().open_url(&session.url, None::<&str>).map_err(|e| e.to_string())?;
+            Ok(pro::CheckoutResponse::Session(session))
+        }
+    }
 }
 
 #[cfg(test)]

@@ -218,3 +218,37 @@ test("JSON-LD metadata matches current release, public pages have OG/Twitter tag
   }
   assert.doesNotMatch(sitemap, /hreflang="en"/);
 });
+
+test("privacy.html and theme-i18n.js include Chrome Web Store Limited Use disclosure in VI and EN", () => {
+  const dom = new JSDOM(read("privacy.html"), { url: "https://swipelate.com/privacy.html", runScripts: "outside-only" });
+  try {
+    const w = dom.window;
+    w.matchMedia = () => ({ matches: false, addEventListener() {} });
+    w.eval(read("assets/theme-i18n.js"));
+
+    w.SwipelateI18n.setLanguage("vi");
+    const viEl = w.document.querySelector('#youtube-extension ~ p[data-i18n="privp-extension-limited"]');
+    assert.ok(viEl, "privacy.html must include privp-extension-limited in extension section");
+    const viText = viEl.textContent;
+    assert.match(viText, /Chrome Web Store/);
+    assert.match(viText, /Limited Use/);
+    assert.match(viText, /YouTube/);
+    assert.match(viText, /phụ đề/);
+    assert.match(viText, /cục bộ/);
+    assert.match(viText, /quảng cáo/);
+    assert.match(viText, /không thu thập telemetry/i);
+
+    w.SwipelateI18n.setLanguage("en");
+    const enText = viEl.textContent;
+    assert.match(enText, /Chrome Web Store User Data Policy/);
+    assert.match(enText, /Limited Use/);
+    assert.match(enText, /YouTube/);
+    assert.match(enText, /captions/i);
+    assert.match(enText, /locally/i);
+    assert.match(enText, /advertising/i);
+    assert.match(enText, /no telemetry/i);
+    assert.doesNotMatch(enText, /[À-ỹ]/);
+  } finally {
+    dom.window.close();
+  }
+});

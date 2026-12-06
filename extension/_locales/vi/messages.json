@@ -1,0 +1,10 @@
+{
+  "extName": {
+    "message": "Swipelate cho YouTube",
+    "description": "Tên tiện ích mở rộng"
+  },
+  "extDescription": {
+    "message": "Phụ đề dịch và song ngữ tức thì cho video YouTube, tra từ điển, lưu flashcard và đồng bộ tuỳ chọn.",
+    "description": "Mô tả tiện ích mở rộng"
+  }
+}

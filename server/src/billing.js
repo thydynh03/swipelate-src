@@ -5,7 +5,7 @@
 
 import { clientNetwork, json, limited, readJson, sameText, hmacSha256, minuteCounter } from "./util.js";
 import { sessionUser } from "./account.js";
-import { isPro } from "./quota.js";
+import { isPro, TOPUP_CALLS } from "./quota.js";
 import { DEFAULT_PLANS, readPlans, missingTable } from "./plans.js";
 import { say } from "./messages.js";
 
@@ -68,6 +68,30 @@ export async function checkout(request, env) {
   }
   const catalog = await readPlans(env);
   const terms = catalog.plans[plan];
+  const hasExpectedAmount = body?.expected_amount !== undefined && body?.expected_amount !== null;
+  const hasExpectedMonths = body?.expected_months !== undefined && body?.expected_months !== null;
+  const hasExpectedCredits = body?.expected_topup_credits !== undefined && body?.expected_topup_credits !== null;
+  const currentCredits = terms.credits ?? null;
+  const expectedCreditsTarget = currentCredits ?? (plan === "topup" ? TOPUP_CALLS : null);
+  if (
+    (hasExpectedAmount && body.expected_amount !== terms.amount) ||
+    (hasExpectedMonths && body.expected_months !== terms.months) ||
+    (hasExpectedCredits && body.expected_topup_credits !== expectedCreditsTarget)
+  ) {
+    return json(
+      {
+        ok: false,
+        error: "plan_changed",
+        plan: {
+          id: plan,
+          amount: terms.amount,
+          months: terms.months,
+          credits: currentCredits,
+        },
+      },
+      409,
+    );
+  }
   const now = Date.now();
   // Unique, positive and within JavaScript's safe integers.
   let orderCode;

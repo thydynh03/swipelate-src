@@ -1,0 +1,282 @@
+/* Swipelate YouTube Extension — Scoped Subtitle Overlay & Preview Styles */
+
+/* Scoped native YouTube CC hiding (only applied to the active player element) */
+.sw-hide-native-cc .ytp-caption-window-container,
+.sw-hide-native-cc .caption-window {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
+.sw-subtitle-overlay {
+  --sw-orig-size: 18px;
+  --sw-trans-size: 22px;
+  --sw-orig-color: #ffffff;
+  --sw-trans-color: #ffe27a;
+  --sw-bg-color: rgba(8, 8, 8, 0.8);
+  --sw-max-width: 82%;
+  --sw-line-height: 1.35;
+  --sw-line-gap: 4px;
+  --sw-radius: 8px;
+  --sw-font-weight: 500;
+  --sw-text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9), 0 0 8px rgba(0, 0, 0, 0.65);
+  --sw-x-pct: 50%;
+  --sw-y-pct: 86%;
+  --sw-focus-ring: #ffe27a;
+
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  pointer-events: none;
+  overflow: hidden;
+  box-sizing: border-box;
+  font-family: "YouTube Noto", "Roboto", system-ui, -apple-system, sans-serif;
+}
+
+.sw-subtitle-overlay[hidden],
+.sw-subtitle-overlay.sw-hidden,
+.sw-subtitle-box[hidden],
+.sw-subtitle-box.sw-hidden {
+  display: none !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
+.sw-subtitle-box {
+  position: absolute;
+  left: var(--sw-x-pct, 50%);
+  top: var(--sw-y-pct, 86%);
+  transform: translate(-50%, -50%);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sw-line-gap, 4px);
+  width: fit-content;
+  max-width: min(var(--sw-max-width, 82%), calc(100% - 16px));
+  padding: 0.35em 0.75em;
+  border-radius: var(--sw-radius, 8px);
+  background: var(--sw-bg-color, rgba(8, 8, 8, 0.8));
+  text-align: center;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  pointer-events: auto;
+  user-select: text;
+  transition: opacity 0.14s ease, background-color 0.14s ease;
+}
+
+.sw-subtitle-box.sw-dragging {
+  user-select: none;
+  outline: 2px dashed var(--sw-focus-ring, #ffe27a);
+  outline-offset: 2px;
+}
+
+.sw-subtitle-overlay[data-order="original_first"] .sw-sub-orig {
+  order: 1;
+}
+
+.sw-subtitle-overlay[data-order="original_first"] .sw-sub-trans {
+  order: 2;
+}
+
+.sw-subtitle-overlay[data-order="translated_first"] .sw-sub-trans {
+  order: 1;
+}
+
+.sw-subtitle-overlay[data-order="translated_first"] .sw-sub-orig {
+  order: 2;
+}
+
+.sw-drag-handle {
+  order: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 36px;
+  min-height: 16px;
+  padding: 2px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+  font-size: 11px;
+  line-height: 1;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  opacity: 0;
+  transition: opacity 0.14s ease, background-color 0.14s ease;
+}
+
+.sw-subtitle-box:hover .sw-drag-handle,
+.sw-subtitle-box:focus-within .sw-drag-handle,
+.sw-subtitle-box.sw-dragging .sw-drag-handle,
+.sw-drag-handle:focus-visible {
+  opacity: 0.95;
+}
+
+.sw-subtitle-box.sw-drag-disabled .sw-drag-handle,
+.sw-subtitle-box.sw-position-locked .sw-drag-handle {
+  display: none !important;
+  pointer-events: none !important;
+}
+
+.sw-drag-handle:active {
+  cursor: grabbing;
+  background: rgba(255, 255, 255, 0.32);
+}
+
+.sw-drag-handle:focus-visible {
+  outline: 2px solid var(--sw-focus-ring, #ffe27a);
+  outline-offset: 2px;
+}
+
+.sw-sub-line {
+  max-width: 100%;
+  line-height: var(--sw-line-height, 1.35);
+  font-weight: var(--sw-font-weight, 500);
+  text-shadow: var(--sw-text-shadow, 0 1px 3px rgba(0, 0, 0, 0.9));
+  user-select: text;
+  cursor: text;
+}
+
+.sw-sub-orig {
+  font-size: var(--sw-orig-size, 18px);
+  color: var(--sw-orig-color, #ffffff);
+}
+
+.sw-sub-trans {
+  font-size: var(--sw-trans-size, 22px);
+  color: var(--sw-trans-color, #ffe27a);
+}
+
+.sw-sub-word {
+  display: inline;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.sw-sub-word:hover,
+.sw-sub-word:focus-visible {
+  background: rgba(255, 226, 122, 0.24);
+  outline: none;
+}
+
+.sw-sub-trans.sw-blurred {
+  filter: blur(6px);
+  transition: filter 0.15s ease;
+}
+
+.sw-sub-trans.sw-blurred:hover,
+.sw-subtitle-box:focus-within .sw-sub-trans.sw-blurred {
+  filter: none;
+}
+
+/* Compact embeds (<420px wide or <260px tall) and 200% zoom resilience */
+.sw-subtitle-overlay.sw-compact .sw-subtitle-box {
+  max-width: min(var(--sw-max-width, 92%), calc(100% - 12px));
+  padding: 0.25em 0.55em;
+}
+
+.sw-subtitle-overlay.sw-compact .sw-sub-orig {
+  font-size: clamp(12px, calc(var(--sw-orig-size, 18px) * 0.8), 24px);
+}
+
+.sw-subtitle-overlay.sw-compact .sw-sub-trans {
+  font-size: clamp(13px, calc(var(--sw-trans-size, 22px) * 0.8), 28px);
+}
+
+.sw-subtitle-overlay.sw-shorts .sw-subtitle-box {
+  max-width: min(var(--sw-max-width, 76%), calc(100% - 84px));
+}
+
+/* Live preview stage (used in popup/settings) */
+.sw-preview-stage {
+  position: relative;
+  width: 100%;
+  min-height: 112px;
+  border-radius: 10px;
+  overflow: hidden;
+  background: linear-gradient(135deg, #1b2234 0%, #2d3748 55%, #111827 100%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-sizing: border-box;
+}
+
+.sw-contrast-warning {
+  margin-top: 6px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.4;
+  background: #422006;
+  color: #fef08a;
+  border: 1px solid #facc15;
+}
+
+/* Fallback banner for blocked/restricted embeds */
+.sw-embed-fallback {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: rgba(8, 8, 8, 0.88);
+  color: #ffffff;
+  font-size: 12px;
+  pointer-events: auto;
+}
+
+.sw-embed-fallback a {
+  color: #ffe27a;
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+/* Reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  .sw-subtitle-box,
+  .sw-drag-handle,
+  .sw-sub-trans.sw-blurred {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+/* High contrast / Windows Forced Colors */
+@media (forced-colors: active) {
+  .sw-subtitle-box {
+    background: Canvas !important;
+    color: CanvasText !important;
+    border: 1px solid CanvasText !important;
+  }
+
+  .sw-sub-orig,
+  .sw-sub-trans {
+    color: CanvasText !important;
+    text-shadow: none !important;
+  }
+
+  .sw-drag-handle {
+    background: ButtonFace !important;
+    color: ButtonText !important;
+    border: 1px solid ButtonText !important;
+    opacity: 1 !important;
+  }
+
+  .sw-drag-handle:focus-visible,
+  .sw-sub-word:focus-visible {
+    outline: 2px solid Highlight !important;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .sw-subtitle-box {
+    border: 1px solid rgba(255, 255, 255, 0.5);
+  }
+
+  .sw-drag-handle {
+    opacity: 0.9;
+  }
+}

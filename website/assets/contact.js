@@ -2,6 +2,7 @@
 (function () {
   const form = document.getElementById("contact-form");
   if (!form) return;
+  const MIN_ELAPSED_MS = 3000;
   let opened = Date.now();
   let submitting = false;
   const $ = (id) => document.getElementById(id);
@@ -12,18 +13,24 @@
     vi: {
       short: "Nội dung cần ít nhất 10 ký tự.",
       email: "Email chưa đúng định dạng.",
+      waiting: "Đang chờ một chút rồi gửi…",
       sending: "Đang gửi…",
       sent: "Đã gửi. Cảm ơn bạn! Nếu bạn để lại email, chúng tôi sẽ trả lời qua email đó.",
+      tooFast: "Bạn gửi hơi nhanh. Vui lòng đợi vài giây rồi bấm gửi lại.",
       offline: "Chưa gửi được: không kết nối được máy chủ. Thử lại sau ít phút.",
       failed: "Chưa gửi được",
+      retryHint: "Nội dung của bạn vẫn được giữ nguyên, hãy thử gửi lại.",
     },
     en: {
       short: "Please write at least 10 characters.",
       email: "That email address does not look right.",
+      waiting: "Waiting a moment before sending…",
       sending: "Sending…",
       sent: "Sent. Thank you! If you left an email address, we will reply there.",
+      tooFast: "Submitted too quickly. Please wait a few seconds and try again.",
       offline: "Not sent: the server could not be reached. Try again in a few minutes.",
       failed: "Not sent",
+      retryHint: "Your message has been kept; please try sending again.",
     },
   };
   const show = (text, ok) => {
@@ -63,15 +70,25 @@
 
     submitting = true;
     $("c-send").disabled = true;
-    show(t.sending);
     try {
+      const elapsedNow = Date.now() - opened;
+      if (elapsedNow < MIN_ELAPSED_MS) {
+        show(t.waiting);
+        const beforeWait = Date.now();
+        await new Promise((resolve) => setTimeout(resolve, MIN_ELAPSED_MS - elapsedNow));
+        const afterWait = Date.now();
+        if (afterWait > beforeWait && afterWait - opened < MIN_ELAPSED_MS) {
+          await new Promise((resolve) => setTimeout(resolve, MIN_ELAPSED_MS - (afterWait - opened)));
+        }
+      }
+      show(say[lang()].sending);
       const response = await fetch(`${url}/contact`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           topic: $("c-topic").value,
-          message: text,
-          email,
+          message: message.value.trim(),
+          email: $("c-email").value.trim(),
           name: $("c-name").value.trim(),
           version: $("c-version").value.trim(),
           ...($("c-version").readOnly ? { app_version: $("c-version").value } : {}),
@@ -82,17 +99,22 @@
         }),
       });
       const data = await response.json().catch(() => ({}));
-      if (response.ok) {
+      const replyT = say[lang()];
+      if (response.ok && data.ok !== false) {
         form.reset();
         opened = Date.now();
         count();
-        show(t.sent, true);
+        show(replyT.sent, true);
+      } else if (data.error === "too_fast") {
+        show(replyT.tooFast);
       } else {
         // The server uses the submitted language for validation errors.
-        show(`${t.failed}: ${data.error || response.status}`);
+        const detail = data.error || response.status;
+        const suffix = /[.!?…]$/.test(String(detail)) ? "" : ".";
+        show(`${replyT.failed}: ${detail}${suffix} ${replyT.retryHint}`);
       }
     } catch {
-      show(t.offline);
+      show(say[lang()].offline);
     } finally {
       submitting = false;
       $("c-send").disabled = false;
