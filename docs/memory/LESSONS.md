@@ -108,3 +108,5 @@
 - Cloudflare Workers fetch không hỗ trợ `redirect: "error"` (throw ngay). Dùng `"manual"` rồi coi 3xx là lỗi. Đã gặp 3 lần: update-release, store-stats, release-rollout.
 
 - 2026-12-06 (#222): Account changes must share the vocabulary file lock and invalidate the saved-word cache and in-flight sync generation; token changes alone leave cards/cursors shared.
+
+- 2026-12-06 (#223): A D1 batch cannot protect a merge calculated from reads before that batch. Merge text/SRS/tombstones and admit the whole card batch in a single SQLite statement; test adversarial request ordering and capacity races.

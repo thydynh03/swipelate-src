@@ -315,3 +315,89 @@ test("cross-device sync accumulates daily reviews and preserves streak across mi
   assert.equal(summary.streak_current, 2);
   assert.equal(summary.retention_7d, Math.round((7 / 8) * 100));
 });
+
+// Gate before the write boundary, supporting both the old batched writes and
+// the atomic statement. The other request uses the same real SQLite database.
+function holdCardWrite(DB) {
+  let release, reached;
+  const held = new Promise(resolve => { reached = resolve; });
+  const gate = new Promise(resolve => { release = resolve; });
+  const pause = async () => { reached(); await gate; };
+  const wrap = (sql, stmt) => ({
+    ...stmt,
+    cardWrite: /INSERT INTO vocab_cards/.test(sql),
+    bind: (...args) => wrap(sql, stmt.bind(...args)),
+    all: async () => {
+      if (/INSERT INTO vocab_cards/.test(sql)) await pause();
+      return stmt.all();
+    },
+  });
+  return { held, release, DB: {
+    prepare: sql => wrap(sql, DB.prepare(sql)),
+    batch: async statements => {
+      if (statements.some(stmt => stmt.cardWrite)) await pause();
+      return DB.batch(statements);
+    },
+  } };
+}
+
+test("late stale sync cannot overwrite newer text, SRS or tombstones (#223)", async () => {
+  const { sqlite, DB, token } = await setupUser(32);
+  const t = Date.now() + 1000;
+  const initial = { front: "race", back: "initial", to: "vi", created_at: t, updated_at: t };
+  assert.equal((await call({ DB }, "POST", "/v1/vocab/sync", token, { cards: [initial] })).status, 200);
+  const gate = holdCardWrite(DB);
+  const stale = call({ DB: gate.DB }, "POST", "/v1/vocab/sync", token, { cards: [{
+    ...initial, back: "older", updated_at: t + 1000,
+    srs: { reps: 2, lapses: 0, last_reviewed_at: t + 1000 },
+  }] });
+  await gate.held;
+  try {
+    assert.equal((await call({ DB }, "POST", "/v1/vocab/sync", token, { cards: [{
+      ...initial, back: "newer", updated_at: t + 2000, deleted_at: t + 2000,
+      srs: { reps: 3, lapses: 1, last_reviewed_at: t + 2000 },
+    }] })).status, 200);
+  } finally { gate.release(); }
+  assert.equal((await stale).status, 200);
+  const row = sqlite.prepare("SELECT * FROM vocab_cards WHERE user_id=32").get();
+  assert.equal(row.back, "newer");
+  assert.equal(row.deleted_at, t + 2000);
+  assert.equal(JSON.parse(row.srs_json).reps, 3);
+  assert.equal(JSON.parse(row.srs_json).last_reviewed_at, t + 2000);
+});
+
+test("concurrent admission cannot exceed capacity or partially apply rejected cards (#223)", async () => {
+  const { sqlite, DB, token } = await setupUser(33);
+  const t = Date.now();
+  const insert = sqlite.prepare("INSERT INTO vocab_cards(user_id,card_key,front,back,to_lang,created_at,updated_at) VALUES(33,?,?,?,'vi',?,?)");
+  for (let i = 0; i < MAX_ACTIVE_CARDS - 1; i++) insert.run(`vi|seed-${i}`, `seed-${i}`, "original", t, t);
+  const gate = holdCardWrite(DB);
+  const stale = call({ DB: gate.DB }, "POST", "/v1/vocab/sync", token, { cards: [
+    { front: "late", back: "late", to: "vi" },
+    { front: "seed-0", back: "must not apply", to: "vi", updated_at: t + 5000 },
+  ] });
+  await gate.held;
+  try {
+    assert.equal((await call({ DB }, "POST", "/v1/vocab/sync", token, {
+      cards: [{ front: "last-slot", back: "winner", to: "vi" }],
+    })).status, 200);
+  } finally { gate.release(); }
+  assert.equal((await stale).status, 400);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM vocab_cards WHERE user_id=33 AND deleted_at IS NULL").get().n, MAX_ACTIVE_CARDS);
+  assert.equal(sqlite.prepare("SELECT back FROM vocab_cards WHERE user_id=33 AND card_key='vi|seed-0'").get().back, "original");
+});
+
+test("atomic SQL merge matches the shared canonical merge vectors (#223)", async () => {
+  for (const [index, vector] of VECTORS.merge.entries()) {
+    const { sqlite, DB, token } = await setupUser(100 + index);
+    const c = vector.local;
+    sqlite.prepare("INSERT INTO vocab_cards(user_id,card_key,front,back,detail,from_lang,to_lang,srs_json,created_at,updated_at,deleted_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)")
+      .run(100 + index, cardKey(c.front, c.to), c.front, c.back, c.detail, c.from, c.to, c.srs ? JSON.stringify(c.srs) : null, c.created_at, c.updated_at, c.deleted_at);
+    const response = await call({ DB }, "POST", "/v1/vocab/sync", token, { cards: [vector.remote] });
+    assert.equal(response.status, 200, vector.name);
+    const actual = (await response.json()).cards[0];
+    for (const field of ["front", "back", "detail", "from", "to", "created_at", "deleted_at", "srs"]) {
+      assert.deepEqual(actual[field], vector.expected[field], `${vector.name}: ${field}`);
+    }
+  }
+});

@@ -84,3 +84,5 @@
 - 2026-12-05 (Store button, desktop): Use the existing opener for ms-windows-store://pdp/?ProductId=9NWX2CTRQ2RX only in Store builds. Scope the additional main-window permission to that product; escape the query delimiter as [?] because the opener uses Rust glob patterns. Retain standalone updating and show localized retry guidance if opening fails.
 
 - 2026-12-06 (#222): Vocabulary files and metadata are scoped by normalized account email hash. Legacy unscoped files stay signed-out; transfer requires explicit JSON export while signed out and import while signed in.
+
+- 2026-12-06 (#223): Vocabulary sync uses a single INSERT SELECT with canonical SQL merge and projected active-card count. Over-capacity batches write no cards; no schema migration or process-local lock is needed.

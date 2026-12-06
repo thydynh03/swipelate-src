@@ -246,6 +246,58 @@ export function computeStatsSummary(cards, statRows, now = Date.now(), todayOver
   };
 }
 
+// Keep text LWW, independent SRS ordering, tombstone ties and capacity checks
+// inside the same statement. No pre-write snapshot or process-local mutex.
+function atomicCardMerge(db, userId, cards, now) {
+  const fields = ["front", "back", "detail", "from_lang", "to_lang"];
+  const textWins = `(e.card_key IS NULL OR i.updated_at > e.updated_at OR
+    (i.updated_at = e.updated_at AND i.deleted_at IS NOT NULL AND
+     (e.deleted_at IS NULL OR i.deleted_at > e.deleted_at)))`;
+  const reviewOrder = alias => ["last_reviewed_at", "reps", "lapses"]
+    .map(field => `COALESCE(json_extract(${alias}.srs_json, '$.${field}'), 0)`).join(", ");
+  const srsWins = `i.srs_json IS NOT NULL AND (e.srs_json IS NULL OR
+    (${reviewOrder("i")}) > (${reviewOrder("e")}))`;
+  const changed = [...fields, "deleted_at", "srs_json"]
+    .map(field => `m.${field} IS NOT e.${field}`).join(" OR ");
+  return db.prepare(`
+    WITH incoming AS (
+      SELECT json_extract(value, '$.key') AS card_key,
+        json_extract(value, '$.front') AS front,
+        json_extract(value, '$.back') AS back,
+        json_extract(value, '$.detail') AS detail,
+        json_extract(value, '$.from') AS from_lang,
+        json_extract(value, '$.to') AS to_lang,
+        json_extract(value, '$.srs') AS srs_json,
+        json_extract(value, '$.created_at') AS created_at,
+        json_extract(value, '$.updated_at') AS updated_at,
+        json_extract(value, '$.deleted_at') AS deleted_at
+      FROM json_each(?2)
+    ), merged AS (
+      SELECT i.card_key,
+        ${fields.map(field => `CASE WHEN ${textWins} THEN i.${field} ELSE e.${field} END AS ${field}`).join(", ")},
+        CASE WHEN ${textWins} THEN i.deleted_at ELSE e.deleted_at END AS deleted_at,
+        CASE WHEN ${srsWins} THEN i.srs_json ELSE e.srs_json END AS srs_json,
+        CASE WHEN e.created_at > 0 THEN MIN(e.created_at, i.created_at) ELSE i.created_at END AS created_at,
+        MAX(COALESCE(e.updated_at, 0), i.updated_at) AS updated_at,
+        (e.card_key IS NOT NULL AND e.deleted_at IS NULL) AS was_active
+      FROM incoming i LEFT JOIN vocab_cards e ON e.user_id = ?1 AND e.card_key = i.card_key
+    ), capacity AS (
+      SELECT (SELECT COUNT(*) FROM vocab_cards WHERE user_id = ?1 AND deleted_at IS NULL)
+        + COALESCE(SUM((deleted_at IS NULL) - was_active), 0) AS total FROM merged
+    )
+    INSERT INTO vocab_cards (user_id, card_key, front, back, detail, from_lang, to_lang, srs_json, created_at, updated_at, deleted_at)
+    SELECT ?1, m.card_key, m.front, m.back, m.detail, m.from_lang, m.to_lang, m.srs_json,
+      m.created_at, CASE WHEN e.card_key IS NULL OR ${changed} THEN MAX(m.updated_at, ?3) ELSE m.updated_at END, m.deleted_at
+    FROM merged m LEFT JOIN vocab_cards e ON e.user_id = ?1 AND e.card_key = m.card_key
+    WHERE (SELECT total FROM capacity) <= ?4
+    ON CONFLICT (user_id, card_key) DO UPDATE SET
+      front = excluded.front, back = excluded.back, detail = excluded.detail,
+      from_lang = excluded.from_lang, to_lang = excluded.to_lang, srs_json = excluded.srs_json,
+      created_at = excluded.created_at, updated_at = excluded.updated_at, deleted_at = excluded.deleted_at
+    RETURNING card_key
+  `).bind(userId, JSON.stringify(cards), now, MAX_ACTIVE_CARDS).all();
+}
+
 async function checkLimit(env, userId) {
   const key = `vocab:${userId}`;
   if (perUser(key, Date.now())) return true;
@@ -296,99 +348,16 @@ export async function sync(request, env) {
   }
   const incomingPrefs = body.prefs != null ? parseIncomingPrefs(body.prefs, now) : null;
 
-  const keys = [...incomingMap.keys()];
-  const existingMap = new Map();
-  if (keys.length > 0) {
-    // Query existing cards in chunks of 50 to stay well under SQLite variable limits.
-    for (let i = 0; i < keys.length; i += 50) {
-      const chunk = keys.slice(i, i + 50);
-      const placeholders = chunk.map(() => "?").join(",");
-      const res = await env.DB.prepare(
-        `SELECT card_key, front, back, detail, from_lang, to_lang, srs_json, created_at, updated_at, deleted_at
-         FROM vocab_cards WHERE user_id = ? AND card_key IN (${placeholders})`,
-      )
-        .bind(user.id, ...chunk)
-        .all();
-      for (const row of res.results ?? []) {
-        const card = rowToCard(row);
-        existingMap.set(card.key, card);
-      }
-    }
-  }
-
-  // Compute merged cards and verify active-card limit before writing.
-  let netActiveDelta = 0;
-  const mergedCards = [];
-  for (const [key, incoming] of incomingMap.entries()) {
-    const existing = existingMap.get(key);
-    const merged = existing ? mergeCard(existing, incoming) : incoming;
-    // Stamp server visibility watermark when a mutation changed stored state so other clients see it cleanly.
-    const changed =
-      !existing ||
-      merged.front !== existing.front ||
-      merged.back !== existing.back ||
-      merged.detail !== existing.detail ||
-      merged.from !== existing.from ||
-      merged.to !== existing.to ||
-      merged.deleted_at !== existing.deleted_at ||
-      JSON.stringify(merged.srs) !== JSON.stringify(existing.srs);
-    if (changed) {
-      merged.updated_at = Math.max(merged.updated_at, now);
-    }
-    const wasActive = existing != null && existing.deleted_at == null;
-    const isActive = merged.deleted_at == null;
-    if (!wasActive && isActive) netActiveDelta++;
-    else if (wasActive && !isActive) netActiveDelta--;
-    mergedCards.push(merged);
-  }
-
-  if (netActiveDelta > 0) {
-    const activeRow = await env.DB.prepare(
-      "SELECT COUNT(*) AS n FROM vocab_cards WHERE user_id = ? AND deleted_at IS NULL",
-    )
-      .bind(user.id)
-      .first();
-    const activeCount = Number(activeRow?.n ?? 0);
-    if (activeCount + netActiveDelta > MAX_ACTIVE_CARDS) {
-      return noStoreJson(
-        { error: `Vượt quá giới hạn tối đa ${MAX_ACTIVE_CARDS} thẻ đang hoạt động` },
-        400,
-      );
+  // The entire batch is merged and admitted in one SQLite write statement.
+  // Its reads see the state at write time, including concurrent sync commits.
+  if (incomingMap.size) {
+    const result = await atomicCardMerge(env.DB, user.id, [...incomingMap.values()], now);
+    if ((result.results ?? []).length !== incomingMap.size) {
+      return noStoreJson({ error: `Vượt quá giới hạn tối đa ${MAX_ACTIVE_CARDS} thẻ đang hoạt động` }, 400);
     }
   }
 
   const stmts = [];
-  for (const c of mergedCards) {
-    stmts.push(
-      env.DB.prepare(
-        `INSERT INTO vocab_cards (user_id, card_key, front, back, detail, from_lang, to_lang, srs_json, created_at, updated_at, deleted_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT (user_id, card_key) DO UPDATE SET
-           front = excluded.front,
-           back = excluded.back,
-           detail = excluded.detail,
-           from_lang = excluded.from_lang,
-           to_lang = excluded.to_lang,
-           srs_json = excluded.srs_json,
-           created_at = MIN(vocab_cards.created_at, excluded.created_at),
-           updated_at = excluded.updated_at,
-           deleted_at = excluded.deleted_at`,
-      ).bind(
-        user.id,
-        c.key,
-        c.front,
-        c.back,
-        c.detail,
-        c.from,
-        c.to,
-        c.srs ? JSON.stringify(c.srs) : null,
-        c.created_at,
-        c.updated_at,
-        c.deleted_at,
-      ),
-    );
-  }
-
   for (const s of incomingStats) {
     stmts.push(
       env.DB.prepare(
