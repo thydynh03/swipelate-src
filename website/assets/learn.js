@@ -28,23 +28,34 @@
     lastSyncAt: 0,
   });
 
-  let db = blank();
-  try {
-    const raw = JSON.parse(localStorage.getItem(KEY) || "{}");
-    db = { ...blank(), ...raw };
-    if (!db.cards || typeof db.cards !== "object") db.cards = {};
-    if (!Array.isArray(db.removed)) db.removed = [];
-    if (!db.tombstones || typeof db.tombstones !== "object") db.tombstones = {};
-    if (!Array.isArray(db.days)) db.days = [];
-    if (!db.stats || typeof db.stats !== "object") db.stats = {};
-    if (!db.fresh || typeof db.fresh !== "object") db.fresh = { day: "", count: 0 };
-  } catch {}
+  const ownerOf = (auth) => typeof auth?.email === "string" ? auth.email.trim().toLowerCase() : "";
+  const storeFor = (auth) => ownerOf(auth) ? `${KEY}:account:${encodeURIComponent(ownerOf(auth))}` : KEY;
+  let activeToken = getAuth()?.token || null;
+  let storageKey = storeFor(getAuth());
+  let sessionGeneration = 0;
+  let db = readDeck();
+
+  function readDeck() {
+    let db = blank();
+    try {
+      const raw = JSON.parse(localStorage.getItem(storageKey) || "{}");
+      db = { ...blank(), ...raw };
+      if (!db.cards || typeof db.cards !== "object") db.cards = {};
+      if (!Array.isArray(db.removed)) db.removed = [];
+      if (!db.tombstones || typeof db.tombstones !== "object") db.tombstones = {};
+      if (!Array.isArray(db.days)) db.days = [];
+      if (!db.stats || typeof db.stats !== "object") db.stats = {};
+      if (!db.fresh || typeof db.fresh !== "object") db.fresh = { day: "", count: 0 };
+    } catch {}
+
+    return db;
+  }
 
   const keyOf = (c) => `${String(c.to || "").trim().toLowerCase()}|${String(c.front || "").trim().toLowerCase()}`;
   const today = () => new Date().toLocaleDateString("sv");
 
   // Normalize any pre-existing cards loaded from legacy localStorage
-  {
+  function normalizeDeck() {
     const normalized = {};
     for (const card of Object.values(db.cards)) {
       if (!card || typeof card.front !== "string" || !card.front.trim()) continue;
@@ -67,6 +78,8 @@
     db.cards = normalized;
   }
 
+  normalizeDeck();
+
   function normalizeSrs(srs) {
     if (!srs || typeof srs !== "object") return null;
     return {
@@ -82,7 +95,7 @@
 
   const save = () => {
     try {
-      localStorage.setItem(KEY, JSON.stringify(db));
+      localStorage.setItem(storageKey, JSON.stringify(db));
     } catch {
       toast(isEn() ? "Cannot save progress (storage blocked)." : "Không lưu được tiến độ (trình duyệt chặn bộ nhớ).");
     }
@@ -91,7 +104,7 @@
   function getAuth() {
     try {
       const parsed = JSON.parse(localStorage.getItem(AUTH_KEY) || "null");
-      if (parsed && typeof parsed.token === "string" && parsed.token.length >= 20) return parsed;
+      if (ownerOf(parsed) && typeof parsed.token === "string" && parsed.token.length >= 20) return parsed;
     } catch {}
     return null;
   }
@@ -101,7 +114,31 @@
       if (auth) localStorage.setItem(AUTH_KEY, JSON.stringify(auth));
       else localStorage.removeItem(AUTH_KEY);
     } catch {}
+    activateSession();
   }
+
+  function activateSession() {
+    const auth = getAuth();
+    const nextKey = storeFor(auth);
+    if (nextKey === storageKey && (auth?.token || null) === activeToken) return;
+    sessionGeneration++;
+    activeToken = auth?.token || null;
+    if (nextKey !== storageKey) {
+      save();
+      storageKey = nextKey;
+      db = readDeck();
+      normalizeDeck();
+    }
+    queue = [];
+    quizCards = [];
+    current = null;
+    home();
+    if ($("sync-now")) $("sync-now").disabled = false;
+  }
+
+  window.addEventListener("storage", (event) => {
+    if (event.key === AUTH_KEY || event.key === null) activateSession();
+  });
 
   function getDeviceId() {
     try {
@@ -694,11 +731,14 @@
   }
 
   async function syncNow() {
+    activateSession();
+    const generation = sessionGeneration;
     const auth = getAuth();
     if (!auth) {
       setSyncStatus(isEn() ? "Sign in first to sync." : "Đăng nhập trước khi đồng bộ.");
       return null;
     }
+    const isCurrentSession = () => generation === sessionGeneration && getAuth()?.token === auth.token;
     const btn = $("sync-now");
     if (btn) btn.disabled = true;
     setSyncStatus(isEn() ? "Syncing…" : "Đang đồng bộ…");
@@ -761,12 +801,14 @@
           },
           body: JSON.stringify(payload),
         });
+        if (!isCurrentSession()) return null;
         if (res.status === 401) {
           setAuth(null);
           renderSyncBox();
           throw new Error(isEn() ? "Session expired. Please sign in again." : "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
         }
         const data = await res.json().catch(() => ({}));
+        if (!isCurrentSession()) return null;
         if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
 
         totalPushed += batch.length;
@@ -844,10 +886,11 @@
       setSyncStatus(msg);
       return { pushed: totalPushed, pulled: totalPulled, synced_at: serverTime };
     } catch (err) {
+      if (!isCurrentSession()) return null;
       setSyncStatus(isEn() ? `Sync failed: ${err.message}` : `Đồng bộ thất bại: ${err.message}`);
       return null;
     } finally {
-      if (btn) btn.disabled = false;
+      if (isCurrentSession() && btn) btn.disabled = false;
     }
   }
 
@@ -860,8 +903,6 @@
       }).catch(() => {});
     }
     setAuth(null);
-    db.lastSyncAt = 0;
-    save();
     renderSyncBox();
     setSyncStatus(isEn() ? "Signed out." : "Đã đăng xuất.");
   }

@@ -183,3 +183,72 @@ test("2-way sync with /v1/vocab/sync merges remote cards & stats and renders 30-
 
   dom.window.close();
 });
+
+const account = (name) => ({ token: `token-for-${name}-000000000000000000`, email: `${name}@example.test` });
+const response = (data = {}) => ({ ok: true, status: 200, json: async () => ({ server_now: 1000, cards: [], stats: [], has_more: false, ...data }) });
+function changeAccount(window, auth) {
+  if (auth) window.localStorage.setItem("qt-sync-auth", JSON.stringify(auth));
+  else window.localStorage.removeItem("qt-sync-auth");
+  window.dispatchEvent(new window.StorageEvent("storage", { key: "qt-sync-auth" }));
+}
+
+test("account decks isolate cards, tombstones, stats and checkpoints across A/logout/B/A", async () => {
+  const requests = [];
+  const dom = bootLearn({ preStorage: { "qt-sync-auth": account("a") }, fetchImpl: async (url, init) => {
+    if (url.endsWith("/sync")) requests.push(JSON.parse(init.body));
+    return response();
+  } });
+  const { window } = dom;
+  const api = window.__SwipelateLearn;
+  api.merge([["private-a", "A", "", "en", "vi"]]);
+  api.getDb().tombstones["vi|deleted-a"] = 100;
+  api.getDb().stats["2026-12-06"] = { day: "2026-12-06", reviewed: 3, updated_at: 100 };
+  await api.syncNow();
+  await window.document.getElementById("sync-logout").onclick();
+  changeAccount(window, account("b"));
+  assert.equal(Object.keys(api.getDb().cards).length, 0);
+  assert.equal(window.document.getElementById("s-total").textContent, "0");
+  assert.equal(Object.keys(api.getDb().tombstones).length, 0);
+  await api.syncNow();
+  assert.deepEqual(requests[1].cards, []);
+  assert.deepEqual(requests[1].stats, []);
+  assert.equal(requests[1].since, 0);
+  changeAccount(window, account("a"));
+  assert.equal(api.getDb().cards["vi|private-a"].back, "A");
+  assert.equal(api.getDb().lastSyncAt, 1000);
+  assert.equal(api.getDb().stats["2026-12-06"].reviewed, 3);
+  assert.equal(api.getDb().tombstones["vi|deleted-a"], 100);
+  dom.window.close();
+});
+
+test("late sync responses, including 401, cannot write or sign out a different session", async () => {
+  for (const status of [200, 401]) {
+    let resolve;
+    const dom = bootLearn({ preStorage: { "qt-sync-auth": account("a") }, fetchImpl: () => new Promise(r => { resolve = r; }) });
+    const api = dom.window.__SwipelateLearn;
+    api.merge([["private-a", "A", "", "en", "vi"]]);
+    const pending = api.syncNow();
+    changeAccount(dom.window, account("b"));
+    resolve({ ...response({ cards: [{ front: "remote-a", back: "secret", to: "vi", updated_at: 99 }] }), status });
+    assert.equal(await pending, null);
+    assert.equal(Object.keys(api.getDb().cards).length, 0);
+    assert.equal(api.getDb().lastSyncAt, 0);
+    assert.equal(JSON.parse(dom.window.localStorage.getItem("qt-sync-auth")).email, account("b").email);
+    changeAccount(dom.window, account("a"));
+    assert.equal(api.getDb().cards["vi|private-a"].dirty, true);
+    dom.window.close();
+  }
+});
+
+test("unowned legacy deck stays local and is never automatically uploaded on sign-in", async () => {
+  const requests = [];
+  const dom = bootLearn({ preStorage: { "qt-deck-v1": { cards: { "vi|legacy": { front: "legacy", back: "private", to: "vi" } } } }, fetchImpl: async (_url, init) => {
+    requests.push(JSON.parse(init.body)); return response();
+  } });
+  changeAccount(dom.window, account("b"));
+  await dom.window.__SwipelateLearn.syncNow();
+  assert.deepEqual(requests[0].cards, []);
+  changeAccount(dom.window, null);
+  assert.equal(dom.window.__SwipelateLearn.getDb().cards["vi|legacy"].back, "private");
+  dom.window.close();
+});
