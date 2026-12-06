@@ -22,7 +22,7 @@ const DAY_MS: u64 = 86_400_000;
 const TOMBSTONE_TTL_MS: u64 = 90 * DAY_MS;
 const MASTERED_IVL_DAYS: f64 = 21.0;
 
-static LOCK: Mutex<()> = Mutex::new(());
+pub(crate) static LOCK: Mutex<()> = Mutex::new(());
 type VocabCache = parking_lot::Mutex<Option<HashSet<(String, String)>>>;
 static CACHE: OnceLock<VocabCache> = OnceLock::new();
 
@@ -270,17 +270,44 @@ pub fn merge_card(local: &Card, remote: &Card) -> Card {
     }
 }
 
-fn path(app: &AppHandle) -> PathBuf {
-    data_dir(app).join("vocab.json")
+// Legacy files remain the signed-out library; never implicitly upload them.
+fn scoped_path(root: PathBuf, email: &str, token: &str, meta: bool) -> PathBuf {
+    use sha2::{Digest, Sha256};
+    let suffix = if meta { "-meta" } else { "" };
+    if token.trim().is_empty() || email.trim().is_empty() {
+        return root.join(format!("vocab{suffix}.json"));
+    }
+    let owner = format!("{:x}", Sha256::digest(email.trim().to_lowercase().as_bytes()));
+    root.join(format!("vocab-{owner}{suffix}.json"))
 }
 
-fn meta_path(app: &AppHandle) -> PathBuf {
-    data_dir(app).join("vocab-meta.json")
+fn storage_path(app: &AppHandle, meta: bool) -> PathBuf {
+    let state = app.state::<AppState>();
+    let settings = state.settings.read();
+    scoped_path(data_dir(app), &settings.account_email, &settings.account_token, meta)
+}
+
+pub(crate) fn account_changed() {
+    *cache().lock() = None;
+    SESSION.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+}
+
+static SESSION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn check_session(expected: u64) -> Result<(), String> {
+    if SESSION.load(std::sync::atomic::Ordering::SeqCst) != expected {
+        return Err("Account changed during vocabulary sync; retry".into());
+    }
+    Ok(())
 }
 
 /// A missing file is an empty list; a damaged one is an error, so it is never overwritten.
 fn read(app: &AppHandle) -> Result<Vec<Card>, String> {
-    match fs::read_to_string(path(app)) {
+    read_file(storage_path(app, false))
+}
+
+fn read_file(path: PathBuf) -> Result<Vec<Card>, String> {
+    match fs::read_to_string(path) {
         Ok(raw) => {
             let mut cards: Vec<Card> = serde_json::from_str(&raw)
                 .map_err(|e| crate::ui_format!("vocab.json bị hỏng: {e}", "vocab.json is damaged: {e}"))?;
@@ -296,11 +323,15 @@ fn read(app: &AppHandle) -> Result<Vec<Card>, String> {
 
 fn write(app: &AppHandle, cards: &[Card]) -> Result<(), String> {
     let raw = serde_json::to_string(cards).map_err(|e| e.to_string())?;
-    fs::write(path(app), raw).map_err(|e| e.to_string())
+    fs::write(storage_path(app, false), raw).map_err(|e| e.to_string())
 }
 
 fn read_meta(app: &AppHandle) -> VocabMeta {
-    fs::read_to_string(meta_path(app))
+    read_meta_file(storage_path(app, true))
+}
+
+fn read_meta_file(path: PathBuf) -> VocabMeta {
+    fs::read_to_string(path)
         .ok()
         .and_then(|raw| serde_json::from_str(&raw).ok())
         .unwrap_or_else(|| VocabMeta { new_per_day: 20, ..Default::default() })
@@ -308,7 +339,7 @@ fn read_meta(app: &AppHandle) -> VocabMeta {
 
 fn write_meta(app: &AppHandle, meta: &VocabMeta) -> Result<(), String> {
     let raw = serde_json::to_string(meta).map_err(|e| e.to_string())?;
-    fs::write(meta_path(app), raw).map_err(|e| e.to_string())
+    fs::write(storage_path(app, true), raw).map_err(|e| e.to_string())
 }
 
 fn same(a: &Card, front: &str, to: &str) -> bool {
@@ -657,13 +688,13 @@ pub fn vocab_remove(app: AppHandle, window: tauri::WebviewWindow, front: String,
 pub fn vocab_has(app: AppHandle, window: tauri::WebviewWindow, front: String, to: String) -> Result<bool, String> {
     crate::require_window(&window, &["main", "popup"])?;
     let key = (front.trim().to_lowercase(), to.trim().to_lowercase());
+    let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     {
         let cache_guard = cache().lock();
         if let Some(set) = cache_guard.as_ref() {
             return Ok(set.contains(&key));
         }
     }
-    let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let cards = read(&app)?;
     warm_cache(&cards);
     Ok(cards.iter().any(|c| c.deleted_at.is_none() && same(c, &key.0, &key.1)))
@@ -822,17 +853,17 @@ impl From<RemoteCard> for Card {
 #[tauri::command]
 pub async fn vocab_sync(app: AppHandle, window: tauri::WebviewWindow) -> Result<VocabSyncResult, String> {
     crate::require_window(&window, &["main"])?;
-    let (token, ui) = {
+    let (token, ui, session, dirty_cards, stats_to_send, mut since) = {
+        let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let state = app.state::<AppState>();
         let s = state.settings.read();
-        (s.account_token.trim().to_string(), s.app_language.clone())
-    };
-    if token.is_empty() {
-        return Err(pro::tr(&ui, "Chưa đăng nhập tài khoản Swipelate", "Not signed in to Swipelate").into());
-    }
+        let token = s.account_token.trim().to_string();
+        let ui = s.app_language.clone();
+        drop(s);
+        if token.is_empty() {
+            return Err(pro::tr(&ui, "Chưa đăng nhập tài khoản Swipelate", "Not signed in to Swipelate").into());
+        }
 
-    let (dirty_cards, stats_to_send, mut since) = {
-        let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let cards = read(&app)?;
         let meta = read_meta(&app);
         let dirty: Vec<Card> = cards.into_iter().filter(|c| c.dirty).collect();
@@ -843,7 +874,7 @@ pub async fn vocab_sync(app: AppHandle, window: tauri::WebviewWindow) -> Result<
             .cloned()
             .collect();
         recent_stats.sort_by(|a, b| a.day.cmp(&b.day));
-        (dirty, recent_stats, meta.last_sync_at)
+        (token, ui, SESSION.load(std::sync::atomic::Ordering::SeqCst), dirty, recent_stats, meta.last_sync_at)
     };
 
     let mut pushed = 0usize;
@@ -885,6 +916,7 @@ pub async fn vocab_sync(app: AppHandle, window: tauri::WebviewWindow) -> Result<
             "cards": cards_json,
             "stats": serde_json::to_value(stats_chunk).unwrap_or_else(|_| json!([])),
         });
+        check_session(session)?;
         let raw = pro::vocab_sync(&token, payload, &ui).await.map_err(|e| e.to_string())?;
         let resp: SyncResponse = serde_json::from_value(raw).map_err(|e| e.to_string())?;
         pushed += chunk.len();
@@ -903,6 +935,7 @@ pub async fn vocab_sync(app: AppHandle, window: tauri::WebviewWindow) -> Result<
         let mut guard_pages = 0;
         while has_more && guard_pages < 30 {
             guard_pages += 1;
+            check_session(session)?;
             let raw = pro::vocab_sync(&token, json!({ "since": since, "cards": [] }), &ui)
                 .await
                 .map_err(|e| e.to_string())?;
@@ -922,6 +955,7 @@ pub async fn vocab_sync(app: AppHandle, window: tauri::WebviewWindow) -> Result<
 
     {
         let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        check_session(session)?;
         let mut cards = read(&app)?;
         let mut by_key: HashMap<String, usize> = cards
             .iter()
@@ -1033,6 +1067,40 @@ mod tests {
             updated_at: at * 1000,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn account_libraries_and_cursors_are_isolated() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/vocab-account-test");
+        fs::create_dir_all(&root).unwrap();
+        let a = scoped_path(root.clone(), "a@example.com", "a-token", false);
+        let b = scoped_path(root.clone(), "b@example.com", "b-token", false);
+        let guest = scoped_path(root.clone(), "", "", false);
+        let mut private = card("private A", 1);
+        private.dirty = true;
+        fs::write(&a, serde_json::to_vec(&vec![private]).unwrap()).unwrap();
+        fs::write(&b, "[]").unwrap();
+        fs::write(&guest, "[]").unwrap();
+        let am = scoped_path(root.clone(), "a@example.com", "a-token", true);
+        fs::write(&am, r#"{"last_sync_at":999999}"#).unwrap();
+        assert!(read_file(guest).unwrap().is_empty());
+        assert!(read_file(b.clone()).unwrap().is_empty());
+        assert_eq!(read_meta_file(scoped_path(root.clone(), "b@example.com", "b-token", true)).last_sync_at, 0);
+        assert_eq!(read_file(a.clone()).unwrap()[0].front, "private A");
+        assert_eq!(a, scoped_path(root, " A@EXAMPLE.COM ", "renewed", false));
+        let _guard = LOCK.lock().unwrap();
+        let old_session = SESSION.load(std::sync::atomic::Ordering::SeqCst);
+        account_changed(); // logout
+        account_changed(); // B login
+        let late_response = || -> Result<(), String> {
+            check_session(old_session)?;
+            fs::write(&b, serde_json::to_vec(&vec![card("private A", 1)]).unwrap()).unwrap();
+            Ok(())
+        };
+        assert!(late_response().is_err());
+        assert!(read_file(b).unwrap().is_empty());
+        assert!(cache().lock().is_none());
+        assert!(check_session(SESSION.load(std::sync::atomic::Ordering::SeqCst)).is_ok());
     }
 
     #[test]

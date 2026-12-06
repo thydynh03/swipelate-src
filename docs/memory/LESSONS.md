@@ -106,3 +106,5 @@
 - 2026-12-02 (#152): Checking quota in JS before an upstream await permits concurrent overspending. Reserve weighted daily/monthly calls and in-flight cost atomically in D1; settle actual tokens or refund on failure using the original UTC period. Server suite: 139 passed.
 
 - Cloudflare Workers fetch không hỗ trợ `redirect: "error"` (throw ngay). Dùng `"manual"` rồi coi 3xx là lỗi. Đã gặp 3 lần: update-release, store-stats, release-rollout.
+
+- 2026-12-06 (#222): Account changes must share the vocabulary file lock and invalidate the saved-word cache and in-flight sync generation; token changes alone leave cards/cursors shared.

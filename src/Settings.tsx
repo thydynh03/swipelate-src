@@ -1107,7 +1107,7 @@ export default function Settings() {
 
         {tab === "subtitles" && <Subtitles lang={appLang} />}
 
-        {tab === "vocab" && <Vocab lang={appLang} />}
+        {tab === "vocab" && <Vocab key={config.account_email} lang={appLang} />}
 
         {tab === "about" && (
           <About shareName={config.send_computer_name} setShareName={on => update({ send_computer_name: on })} lang={appLang} checkUpdates={config.check_updates} setCheckUpdates={(on) => update({ check_updates: on })} />

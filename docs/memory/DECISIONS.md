@@ -82,3 +82,5 @@
 - 2026-12-05 (Store button, website): Prefer the public Microsoft Store listing 9NWX2CTRQ2RX at both Windows download entry points; retain GitHub EXE as secondary and existing macOS detection. Keep inline Windows SVGs outside translated spans. Limit installer-warning copy to GitHub packages; keep package and asset cache versions at 0.1.44.
 
 - 2026-12-05 (Store button, desktop): Use the existing opener for ms-windows-store://pdp/?ProductId=9NWX2CTRQ2RX only in Store builds. Scope the additional main-window permission to that product; escape the query delimiter as [?] because the opener uses Rust glob patterns. Retain standalone updating and show localized retry guidance if opening fails.
+
+- 2026-12-06 (#222): Vocabulary files and metadata are scoped by normalized account email hash. Legacy unscoped files stay signed-out; transfer requires explicit JSON export while signed out and import while signed in.

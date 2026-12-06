@@ -23,6 +23,7 @@ fn token(app: &AppHandle) -> Result<String, String> {
 
 /// Stores (or clears) the session and tells every window.
 fn remember(app: &AppHandle, email: &str, token: &str) -> Result<(), String> {
+    let _guard = crate::vocab::LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let updated = {
         let state = app.state::<AppState>();
         let mut current = state.settings.write();
@@ -30,6 +31,8 @@ fn remember(app: &AppHandle, email: &str, token: &str) -> Result<(), String> {
         current.account_token = token.to_string();
         current.clone()
     };
+    crate::vocab::account_changed();
+    let _ = app.emit("vocab-changed", ());
     settings::save(app, &updated).map_err(|e| e.to_string())?;
     crate::features::forget();
     let _ = app.emit("settings-changed", ());
