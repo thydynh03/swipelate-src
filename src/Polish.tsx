@@ -80,11 +80,13 @@ export default function Polish({ text, source, replaceable, t, onResize }: Props
 
   const replace = async () => {
     if (!run?.result) return;
+    setNote("");
     try {
       const outcome = await invoke<string>("popup_replace", { text: run.result.text });
       if (outcome === "copied") setNote(t.polish_paste_manually(pasteKeys));
+      else if (outcome === "blocked_secret") setNote(t.polish_replace_blocked_secret);
     } catch (error) {
-      setNote(String(error));
+      setNote(t.polish_replace_write_error(String(error)));
     }
   };
 

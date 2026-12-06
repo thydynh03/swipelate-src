@@ -663,25 +663,40 @@ pub async fn popup_polish(
     }
 }
 
+fn map_replace_outcome(outcome: crate::clipboard::ReplaceOutcome) -> Result<&'static str, String> {
+    match outcome {
+        crate::clipboard::ReplaceOutcome::Pasted => Ok("pasted"),
+        crate::clipboard::ReplaceOutcome::Copied => Ok("copied"),
+        crate::clipboard::ReplaceOutcome::BlockedSecret => Ok("blocked_secret"),
+        crate::clipboard::ReplaceOutcome::WriteError(error) => Err(error),
+    }
+}
+
 /// "Replace": pastes `text` over the selection it came from. Answers "pasted"
-/// (the popup closes) or "copied" when the window could not take the paste
-/// and `text` was left on the clipboard instead.
+/// (the popup closes), "copied" when the window could not take the paste and
+/// `text` was left on the clipboard instead, or "blocked_secret" when the
+/// clipboard holds a protected secret that must not be overwritten.
 #[tauri::command]
 pub async fn popup_replace(app: AppHandle, text: String) -> Result<&'static str, String> {
     let target = state(&app).popup.lock().target;
     if target == 0 {
         return Err(crate::i18n::text("Không biết văn bản này được bôi đen ở đâu", "The source of this text selection is unknown").into());
     }
-    let pasted = tauri::async_runtime::spawn_blocking(move || crate::clipboard::replace_in(target, &text))
+    let outcome = tauri::async_runtime::spawn_blocking(move || crate::clipboard::replace_in(target, &text))
         .await
         .map_err(|error| error.to_string())?;
-    log(format!("replace: {}", if pasted { "pasted" } else { "left on the clipboard" }));
-    if pasted {
-        hide(&app);
-        Ok("pasted")
-    } else {
-        Ok("copied")
+    let mapped = map_replace_outcome(outcome);
+    match mapped {
+        Ok("pasted") => {
+            log("replace: pasted");
+            hide(&app);
+        }
+        Ok("copied") => log("replace: left on the clipboard"),
+        Ok("blocked_secret") => log("replace: blocked (clipboard contains protected secret)"),
+        Ok(other) => log(format!("replace: {other}")),
+        Err(ref error) => log(format!("replace: clipboard write failed: {error}")),
     }
+    mapped
 }
 
 /// Only an explicit click for the current OCR result may copy its image.
@@ -726,6 +741,15 @@ mod tests {
         assert!(popup.image.is_none());
         assert_ne!(popup.generation, old);
         assert!(!popup.payload.to_string().contains("bytes"));
+    }
+
+    #[test]
+    fn maps_replace_outcomes_to_ipc_responses() {
+        use crate::clipboard::ReplaceOutcome;
+        assert_eq!(map_replace_outcome(ReplaceOutcome::Pasted), Ok("pasted"));
+        assert_eq!(map_replace_outcome(ReplaceOutcome::Copied), Ok("copied"));
+        assert_eq!(map_replace_outcome(ReplaceOutcome::BlockedSecret), Ok("blocked_secret"));
+        assert_eq!(map_replace_outcome(ReplaceOutcome::WriteError("busy".into())), Err("busy".into()));
     }
 
     const AREA: Rect = Rect { left: 0, top: 0, right: 1920, bottom: 1040 };

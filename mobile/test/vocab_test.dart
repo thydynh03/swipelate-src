@@ -20,6 +20,72 @@ http.Response response(Json json) => http.Response(
   headers: {'content-type': 'application/json; charset=utf-8'},
 );
 
+List<Json> buildServerCards(
+  int count, {
+  required String prefix,
+  required int baseUpdatedAt,
+  int? deletedIndex,
+}) => List<Json>.generate(count, (i) {
+  final padded = i.toString().padLeft(4, '0');
+  // Group by 17 so 200-card page boundaries fall inside timestamp ties.
+  final updatedAt = baseUpdatedAt + (i ~/ 17);
+  final isDeleted = i == deletedIndex;
+  return {
+    'key': 'vi|$prefix-$padded',
+    'front': '$prefix-$padded',
+    'back': 'nghĩa-$padded',
+    'detail': '',
+    'from': 'en',
+    'to': 'vi',
+    'created_at': baseUpdatedAt,
+    'updated_at': updatedAt,
+    'deleted_at': isDeleted ? updatedAt : null,
+    'srs': null,
+  };
+});
+
+SwipelateApi pagedSyncApi({
+  required List<Json> serverCards,
+  required int Function() serverNow,
+  required void Function(Json payload) onSyncRequest,
+  bool Function(int callCount)? shouldFail,
+}) {
+  var syncCalls = 0;
+  return SwipelateApi(
+    client: MockClient((request) async {
+      if (request.url.path == '/me') {
+        return response({'email': 'owner@example.test'});
+      }
+      expect(request.url.path, '/v1/vocab/sync');
+      syncCalls++;
+      if (shouldFail != null && shouldFail(syncCalls)) {
+        return http.Response('', 503);
+      }
+      final payload = jsonDecode(request.body) as Json;
+      onSyncRequest(payload);
+      final since = payload['since'] as int;
+      final sinceKey = payload['since_key'] as String?;
+      final matching = serverCards.where((card) {
+        final updatedAt = card['updated_at'] as int;
+        final key = card['key'] as String;
+        if (updatedAt > since) return true;
+        if (updatedAt == since && sinceKey != null) {
+          return key.compareTo(sinceKey) > 0;
+        }
+        return false;
+      }).toList();
+      final page = matching.take(200).toList();
+      return response({
+        'server_now': serverNow(),
+        'has_more': matching.length > 200,
+        'cards': page,
+        'stats': <Json>[],
+        'prefs': {'new_per_day': 20, 'reverse': false, 'updated_at': 0},
+      });
+    }),
+  );
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Directory directory;
@@ -218,6 +284,217 @@ void main() {
       );
       await expectLater(sync.sync(), throwsA(isA<ApiError>()));
       expect(sent, 2);
+    },
+  );
+
+  test(
+    'sync completes across multiple batches for 5,001 records and preserves concurrent-edit safety',
+    () async {
+      FlutterSecureStorage.setMockInitialValues({
+        mobileSessionKey: 'session-token',
+      });
+      final serverCards = buildServerCards(
+        5001,
+        prefix: 'word',
+        baseUpdatedAt: 1000,
+        deletedIndex: 5000,
+      );
+      var serverNow = 5000;
+      final requests = <Json>[];
+      final api = pagedSyncApi(
+        serverCards: serverCards,
+        serverNow: () => serverNow,
+        onSyncRequest: requests.add,
+      );
+
+      final sync = VocabSyncService(store, api);
+      await expectLater(
+        sync.sync(enable: true),
+        throwsA(
+          isA<ApiError>().having(
+            (e) => e.message,
+            'message',
+            api.messages.vocabSyncMore,
+          ),
+        ),
+      );
+
+      expect(requests.length, 25);
+      expect(requests.first['since'], 0);
+      expect(requests.first.containsKey('since_key'), isFalse);
+      final page25Last = serverCards[4999];
+      expect(store.cards.length, 5000);
+      expect(store.lastSync, 0);
+      expect(store.syncCursorAt, page25Last['updated_at']);
+      expect(store.syncCursorKey, page25Last['key']);
+
+      final midDisk = jsonDecode(await file.readAsString()) as Json;
+      expect((midDisk['cards'] as List).length, 5000);
+      expect(midDisk['sync_cursor_at'], page25Last['updated_at']);
+      expect(midDisk['sync_cursor_key'], page25Last['key']);
+
+      // Second sync resumes from the persisted cursor and fetches the 5,001st record.
+      await sync.sync();
+      expect(requests.length, 26);
+      expect(requests[25]['since'], page25Last['updated_at']);
+      expect(requests[25]['since_key'], page25Last['key']);
+
+      expect(store.syncCursorAt, isNull);
+      expect(store.syncCursorKey, isNull);
+      expect(store.lastSync, serverNow);
+      expect(store.cards.length, 5000);
+
+      final finalDisk = jsonDecode(await file.readAsString()) as Json;
+      final persistedCards = (finalDisk['cards'] as List).cast<Json>();
+      expect(persistedCards.length, 5001);
+      final lastPersisted = persistedCards.singleWhere(
+        (card) => card['key'] == 'vi|word-5000',
+      );
+      expect(lastPersisted['deleted_at'], serverCards[5000]['deleted_at']);
+      expect(finalDisk['sync_cursor_at'], isNull);
+      expect(finalDisk['sync_cursor_key'], isNull);
+
+      // Concurrent edit at the exact server_now timestamp must not be lost.
+      serverCards.add({
+        'key': 'vi|concurrent-same-ms',
+        'front': 'concurrent-same-ms',
+        'back': 'đồng thời',
+        'detail': '',
+        'from': 'en',
+        'to': 'vi',
+        'created_at': serverNow,
+        'updated_at': serverNow,
+        'deleted_at': null,
+        'srs': null,
+      });
+      serverNow += 1;
+      await sync.sync();
+      expect(requests.length, 27);
+      expect(requests[26]['since'], serverNow - 2);
+      expect(requests[26].containsKey('since_key'), isFalse);
+      expect(store.saved('concurrent-same-ms', 'vi'), isTrue);
+    },
+  );
+
+  test(
+    'restart after page 25 resumes from page 26 without restarting from page 1',
+    () async {
+      FlutterSecureStorage.setMockInitialValues({
+        mobileSessionKey: 'session-token',
+      });
+      final restartFile = File('${directory.path}/vocab-restart.json');
+      final firstStore = VocabStore(file: () async => restartFile);
+      await firstStore.ready;
+
+      final serverCards = buildServerCards(
+        5001,
+        prefix: 'item',
+        baseUpdatedAt: 2000,
+        deletedIndex: 100,
+      );
+      const serverNow = 9000;
+      final beforeRestartRequests = <Json>[];
+      final afterRestartRequests = <Json>[];
+      var restarted = false;
+
+      final api = pagedSyncApi(
+        serverCards: serverCards,
+        serverNow: () => serverNow,
+        onSyncRequest: (payload) =>
+            (restarted ? afterRestartRequests : beforeRestartRequests).add(
+              payload,
+            ),
+      );
+
+      await expectLater(
+        VocabSyncService(firstStore, api).sync(enable: true),
+        throwsA(
+          isA<ApiError>().having(
+            (e) => e.message,
+            'message',
+            api.messages.vocabSyncMore,
+          ),
+        ),
+      );
+      expect(beforeRestartRequests.length, 25);
+      firstStore.dispose();
+
+      // Simulate app restart with a fresh VocabStore reading from disk.
+      restarted = true;
+      final restartedStore = VocabStore(file: () async => restartFile);
+      addTearDown(restartedStore.dispose);
+      await restartedStore.ready;
+
+      final page25Last = serverCards[4999];
+      expect(restartedStore.syncEnabled, isTrue);
+      expect(restartedStore.lastSync, 0);
+      expect(restartedStore.syncCursorAt, page25Last['updated_at']);
+      expect(restartedStore.syncCursorKey, page25Last['key']);
+
+      await VocabSyncService(restartedStore, api).sync();
+
+      expect(afterRestartRequests.length, 1);
+      expect(afterRestartRequests.single['since'], page25Last['updated_at']);
+      expect(afterRestartRequests.single['since_key'], page25Last['key']);
+      expect(restartedStore.saved('item-5000', 'vi'), isTrue);
+      expect(restartedStore.cards.length, 5000);
+      expect(restartedStore.syncCursorAt, isNull);
+      expect(restartedStore.syncCursorKey, isNull);
+      expect(restartedStore.lastSync, serverNow);
+    },
+  );
+
+  test(
+    'mid-sync network failure persists page cursor and resumes from next page on restart',
+    () async {
+      FlutterSecureStorage.setMockInitialValues({
+        mobileSessionKey: 'session-token',
+      });
+      final restartFile = File('${directory.path}/vocab-mid-fail.json');
+      final firstStore = VocabStore(file: () async => restartFile);
+      await firstStore.ready;
+
+      final serverCards = buildServerCards(
+        601,
+        prefix: 'mid',
+        baseUpdatedAt: 3000,
+      );
+      const serverNow = 7000;
+      final afterRestartRequests = <Json>[];
+      var failOnThird = true;
+
+      final api = pagedSyncApi(
+        serverCards: serverCards,
+        serverNow: () => serverNow,
+        shouldFail: (calls) => failOnThird && calls == 3,
+        onSyncRequest: (payload) {
+          if (!failOnThird) afterRestartRequests.add(payload);
+        },
+      );
+
+      await expectLater(
+        VocabSyncService(firstStore, api).sync(enable: true),
+        throwsA(isA<ApiError>()),
+      );
+      expect(firstStore.cards.length, 400);
+      final page2Last = serverCards[399];
+      expect(firstStore.syncCursorAt, page2Last['updated_at']);
+      expect(firstStore.syncCursorKey, page2Last['key']);
+      firstStore.dispose();
+
+      failOnThird = false;
+      final restartedStore = VocabStore(file: () async => restartFile);
+      addTearDown(restartedStore.dispose);
+      await restartedStore.ready;
+
+      await VocabSyncService(restartedStore, api).sync();
+      expect(afterRestartRequests.length, 2);
+      expect(afterRestartRequests.first['since'], page2Last['updated_at']);
+      expect(afterRestartRequests.first['since_key'], page2Last['key']);
+      expect(restartedStore.cards.length, 601);
+      expect(restartedStore.syncCursorAt, isNull);
+      expect(restartedStore.syncCursorKey, isNull);
+      expect(restartedStore.lastSync, serverNow);
     },
   );
 

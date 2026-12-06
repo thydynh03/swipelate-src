@@ -2,7 +2,10 @@
 //! time and written next to the original, so the player shows the translation
 //! with no delay at all.
 
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
 use std::time::Duration;
 
 use serde::Serialize;
@@ -10,6 +13,9 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::engine;
 use crate::settings::Settings;
+
+static OUTPUT_LOCK: Mutex<()> = Mutex::new(());
+static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 /// Lines sent in one request: enough for the engine to see the conversation,
 /// small enough for every engine to accept.
@@ -187,6 +193,148 @@ pub fn output_path(source: &Path, lang: &str) -> PathBuf {
     source.with_file_name(format!("{base}.{lang}.{extension}"))
 }
 
+fn normalize_case_for_platform(path: &Path) -> PathBuf {
+    #[cfg(windows)]
+    {
+        PathBuf::from(path.to_string_lossy().to_lowercase())
+    }
+    #[cfg(not(windows))]
+    {
+        path.to_path_buf()
+    }
+}
+
+fn normalized_path_key(path: &Path) -> PathBuf {
+    if let Ok(canon) = std::fs::canonicalize(path) {
+        return normalize_case_for_platform(&canon);
+    }
+    if let (Some(parent), Some(name)) = (path.parent(), path.file_name()) {
+        let parent_dir = if parent.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            parent
+        };
+        if let Ok(canon_parent) = std::fs::canonicalize(parent_dir) {
+            return normalize_case_for_platform(&canon_parent.join(name));
+        }
+    }
+    normalize_case_for_platform(path)
+}
+
+fn same_path(a: &Path, b: &Path) -> bool {
+    normalized_path_key(a) == normalized_path_key(b)
+}
+
+pub fn ensure_distinct_output(source: &Path, lang: &str) -> anyhow::Result<PathBuf> {
+    let output = output_path(source, lang);
+    // "film.vi.srt" (or "film.VI.srt" on Windows) would be written over itself.
+    anyhow::ensure!(
+        !same_path(&output, source),
+        "{}",
+        crate::ui_format!(
+            "File này đã mang tên của bản dịch ({})",
+            "This file already has the translated filename ({})",
+            lang
+        )
+    );
+    Ok(output)
+}
+
+fn indexed_output_path(base: &Path, index: usize) -> PathBuf {
+    if index <= 1 {
+        return base.to_path_buf();
+    }
+    let stem = base.file_stem().and_then(|s| s.to_str()).unwrap_or("subtitles");
+    let file_name = match base.extension().and_then(|e| e.to_str()) {
+        Some(ext) => format!("{stem} ({index}).{ext}"),
+        None => format!("{stem} ({index})"),
+    };
+    base.with_file_name(file_name)
+}
+
+fn temp_file_for(base: &Path) -> io::Result<(PathBuf, std::fs::File)> {
+    let parent = base
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let name = base.file_name().and_then(|n| n.to_str()).unwrap_or("subtitles");
+    let pid = std::process::id();
+    loop {
+        let seq = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let temp_path = parent.join(format!(".{name}.{pid}.{seq}.tmp"));
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp_path)
+        {
+            Ok(file) => return Ok((temp_path, file)),
+            Err(err) if err.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(err) => return Err(err),
+        }
+    }
+}
+
+fn write_subtitle_output<F>(
+    source: &Path,
+    base_output: &Path,
+    overwrite: bool,
+    mut write_fn: F,
+) -> anyhow::Result<PathBuf>
+where
+    F: FnMut(&mut dyn Write) -> io::Result<()>,
+{
+    let _guard = OUTPUT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let (temp_path, mut temp_file) = temp_file_for(base_output)?;
+    let write_res = (|| -> io::Result<()> {
+        write_fn(&mut temp_file)?;
+        temp_file.flush()?;
+        Ok(())
+    })();
+    drop(temp_file);
+    if let Err(err) = write_res {
+        let _ = std::fs::remove_file(&temp_path);
+        return Err(err.into());
+    }
+
+    if overwrite {
+        if let Err(err) = std::fs::rename(&temp_path, base_output) {
+            let _ = std::fs::remove_file(&temp_path);
+            return Err(err.into());
+        }
+        return Ok(base_output.to_path_buf());
+    }
+
+    for index in 1usize..10_000 {
+        let candidate = indexed_output_path(base_output, index);
+        if same_path(&candidate, source) {
+            continue;
+        }
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&candidate)
+        {
+            Ok(placeholder) => {
+                drop(placeholder);
+                if let Err(err) = std::fs::rename(&temp_path, &candidate) {
+                    let _ = std::fs::remove_file(&candidate);
+                    let _ = std::fs::remove_file(&temp_path);
+                    return Err(err.into());
+                }
+                return Ok(candidate);
+            }
+            Err(err) if err.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(err) => {
+                let _ = std::fs::remove_file(&temp_path);
+                return Err(err.into());
+            }
+        }
+    }
+
+    let _ = std::fs::remove_file(&temp_path);
+    anyhow::bail!("Could not allocate a unique output subtitle filename")
+}
+
 async fn retry_with_backoff<T, F, Fut>(backoffs: &[Duration], mut operation: F) -> anyhow::Result<T>
 where
     F: FnMut() -> Fut,
@@ -270,9 +418,7 @@ struct Progress {
 pub async fn translate_file(app: &AppHandle, path: &Path) -> anyhow::Result<PathBuf> {
     validate_subtitle_path(path)?;
     let settings = app.state::<crate::AppState>().settings.read().clone();
-    let output = output_path(path, &settings.primary_lang);
-    // "film.vi.srt" would be written over itself.
-    anyhow::ensure!(output != path, "{}", crate::ui_format!("File này đã mang tên của bản dịch ({})", "This file already has the translated filename ({})", settings.primary_lang));
+    let base_output = ensure_distinct_output(path, &settings.primary_lang)?;
     let bytes = tokio::fs::read(path).await?;
     let parts = parse(&decode(&bytes));
     let texts: Vec<String> =
@@ -289,7 +435,14 @@ pub async fn translate_file(app: &AppHandle, path: &Path) -> anyhow::Result<Path
         // An online service must not take the run for an attack.
         tokio::time::sleep(Duration::from_millis(250)).await;
     }
-    tokio::fs::write(&output, render(&parts, &translated)).await?;
+    let rendered = render(&parts, &translated);
+    let source_path = path.to_path_buf();
+    let output = tokio::task::spawn_blocking(move || {
+        write_subtitle_output(&source_path, &base_output, false, |writer| {
+            writer.write_all(rendered.as_bytes())
+        })
+    })
+    .await??;
     crate::log(format!("subtitles: {} lines -> {}", translated.len(), output.display()));
     Ok(output)
 }
@@ -429,6 +582,122 @@ mod tests {
             .unwrap();
         assert_eq!(ok, vec!["vi:one", "vi:two", "vi:three"]);
         assert!(started.elapsed() >= Duration::from_millis(30));
+    }
+
+    struct TestDir(PathBuf);
+
+    impl TestDir {
+        fn new() -> Self {
+            static DIR_SEQ: AtomicU64 = AtomicU64::new(0);
+            let seq = DIR_SEQ.fetch_add(1, Ordering::Relaxed);
+            let path = std::env::temp_dir().join(format!("swipelate-subtitles-test-{}-{seq}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&path);
+            std::fs::create_dir_all(&path).unwrap();
+            Self(path)
+        }
+
+        fn path(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for TestDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn preserves_existing_manual_translation_when_translating_en() {
+        let dir = TestDir::new();
+        let source = dir.path().join("film.en.srt");
+        let existing_vi = dir.path().join("film.vi.srt");
+        std::fs::write(&source, "1\n00:00:01,000 --> 00:00:02,000\nHello\n").unwrap();
+        std::fs::write(&existing_vi, "manual edited vi").unwrap();
+
+        let base = ensure_distinct_output(&source, "vi").unwrap();
+        let written = write_subtitle_output(&source, &base, false, |w| w.write_all(b"auto vi")).unwrap();
+
+        assert_eq!(written, dir.path().join("film.vi (2).srt"));
+        assert_eq!(std::fs::read_to_string(&existing_vi).unwrap(), "manual edited vi");
+        assert_eq!(std::fs::read_to_string(&written).unwrap(), "auto vi");
+    }
+
+    #[test]
+    fn distinct_sources_en_and_fr_do_not_clobber_even_concurrently() {
+        let dir = TestDir::new();
+        let en = dir.path().join("film.en.srt");
+        let fr = dir.path().join("film.fr.srt");
+        std::fs::write(&en, "en").unwrap();
+        std::fs::write(&fr, "fr").unwrap();
+
+        let base_en = ensure_distinct_output(&en, "vi").unwrap();
+        let base_fr = ensure_distinct_output(&fr, "vi").unwrap();
+
+        let (out_en, out_fr) = std::thread::scope(|scope| {
+            let h1 = scope.spawn(|| write_subtitle_output(&en, &base_en, false, |w| w.write_all(b"from-en")).unwrap());
+            let h2 = scope.spawn(|| write_subtitle_output(&fr, &base_fr, false, |w| w.write_all(b"from-fr")).unwrap());
+            (h1.join().unwrap(), h2.join().unwrap())
+        });
+
+        assert_ne!(out_en, out_fr);
+        assert_eq!(std::fs::read_to_string(&out_en).unwrap(), "from-en");
+        assert_eq!(std::fs::read_to_string(&out_fr).unwrap(), "from-fr");
+        assert_eq!(
+            std::collections::HashSet::from([out_en.clone(), out_fr.clone()]),
+            std::collections::HashSet::from([
+                dir.path().join("film.vi.srt"),
+                dir.path().join("film.vi (2).srt"),
+            ])
+        );
+    }
+
+    #[test]
+    fn rejects_case_insensitive_self_overwrite_on_windows() {
+        let dir = TestDir::new();
+        let source = dir.path().join("film.VI.srt");
+        std::fs::write(&source, "original vi content").unwrap();
+
+        let res = ensure_distinct_output(&source, "vi");
+        if cfg!(windows) {
+            assert!(res.is_err(), "expected film.VI.srt -> film.vi.srt to be rejected on Windows");
+        }
+        assert_eq!(std::fs::read_to_string(&source).unwrap(), "original vi content");
+    }
+
+    #[test]
+    fn write_error_leaves_no_truncated_target_or_temp_files() {
+        let dir = TestDir::new();
+        let source = dir.path().join("film.en.srt");
+        let base = dir.path().join("film.vi.srt");
+        std::fs::write(&source, "en").unwrap();
+
+        // New target: failed write must leave neither target nor leftover temp file.
+        let err = write_subtitle_output(&source, &base, false, |w| {
+            w.write_all(b"partial ")?;
+            Err(io::Error::other("simulated disk full"))
+        });
+        assert!(err.is_err());
+        assert!(!base.exists());
+        let entries: Vec<_> = std::fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(entries, vec![std::ffi::OsString::from("film.en.srt")]);
+
+        // Existing target with overwrite=true: failed write must preserve original intact.
+        std::fs::write(&base, "intact original").unwrap();
+        let err_overwrite = write_subtitle_output(&source, &base, true, |w| {
+            w.write_all(b"partial ")?;
+            Err(io::Error::other("simulated I/O error"))
+        });
+        assert!(err_overwrite.is_err());
+        assert_eq!(std::fs::read_to_string(&base).unwrap(), "intact original");
+        let names: std::collections::HashSet<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            names,
+            std::collections::HashSet::from(["film.en.srt".to_string(), "film.vi.srt".to_string()])
+        );
     }
 
     /// A real engine answers a batch with one line per line.

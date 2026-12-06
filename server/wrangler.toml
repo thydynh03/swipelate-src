@@ -74,6 +74,14 @@ namespace_id = "1006"
   limit = 30
   period = 60
 
+[[ratelimits]]
+name = "EXTENSION_LIMITER"
+namespace_id = "1007"
+
+  [ratelimits.simple]
+  limit = 60
+  period = 60
+
 [vars]
 # "on" enables /v1/mobile/* routes; anything else or unset keeps them off (404).
 MOBILE_API = "on"
@@ -84,6 +92,9 @@ MOBILE_TRANSLATION_PROVIDER = "desktop-google"
 # Shared global UTC-day budget (also used by beta); auto/auto counts twice.
 MOBILE_TRANSLATION_DAILY_CHARS = "20000"
 MOBILE_TRANSLATION_PER_NETWORK_CHARS = "5000"
+EXTENSION_TRANSLATION_PROVIDER = "desktop-google"
+EXTENSION_FREE_DAILY_CHARS = "10000"
+EXTENSION_PRO_DAILY_CHARS = "200000"
 MAIL_PROVIDER = "resend"
 MAIL_FROM = "Swipelate <no-reply@swipelate.com>"
 PUBLIC_SITE = "https://swipelate.com"
