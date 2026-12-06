@@ -112,6 +112,8 @@ const ROUTES = {
   "GET /admin/pro/users": proAdmin.users,
   "POST /admin/pro/change": proAdmin.change,
   "GET /admin/pro/audit": proAdmin.audit,
+  "GET /admin/pro/support-notes": proAdmin.supportNotes,
+  "POST /admin/pro/redact-note": proAdmin.redactNote,
   "GET /admin/pro/payments": proAdmin.payments,
   "POST /auth/start": start,
   "POST /auth/verify": verify,

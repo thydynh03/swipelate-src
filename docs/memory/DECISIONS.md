@@ -84,3 +84,5 @@
 - 2026-12-05 (Store button, desktop): Use the existing opener for ms-windows-store://pdp/?ProductId=9NWX2CTRQ2RX only in Store builds. Scope the additional main-window permission to that product; escape the query delimiter as [?] because the opener uses Rust glob patterns. Retain standalone updating and show localized retry guidance if opening fails.
 
 - 2026-12-06 #228: PWA stores decks by normalized account email (auth API identity); unowned legacy decks stay in the signed-out store and require explicit backup/import to move to an account.
+
+- 2026-12-06 #231: Pro administration no longer collects new free-text reasons or refund recipient details. Owner-run pro-audit-privacy.sql separates legacy support text, preserves financial metadata and provides expiry/manual redaction; no production migration was run.

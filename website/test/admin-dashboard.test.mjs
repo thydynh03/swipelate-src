@@ -265,12 +265,12 @@ test('language switching translates authored controls and dynamic table headings
   try {
     await tick(); await tick();
     const reason = w.document.querySelector('#pro-change [name="reason"]');
-    reason.value = 'Keep my draft';
+    reason.value = 'support_request';
     w.SwipelateI18n.setLanguage('en');
     await tick(); await tick();
     assert.equal(w.document.querySelector('#pro-users th:nth-child(3)').textContent, 'Status');
     assert.equal(w.document.querySelector('#accounts-pager button').textContent, 'Previous');
-    assert.equal(reason.value, 'Keep my draft');
+    assert.equal(reason.value, 'support_request');
     w.SwipelateI18n.setLanguage('vi');
     await tick(); await tick();
     assert.equal(w.document.querySelector('#pro-users th:nth-child(3)').textContent, 'Trạng thái');

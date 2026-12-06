@@ -19,6 +19,9 @@ export async function cleanupExpiredTables(env, now = Date.now()) {
   const contactCutoff = now - 180 * 86400000;
   const sessionCutoff = now - 90 * 86400000;
   const tasks = [
+    ["admin_support_notes", () => env.DB.prepare(`INSERT INTO admin_note_redactions(audit_id,actor,reason,at)
+      SELECT audit_id,'retention','expired',? FROM admin_support_notes WHERE expires_at <= ?
+      ON CONFLICT(audit_id) DO NOTHING`).bind(now,now).run()],
     ["usage_daily", () => env.DB.prepare("DELETE FROM usage_daily WHERE day < ?").bind(usageCutoff).run()],
     ["admin_sessions", () => env.DB.prepare("DELETE FROM admin_sessions WHERE expires_at < ?").bind(now).run()],
     ["otps", () => env.DB.prepare("DELETE FROM otps WHERE expires_at < ?").bind(now).run()],

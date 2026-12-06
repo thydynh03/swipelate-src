@@ -1,6 +1,8 @@
 import { adminOnly } from './admin.js';
 import { json, readJson, sha256 } from './util.js';
 
+const REASON_CODES = new Set(['support_request','billing_correction','refund_requested','refund_completed','other']);
+
 const statusSQL = "CASE WHEN pro_until > ? THEN 'pro' WHEN pro_until > 0 THEN 'expired' WHEN trial_left > 0 THEN 'trial' ELSE 'free' END";
 function page(request) {
   const p = new URL(request.url).searchParams;
@@ -29,7 +31,7 @@ export const change = adminOnly(async (request, env) => {
   const payment = action === 'refund_note' ? Number(b?.payment_id) : null;
   if (!['grant','extend','revoke','refund_note'].includes(action) || !Number.isSafeInteger(id) || id < 1 ||
       !Number.isInteger(days) || days < 0 || days > 3650 || (['grant','extend'].includes(action) && days < 1) ||
-      !reason || reason.length > 500 || typeof requestId !== 'string' || !/^[a-zA-Z0-9_-]{16,100}$/.test(requestId) ||
+      !REASON_CODES.has(reason) || b.support_note != null || typeof requestId !== 'string' || !/^[a-zA-Z0-9_-]{16,100}$/.test(requestId) ||
       (action === 'refund_note' && (!Number.isSafeInteger(payment) || payment < 1))) return json({error:'Invalid action, reason or request ID'},400);
   const actor = await sha256(request.headers.get('authorization').slice(7).trim());
   const now = Date.now();
@@ -59,4 +61,25 @@ export const payments = adminOnly(async (request, env) => {
     env.DB.prepare("SELECT strftime('%Y-%m',paid_at/1000,'unixepoch') AS month,SUM(amount) AS revenue_vnd,COUNT(*) AS payments FROM payments WHERE status='paid' AND currency='VND' AND paid_at IS NOT NULL GROUP BY month ORDER BY month DESC"),
   ]);
   return json({payments:rows[0].results,total:rows[1].results[0].total,revenue:rows[2].results,page:n,limit,currency:'VND'});
+});
+
+// Legacy text is deliberately separate from the immutable financial audit.
+export const supportNotes = adminOnly(async (request, env) => {
+  const { limit, page: n } = page(request);
+  const rows = await env.DB.prepare(`SELECT n.audit_id,a.user_id,a.payment_id,n.content,n.expires_at
+    FROM admin_support_notes n JOIN admin_audit a ON a.id=n.audit_id
+    WHERE n.expires_at > ? ORDER BY n.audit_id DESC LIMIT ? OFFSET ?`)
+    .bind(Date.now(),limit,(n-1)*limit).all();
+  return json({notes:rows.results});
+});
+
+export const redactNote = adminOnly(async (request, env) => {
+  const b = await readJson(request,1024);
+  if (!Number.isSafeInteger(b?.audit_id) || b.audit_id < 1) return json({error:'Invalid audit ID'},400);
+  const actor = await sha256(request.headers.get('authorization').slice(7).trim());
+  await env.DB.prepare(`INSERT INTO admin_note_redactions(audit_id,actor,reason,at)
+    SELECT audit_id,?,'erasure_request',? FROM admin_support_notes WHERE audit_id=?
+    ON CONFLICT(audit_id) DO NOTHING`).bind(actor,Date.now(),b.audit_id).run();
+  // The INSERT trigger erases the text atomically and identical retries are harmless.
+  return json({ok:true});
 });
