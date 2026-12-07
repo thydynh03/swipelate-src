@@ -773,6 +773,10 @@ pub fn run() {
             account::account_preferences,
             account::account_logout,
             account::account_checkout,
+            account::account_fetch_qr,
+            account::account_order_status,
+            account::account_my_payments,
+            account::account_request_refund,
             account::account_redeem,
             popup::copy_text,
             capture::capture_region,
@@ -1030,7 +1034,12 @@ mod tray_tests {
             let cap: serde_json::Value = serde_json::from_str(&raw).expect(file);
             let windows: Vec<&str> = cap["windows"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
             assert_eq!(windows, vec![expected_window], "{file} must target only {expected_window}");
-            let perms: Vec<&str> = cap["permissions"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
+            let perms: Vec<&str> = cap["permissions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v.as_str().or_else(|| v.get("identifier").and_then(|id| id.as_str())).unwrap())
+                .collect();
             assert_eq!(perms.iter().any(|p| p.starts_with("opener:")), allow_opener, "{file} opener mismatch");
             assert_eq!(perms.iter().any(|p| p.starts_with("autostart:")), allow_autostart, "{file} autostart mismatch");
         }

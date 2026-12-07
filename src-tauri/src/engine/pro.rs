@@ -4,6 +4,7 @@
 
 use std::time::Duration;
 
+use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -200,13 +201,191 @@ pub async fn redeem(token: &str, code: &str, ui: &str) -> anyhow::Result<Account
     Ok(serde_json::from_value(call("/redeem", Some(token), Some(json!({ "code": code.trim() })), ui).await?)?)
 }
 
-/// A payment link for `plan` ("month", "year" or "topup"), to open in the browser.
-pub async fn checkout(token: &str, plan: &str, ui: &str) -> anyhow::Result<String> {
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CheckoutSession {
+    pub provider: String,
+    pub url: String,
+    pub order_code: String,
+    pub amount: u64,
+    pub description: String,
+    pub bank: String,
+    pub account: String,
+    pub holder: String,
+    pub qr_url: String,
+    pub qr_data_url: String,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OrderStatus {
+    #[serde(rename = "ref")]
+    pub order_ref: String,
+    pub plan: String,
+    pub months: u32,
+    pub amount: u64,
+    pub currency: String,
+    pub status: String,
+    pub bank: String,
+    pub account: String,
+    pub holder: String,
+    pub qr_url: String,
+    pub paid_at: Option<u64>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UserPayment {
+    pub id: u64,
+    pub provider: String,
+    pub provider_ref: String,
+    pub plan: String,
+    pub amount: u64,
+    pub currency: String,
+    pub created_at: u64,
+    pub paid_at: Option<u64>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RefundRequestItem {
+    pub id: Option<u64>,
+    pub payment_id: Option<u64>,
+    pub order_ref: String,
+    pub reason: String,
+    pub bank_name: String,
+    pub bank_account: String,
+    pub bank_holder: String,
+    pub has_qr: bool,
+    pub status: String,
+    pub admin_note: String,
+    pub created_at: u64,
+    pub updated_at: u64,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MyPayments {
+    pub payments: Vec<UserPayment>,
+    pub refunds: Vec<RefundRequestItem>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RefundRequestInput {
+    pub payment_id: Option<u64>,
+    pub order_ref: String,
+    pub reason: String,
+    pub bank_name: String,
+    pub bank_account: String,
+    pub bank_holder: String,
+    pub qr_image: String,
+}
+
+const MAX_QR_IMAGE_BYTES: usize = 512 * 1024;
+
+pub fn is_allowed_qr_url(raw: &str) -> bool {
+    let Ok(url) = reqwest::Url::parse(raw.trim()) else {
+        return false;
+    };
+    url.scheme() == "https" && matches!(url.host_str(), Some("vietqr.app" | "img.vietqr.io"))
+}
+
+/// Downloads a VietQR image from an allowlisted HTTPS host and returns a `data:image/...;base64,...` URI
+/// so the settings window can display it without relaxing its strict `img-src 'self' data: blob:` CSP.
+pub async fn fetch_qr_data_url(qr_url: &str, ui: &str) -> anyhow::Result<String> {
+    anyhow::ensure!(
+        is_allowed_qr_url(qr_url),
+        "{}",
+        tr(ui, "Đường dẫn mã QR không hợp lệ", "Invalid QR image URL")
+    );
+    let response = super::http()
+        .get(qr_url.trim())
+        .timeout(Duration::from_secs(10))
+        .send()
+        .await?;
+    anyhow::ensure!(
+        response.status().is_success(),
+        "{}",
+        tr(ui, "Không tải được ảnh mã QR", "Could not load the QR image")
+    );
+    let mime = response
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.split(';').next().unwrap_or("").trim().to_ascii_lowercase())
+        .unwrap_or_default();
+    let mime = match mime.as_str() {
+        "image/png" => "image/png",
+        "image/jpeg" | "image/jpg" => "image/jpeg",
+        "image/webp" => "image/webp",
+        _ => anyhow::bail!("{}", tr(ui, "Ảnh mã QR không đúng định dạng", "Unexpected QR image format")),
+    };
+    let bytes = response.bytes().await?;
+    anyhow::ensure!(
+        !bytes.is_empty() && bytes.len() <= MAX_QR_IMAGE_BYTES,
+        "{}",
+        tr(ui, "Ảnh mã QR không hợp lệ", "Invalid QR image size")
+    );
+    Ok(format!("data:{mime};base64,{}", BASE64.encode(&bytes)))
+}
+
+/// Creates a payment checkout session for `plan` ("month", "year" or "topup").
+pub async fn checkout_session(token: &str, plan: &str, ui: &str) -> anyhow::Result<CheckoutSession> {
     let json = call("/billing/checkout", Some(token), Some(json!({ "plan": plan })), ui).await?;
-    json.get("url")
-        .and_then(Value::as_str)
-        .map(str::to_string)
-        .ok_or_else(|| anyhow::anyhow!("{}", tr(ui, "Máy chủ Swipelate không trả về link thanh toán", "The Swipelate server sent no payment link")))
+    let provider = json.get("provider").and_then(Value::as_str).unwrap_or("payos").to_string();
+    let url = json.get("url").and_then(Value::as_str).unwrap_or("").to_string();
+    if provider != "sepay" && url.is_empty() {
+        anyhow::bail!(
+            "{}",
+            tr(
+                ui,
+                "Máy chủ Swipelate không trả về link thanh toán",
+                "The Swipelate server sent no payment link"
+            )
+        );
+    }
+    let order_code = match json.get("orderCode") {
+        Some(Value::String(s)) => s.clone(),
+        Some(Value::Number(n)) => n.to_string(),
+        _ => String::new(),
+    };
+    Ok(CheckoutSession {
+        provider,
+        url,
+        order_code,
+        amount: json.get("amount").and_then(Value::as_u64).unwrap_or(0),
+        description: json.get("description").and_then(Value::as_str).unwrap_or_default().to_string(),
+        bank: json.get("bank").and_then(Value::as_str).unwrap_or_default().to_string(),
+        account: json.get("account").and_then(Value::as_str).unwrap_or_default().to_string(),
+        holder: json.get("holder").and_then(Value::as_str).unwrap_or_default().to_string(),
+        qr_url: json.get("qrUrl").and_then(Value::as_str).unwrap_or_default().to_string(),
+        qr_data_url: String::new(),
+    })
+}
+
+/// Polls public order status for a SePay order reference (`SWP...`).
+pub async fn order_status(order_code: &str, ui: &str) -> anyhow::Result<OrderStatus> {
+    let code = order_code.trim();
+    anyhow::ensure!(
+        !code.is_empty() && code.len() <= 32 && code.chars().all(|c| c.is_ascii_alphanumeric()),
+        "{}",
+        tr(ui, "Mã đơn không hợp lệ", "Invalid order code")
+    );
+    let path = format!("/billing/order?ref={}", urlencoding::encode(code));
+    Ok(serde_json::from_value(call(&path, None, None, ui).await?)?)
+}
+
+/// Lists the signed-in account's paid orders and submitted refund requests.
+pub async fn my_payments(token: &str, ui: &str) -> anyhow::Result<MyPayments> {
+    Ok(serde_json::from_value(call("/billing/my-payments", Some(token), None, ui).await?)?)
+}
+
+/// Submits a refund request (with reason + optional QR image or bank details).
+pub async fn request_refund(token: &str, input: &RefundRequestInput, ui: &str) -> anyhow::Result<RefundRequestItem> {
+    let body = serde_json::to_value(input)?;
+    let answer = call("/billing/refund-request", Some(token), Some(body), ui).await?;
+    Ok(serde_json::from_value(answer.get("request").cloned().unwrap_or(Value::Null))?)
 }
 
 /// Two-way Flashcard sync with `POST /v1/vocab/sync`.
@@ -280,5 +459,16 @@ mod tests {
             resolve_base(Some("http://evil.example"), None, true),
             DEFAULT_BASE
         );
+    }
+
+    #[test]
+    fn qr_url_allowlist_blocks_untrusted_hosts() {
+        assert!(is_allowed_qr_url(
+            "https://vietqr.app/img?bank=MBBank&acc=0359731884&amount=39000&des=SWP23456789"
+        ));
+        assert!(is_allowed_qr_url("https://img.vietqr.io/image/MB-0359731884-compact.png"));
+        assert!(!is_allowed_qr_url("http://vietqr.app/img"));
+        assert!(!is_allowed_qr_url("https://evil.example/qr.png"));
+        assert!(!is_allowed_qr_url("file:///C:/Windows/win.ini"));
     }
 }

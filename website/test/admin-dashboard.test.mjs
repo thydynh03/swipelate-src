@@ -100,6 +100,35 @@ function createAdminDom({ hash = '', storedView = '' } = {}) {
         limit,
       });
     }
+    if (u.includes('/admin/pro/refund-requests')) {
+      return ok({
+        requests: [
+          {
+            id: 4,
+            user_id: 3,
+            email: 'user3@example.test',
+            payment_id: 7,
+            order_ref: 'SWP23456789',
+            reason: 'Wrong plan selected',
+            bank_name: 'MBBank',
+            bank_account: '0123456789',
+            bank_holder: 'USER THREE',
+            qr_image: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+            status: 'pending',
+            admin_note: '',
+            created_at: Date.now() - 3000,
+            updated_at: Date.now() - 3000,
+            payment_plan: 'month',
+            payment_amount: 39000,
+            payment_currency: 'VND',
+          },
+        ],
+        total: 1,
+        pending: 1,
+        page: 1,
+        limit: 25,
+      });
+    }
     if (u.includes('/admin/pro/audit')) return ok({ audit: [] });
     if (u.includes('/admin/pro/ai-health')) return ok({ secret_set: true, last_result: { category: 'ok', at: Date.now() } });
     if (u.includes('/admin/pro/plans')) return ok({ plans: { month: { amount: 39000, months: 1 } }, editable: true });
@@ -423,5 +452,27 @@ test('stats dates use UTC in negative timezones, tooltips avoid innerHTML, and l
     dom.window.close();
     if (prevTz === undefined) delete process.env.TZ;
     else process.env.TZ = prevTz;
+  }
+});
+
+test('payments view renders refund requests with QR preview modal and updates status', async () => {
+  const { dom, w } = createAdminDom({ hash: '#/payments' });
+  try {
+    await tick();
+    await tick();
+    await tick();
+    const rows = w.document.querySelectorAll('#pro-refunds tbody tr');
+    assert.equal(rows.length, 1);
+    assert.match(rows[0].textContent, /SWP23456789/);
+    assert.match(rows[0].textContent, /MBBank/);
+    const thumb = rows[0].querySelector('.refund-qr-thumb');
+    assert.ok(thumb);
+    thumb.click();
+    assert.equal(w.document.getElementById('refund-qr-modal').hidden, false);
+    assert.match(w.document.getElementById('refund-qr-img').getAttribute('src'), /^data:image\/png;base64,/);
+    w.document.getElementById('refund-qr-close').click();
+    assert.equal(w.document.getElementById('refund-qr-modal').hidden, true);
+  } finally {
+    dom.window.close();
   }
 });

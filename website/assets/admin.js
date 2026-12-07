@@ -364,6 +364,12 @@
         badge.textContent = fmt(o.contact_new);
         badge.hidden = !o.contact_new;
       }
+      const payBadge = $("nav-payments-badge");
+      if (payBadge) {
+        const rp = Number(o.refund_pending || 0);
+        payBadge.textContent = fmt(rp);
+        payBadge.hidden = !rp;
+      }
 
       const monthRow = Array.isArray(ovState.revenue) ? ovState.revenue.find((r) => r.month === o.month) : null;
       const monthRev = monthRow ? monthRow.revenue_vnd : 0;
@@ -380,6 +386,14 @@
     const attentionEl = $("overview-attention");
     if (attentionEl) {
       const items = [];
+      if (o && o.refund_pending > 0) {
+        items.push({
+          sev: "warn",
+          href: "#/payments",
+          title: T("{0} yêu cầu hoàn tiền chờ xử lý", fmt(o.refund_pending)),
+          meta: T("Yêu cầu hoàn tiền"),
+        });
+      }
       if (o && o.contact_new > 0) {
         items.push({
           sev: "warn",

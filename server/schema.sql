@@ -490,3 +490,21 @@ BEGIN SELECT RAISE(ABORT, 'admin_audit is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS admin_audit_reason_code BEFORE INSERT ON admin_audit
 WHEN NEW.reason NOT IN ('support_request','billing_correction','refund_requested','refund_completed','other','legacy_redacted')
 BEGIN SELECT RAISE(ABORT, 'admin_audit requires a reason code'); END;
+-- Yêu cầu hoàn tiền của người dùng (gửi từ app desktop, báo email quản trị và hiện trong stats.html).
+CREATE TABLE IF NOT EXISTS refund_requests (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  payment_id INTEGER,
+  order_ref TEXT NOT NULL DEFAULT '',
+  reason TEXT NOT NULL,
+  bank_name TEXT NOT NULL DEFAULT '',
+  bank_account TEXT NOT NULL DEFAULT '',
+  bank_holder TEXT NOT NULL DEFAULT '',
+  qr_image TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'approved', 'rejected', 'completed')),
+  admin_note TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS refund_requests_user ON refund_requests (user_id, created_at);
+CREATE INDEX IF NOT EXISTS refund_requests_status ON refund_requests (status, created_at);

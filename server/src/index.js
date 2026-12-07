@@ -7,7 +7,8 @@ import { logout, me, redeem, start, verify } from "./account.js";
 import { accountPreferences } from "./account-preferences.js";
 import { mobilePolish, polish } from "./polish.js";
 import { mobileLanguages, mobileTranslate } from "./mobile.js";
-import { checkout, webhook } from "./billing.js";
+import { checkout, orderStatus, sepayWebhook, webhook } from "./billing.js";
+import { myPayments, createRefundRequest, adminListRefunds, adminUpdateRefund } from "./refunds.js";
 import * as admin from "./admin.js";
 import * as deviceNames from "./device-names.js";
 import * as deviceRelease from "./device-release.js";
@@ -80,7 +81,10 @@ const isPrivatePath = (path) =>
   path === "/v1/mobile/polish" ||
   path.startsWith("/v1/vocab/") ||
   path === "/v1/account/preferences" ||
-  path === "/billing/checkout";
+  path === "/billing/checkout" ||
+  path === "/billing/order" ||
+  path === "/billing/my-payments" ||
+  path === "/billing/refund-request";
 
 function applySecurityHeaders(response, request, env, normalizedPath) {
   if (!isPrivatePath(normalizedPath) && !isAdminPath(normalizedPath)) return response;
@@ -115,6 +119,8 @@ const ROUTES = {
   "GET /admin/pro/support-notes": proAdmin.supportNotes,
   "POST /admin/pro/redact-note": proAdmin.redactNote,
   "GET /admin/pro/payments": proAdmin.payments,
+  "GET /admin/pro/refund-requests": adminListRefunds,
+  "POST /admin/pro/refund-requests": adminUpdateRefund,
   "POST /auth/start": start,
   "POST /auth/verify": verify,
   "POST /auth/logout": logout,
@@ -130,6 +136,10 @@ const ROUTES = {
   "POST /v1/vocab/sync": vocab.sync,
   "GET /v1/vocab/stats": vocab.stats,
   "POST /billing/checkout": checkout,
+  "GET /billing/order": orderStatus,
+  "GET /billing/my-payments": myPayments,
+  "POST /billing/refund-request": createRefundRequest,
+  "POST /billing/sepay-webhook": sepayWebhook,
   "POST /billing/webhook": webhook,
   "POST /contact": contact,
   "POST /admin/login": admin.login,

@@ -57,7 +57,7 @@ namespace_id = "1004"
   period = 60
 
 # Biến không bí mật. Bí mật đặt bằng `npx wrangler secret put <TÊN>`:
-#   ANTHROPIC_KEY, RESEND_KEY, PAYOS_CLIENT_ID, PAYOS_API_KEY, PAYOS_CHECKSUM_KEY, ADMIN_PIN
+#   ANTHROPIC_KEY, RESEND_KEY, SEPAY_WEBHOOK_SECRET, PAYOS_CLIENT_ID, PAYOS_API_KEY, PAYOS_CHECKSUM_KEY, ADMIN_PIN
 [[ratelimits]]
 name = "MOBILE_TRANSLATION_LIMITER"
 namespace_id = "1005"
@@ -101,6 +101,11 @@ EXPIRY_REMINDER = "0"
 TRIAL_DAILY_NETWORK_CAP = "3"
 # Tổng số mã OTP gửi qua email tối đa mỗi ngày trên toàn hệ thống.
 OTP_DAILY_CAP = "200"
+# Thanh toán SePay (VietQR). Webhook secret đặt bằng `npx wrangler secret put SEPAY_WEBHOOK_SECRET`.
+SEPAY_BANK = "MBBank"
+SEPAY_ACCOUNT = "0359731884"
+SEPAY_HOLDER = "NGUYEN DINH THI"
+SEPAY_TEMPLATE = "compact"
 
 [triggers]
 crons = ["0 3 * * *"]

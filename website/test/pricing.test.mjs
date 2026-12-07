@@ -26,3 +26,16 @@ test('live prices follow VI EN VI switches without reverting to static prices', 
   }
   dom.window.close();
 });
+
+test('pricing.html does not expose a web checkout panel (payment is desktop-app only)', () => {
+  const html = readFileSync(new URL('../pricing.html', import.meta.url), 'utf8');
+  const dom = new JSDOM(html, { url: 'https://swipelate.com/pricing.html?pay=SWP23456789', runScripts: 'outside-only' });
+  const w = dom.window;
+  w.matchMedia = () => ({ matches: false, addEventListener() {} });
+  w.QT_STATS_URL = 'https://api.example.test';
+  w.fetch = async () => ({ ok: false, status: 404, json: async () => ({}) });
+  w.eval(readFileSync(new URL('../assets/theme-i18n.js', import.meta.url), 'utf8'));
+  w.eval(readFileSync(new URL('../assets/pricing.js', import.meta.url), 'utf8'));
+  assert.equal(w.document.getElementById('sepay-panel'), null);
+  dom.window.close();
+});

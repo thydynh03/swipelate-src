@@ -1,4 +1,5 @@
-// pricing.html: after PayOS sends the buyer back (?payment=done|cancelled), say what happened.
+// pricing.html: handles return banners (?payment=done|cancelled) and live plan prices.
+// Payment checkout itself happens exclusively inside the desktop app.
 (function () {
   const status = new URLSearchParams(location.search).get("payment");
   const box = document.getElementById("pay-status");

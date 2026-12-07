@@ -35,6 +35,29 @@ const MESSAGES = {
   topup_needs_pro: ["Gói thêm lượt chỉ dành cho tài khoản Pro còn hạn", "Extra polishes are only for accounts with Pro running."],
   payments_off: ["Thanh toán chưa được bật", "Payments are not available yet."],
   checkout_failed: ["Không tạo được link thanh toán, thử lại sau", "Could not create the payment link. Try again later."],
+  order_not_found: ["Không tìm thấy đơn thanh toán", "Payment order not found."],
+  refund_reason_short: ["Lý do hoàn tiền cần ít nhất 10 ký tự", "Refund reason must be at least 10 characters."],
+  refund_reason_long: ["Lý do hoàn tiền tối đa 1.000 ký tự", "Refund reason must be at most 1,000 characters."],
+  refund_payout_required: [
+    "Vui lòng tải ảnh mã QR ngân hàng hoặc nhập đủ ngân hàng, số tài khoản và chủ tài khoản",
+    "Please upload a bank QR image or enter bank name, account number, and account holder.",
+  ],
+  refund_qr_invalid: [
+    "Ảnh mã QR không hợp lệ hoặc quá lớn (chỉ hỗ trợ PNG, JPEG, WebP dưới 330 KB)",
+    "Invalid or oversized QR image (only PNG, JPEG, or WebP under 330 KB is allowed).",
+  ],
+  refund_duplicate: [
+    "Đơn thanh toán này đã có yêu cầu hoàn tiền đang chờ xử lý",
+    "A refund request for this payment is already pending.",
+  ],
+  refund_pending_limit: [
+    "Bạn đang có quá nhiều yêu cầu hoàn tiền chờ xử lý, vui lòng đợi phản hồi",
+    "You already have several pending refund requests. Please wait for review.",
+  ],
+  refund_unavailable: [
+    "Chức năng yêu cầu hoàn tiền chưa được bật trên máy chủ",
+    "Refund requests are not enabled on the server yet.",
+  ],
 
   no_text: ["Không có văn bản để trau chuốt", "There is no text to polish."],
   too_long: [(max) => `Câu dài quá ${max} ký tự`, (max) => `The text is longer than ${max} characters.`],
