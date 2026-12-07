@@ -375,6 +375,11 @@ html[data-window="popup"] body {
   overflow-wrap: anywhere;
 }
 
+.notice {
+  margin: 8px 0 0;
+  overflow-wrap: anywhere;
+}
+
 .error {
   margin: 8px 0 0;
   color: var(--danger);
