@@ -522,6 +522,8 @@ export default function Popup() {
             t.popup_loading
           ) : state.mode === "polish" ? (
             t.polish_button
+          ) : state.mode === "notice" ? (
+            "Swipelate"
           ) : (
             t.popup_failed
           )}
