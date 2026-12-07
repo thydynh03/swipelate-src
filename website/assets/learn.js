@@ -28,23 +28,34 @@
     lastSyncAt: 0,
   });
 
-  let db = blank();
-  try {
-    const raw = JSON.parse(localStorage.getItem(KEY) || "{}");
-    db = { ...blank(), ...raw };
-    if (!db.cards || typeof db.cards !== "object") db.cards = {};
-    if (!Array.isArray(db.removed)) db.removed = [];
-    if (!db.tombstones || typeof db.tombstones !== "object") db.tombstones = {};
-    if (!Array.isArray(db.days)) db.days = [];
-    if (!db.stats || typeof db.stats !== "object") db.stats = {};
-    if (!db.fresh || typeof db.fresh !== "object") db.fresh = { day: "", count: 0 };
-  } catch {}
+  const ownerOf = (auth) => typeof auth?.email === "string" ? auth.email.trim().toLowerCase() : "";
+  const storeFor = (auth) => ownerOf(auth) ? `${KEY}:account:${encodeURIComponent(ownerOf(auth))}` : KEY;
+  let activeToken = getAuth()?.token || null;
+  let storageKey = storeFor(getAuth());
+  let sessionGeneration = 0;
+  let db = readDeck();
+
+  function readDeck() {
+    let db = blank();
+    try {
+      const raw = JSON.parse(localStorage.getItem(storageKey) || "{}");
+      db = { ...blank(), ...raw };
+      if (!db.cards || typeof db.cards !== "object") db.cards = {};
+      if (!Array.isArray(db.removed)) db.removed = [];
+      if (!db.tombstones || typeof db.tombstones !== "object") db.tombstones = {};
+      if (!Array.isArray(db.days)) db.days = [];
+      if (!db.stats || typeof db.stats !== "object") db.stats = {};
+      if (!db.fresh || typeof db.fresh !== "object") db.fresh = { day: "", count: 0 };
+    } catch {}
+
+    return db;
+  }
 
   const keyOf = (c) => `${String(c.to || "").trim().toLowerCase()}|${String(c.front || "").trim().toLowerCase()}`;
   const today = () => new Date().toLocaleDateString("sv");
 
   // Normalize any pre-existing cards loaded from legacy localStorage
-  {
+  function normalizeDeck() {
     const normalized = {};
     for (const card of Object.values(db.cards)) {
       if (!card || typeof card.front !== "string" || !card.front.trim()) continue;
@@ -67,6 +78,8 @@
     db.cards = normalized;
   }
 
+  normalizeDeck();
+
   function normalizeSrs(srs) {
     if (!srs || typeof srs !== "object") return null;
     return {
@@ -82,7 +95,7 @@
 
   const save = () => {
     try {
-      localStorage.setItem(KEY, JSON.stringify(db));
+      localStorage.setItem(storageKey, JSON.stringify(db));
     } catch {
       toast(isEn() ? "Cannot save progress (storage blocked)." : "Không lưu được tiến độ (trình duyệt chặn bộ nhớ).");
     }
@@ -91,7 +104,7 @@
   function getAuth() {
     try {
       const parsed = JSON.parse(localStorage.getItem(AUTH_KEY) || "null");
-      if (parsed && typeof parsed.token === "string" && parsed.token.length >= 20) return parsed;
+      if (ownerOf(parsed) && typeof parsed.token === "string" && parsed.token.length >= 20) return parsed;
     } catch {}
     return null;
   }
@@ -101,7 +114,31 @@
       if (auth) localStorage.setItem(AUTH_KEY, JSON.stringify(auth));
       else localStorage.removeItem(AUTH_KEY);
     } catch {}
+    activateSession();
   }
+
+  function activateSession() {
+    const auth = getAuth();
+    const nextKey = storeFor(auth);
+    if (nextKey === storageKey && (auth?.token || null) === activeToken) return;
+    sessionGeneration++;
+    activeToken = auth?.token || null;
+    if (nextKey !== storageKey) {
+      save();
+      storageKey = nextKey;
+      db = readDeck();
+      normalizeDeck();
+    }
+    queue = [];
+    quizCards = [];
+    current = null;
+    home();
+    if ($("sync-now")) $("sync-now").disabled = false;
+  }
+
+  window.addEventListener("storage", (event) => {
+    if (event.key === AUTH_KEY || event.key === null) activateSession();
+  });
 
   function getDeviceId() {
     try {
@@ -233,7 +270,7 @@
       updated_at: Math.max(local.updated_at || 0, remote.updated_at || 0),
       deleted_at: winner.deleted_at ?? null,
       srs: mergeSrs(local.srs, remote.srs),
-      dirty: false,
+      dirty: Boolean(local.dirty),
     };
   }
 
@@ -553,6 +590,8 @@
 
   function grade(g) {
     if (!current) return;
+    current = db.cards[keyOf(current)];
+    if (!current || current.deleted_at) return nextCard();
     const isNew = !current.srs;
     if (isNew) {
       if (db.fresh.day !== today()) db.fresh = { day: today(), count: 0 };
@@ -693,12 +732,32 @@
     }
   }
 
+  const syncCard = (key, c) => ({
+    key,
+    front: c.front,
+    back: c.back,
+    detail: c.detail || "",
+    from: c.from || "",
+    to: c.to || "",
+    created_at: c.created_at || c.added,
+    updated_at: c.updated_at || c.added,
+    deleted_at: c.deleted_at ?? null,
+    srs: c.srs ? { ...c.srs } : null,
+  });
+  let syncFlight = null;
+
   async function syncNow() {
+    activateSession();
+    const generation = sessionGeneration;
+    if (syncFlight?.generation === generation) return null;
     const auth = getAuth();
     if (!auth) {
       setSyncStatus(isEn() ? "Sign in first to sync." : "Đăng nhập trước khi đồng bộ.");
       return null;
     }
+    const flight = { generation };
+    syncFlight = flight;
+    const isCurrentSession = () => generation === sessionGeneration && getAuth()?.token === auth.token;
     const btn = $("sync-now");
     if (btn) btn.disabled = true;
     setSyncStatus(isEn() ? "Syncing…" : "Đang đồng bộ…");
@@ -706,18 +765,7 @@
     try {
       const dirtyCards = Object.entries(db.cards)
         .filter(([, c]) => c.dirty || db.lastSyncAt === 0)
-        .map(([k, c]) => ({
-          key: k,
-          front: c.front,
-          back: c.back,
-          detail: c.detail || "",
-          from: c.from || "",
-          to: c.to || "",
-          created_at: c.created_at || c.added || Date.now(),
-          updated_at: c.updated_at || c.added || Date.now(),
-          deleted_at: c.deleted_at ?? null,
-          srs: c.srs || null,
-        }));
+        .map(([k, c]) => syncCard(k, c));
 
       const statsList = Object.values(db.stats || {})
         .filter((s) => (s.updated_at || 0) >= db.lastSyncAt || db.lastSyncAt === 0)
@@ -730,28 +778,40 @@
         }));
 
       const SYNC_BATCH = 200;
-      const chunks = [];
-      for (let i = 0; i < dirtyCards.length; i += SYNC_BATCH) {
-        chunks.push(dirtyCards.slice(i, i + SYNC_BATCH));
-      }
-      if (!chunks.length) chunks.push([]);
+      const MAX_SYNC_BYTES = 512 * 1024; // server/src/vocab.js MAX_BODY_BYTES
+      const byteSize = (payload) => new Blob([JSON.stringify(payload)]).size;
+      const skipped = [];
+      const prefs = (db.prefsUpdatedAt || 0) > 0
+        ? { new_per_day: NEW_PER_DAY, reverse: Boolean(db.reverse), updated_at: db.prefsUpdatedAt }
+        : null;
 
       let since = db.lastSyncAt || 0;
+      let sinceKey = null;
+      let completed = false;
+      let checkpoint = null;
       let totalPulled = 0;
       let totalPushed = 0;
       let serverTime = Date.now();
-      let chunkIdx = 0;
+      let cardIndex = 0;
 
       for (let page = 0; page < 40; page++) {
-        const batch = chunkIdx < chunks.length ? chunks[chunkIdx] : [];
+        const batch = [];
         const isFirst = page === 0;
-        const payload = {
-          since,
-          cards: batch,
-          stats: isFirst ? statsList : [],
-        };
-        if (isFirst && (db.prefsUpdatedAt || 0) > 0) {
-          payload.prefs = { new_per_day: NEW_PER_DAY, reverse: Boolean(db.reverse), updated_at: db.prefsUpdatedAt };
+        const payload = { since, since_key: sinceKey, cards: batch, stats: isFirst ? statsList : [] };
+        if (isFirst && prefs) payload.prefs = prefs;
+        if (byteSize(payload) > MAX_SYNC_BYTES) throw new Error("Sync metadata exceeds 512 KiB.");
+        while (cardIndex < dirtyCards.length && batch.length < SYNC_BATCH) {
+          const card = dirtyCards[cardIndex];
+          batch.push(card);
+          if (byteSize(payload) > MAX_SYNC_BYTES) {
+            batch.pop();
+            if (batch.length) break;
+            // An individual oversized card stays dirty, without blocking other cards.
+            skipped.push(card.key);
+            cardIndex++;
+            continue;
+          }
+          cardIndex++;
         }
         const res = await fetch(`${apiBase()}/v1/vocab/sync`, {
           method: "POST",
@@ -761,26 +821,33 @@
           },
           body: JSON.stringify(payload),
         });
+        if (!isCurrentSession()) return null;
         if (res.status === 401) {
           setAuth(null);
           renderSyncBox();
           throw new Error(isEn() ? "Session expired. Please sign in again." : "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
         }
         const data = await res.json().catch(() => ({}));
+        if (!isCurrentSession()) return null;
         if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
 
+        // Acknowledge only the exact state sent in this successful batch.
+        // New/imported/reviewed/deleted cards remain dirty for the next sync.
+        for (const sent of batch) {
+          const local = db.cards[sent.key];
+          if (local && JSON.stringify(syncCard(sent.key, local)) === JSON.stringify(sent)) local.dirty = false;
+        }
         totalPushed += batch.length;
-        chunkIdx++;
         serverTime = Number(data.server_now ?? data.server_time) || serverTime;
+        if (checkpoint === null) checkpoint = serverTime;
 
         const remoteCards = Array.isArray(data.cards) ? data.cards : [];
         totalPulled += remoteCards.length;
-        let maxCardUpdated = since;
         for (const rc of remoteCards) {
           const k = rc.key || keyOf(rc);
           const local = db.cards[k];
+          if (local?.dirty) continue;
           const updatedAt = Number(rc.updated_at) || Date.now();
-          if (updatedAt > maxCardUpdated) maxCardUpdated = updatedAt;
           const normalizedRemote = {
             key: k,
             front: rc.front,
@@ -824,30 +891,49 @@
         }
 
         if (data.has_more) {
-          const nextSince = Number(data.next_since) || maxCardUpdated;
-          if (nextSince <= since && chunkIdx >= chunks.length) break;
-          if (nextSince > since) since = nextSince;
-        } else if (chunkIdx < chunks.length) {
+          // Mirror the server's ORDER BY updated_at, card_key cursor contract.
+          const last = remoteCards[remoteCards.length - 1];
+          const nextSince = Number(last?.updated_at);
+          const nextKey = last && (last.key || keyOf(last));
+          if (!Number.isFinite(nextSince) || !nextKey || nextSince < since ||
+              (nextSince === since && sinceKey !== null && nextKey <= sinceKey)) {
+            throw new Error(isEn() ? "Sync cursor did not advance. Retry sync." : "Con trỏ đồng bộ không tiến. Hãy thử lại.");
+          }
+          since = nextSince;
+          sinceKey = nextKey;
+        } else if (cardIndex < dirtyCards.length) {
           since = serverTime;
+          sinceKey = null;
         } else {
+          completed = true;
           break;
         }
       }
+      if (!completed) {
+        throw new Error(isEn() ? "Sync incomplete. Retry sync." : "Đồng bộ chưa hoàn tất. Hãy thử lại.");
+      }
 
-      for (const c of Object.values(db.cards)) c.dirty = false;
-      db.lastSyncAt = serverTime;
+      db.lastSyncAt = checkpoint;
       save();
       home();
+      if (skipped.length) {
+        throw new Error(isEn()
+          ? `${skipped.length} oversized cards remain unsynced. Shorten their content and retry.`
+          : `${skipped.length} th\u1ebb qu\u00e1 l\u1edbn ch\u01b0a \u0111\u01b0\u1ee3c \u0111\u1ed3ng b\u1ed9. H\u00e3y r\u00fat ng\u1eafn n\u1ed9i dung r\u1ed3i th\u1eed l\u1ea1i.`);
+      }
       const msg = isEn()
         ? `Synced (${totalPushed} pushed, ${totalPulled} pulled).`
         : `Đã đồng bộ (đẩy ${totalPushed}, nhận ${totalPulled}).`;
       setSyncStatus(msg);
       return { pushed: totalPushed, pulled: totalPulled, synced_at: serverTime };
     } catch (err) {
+      if (!isCurrentSession()) return null;
+      save();
       setSyncStatus(isEn() ? `Sync failed: ${err.message}` : `Đồng bộ thất bại: ${err.message}`);
       return null;
     } finally {
-      if (btn) btn.disabled = false;
+      if (syncFlight === flight) syncFlight = null;
+      if (isCurrentSession() && btn) btn.disabled = false;
     }
   }
 
@@ -860,8 +946,6 @@
       }).catch(() => {});
     }
     setAuth(null);
-    db.lastSyncAt = 0;
-    save();
     renderSyncBox();
     setSyncStatus(isEn() ? "Signed out." : "Đã đăng xuất.");
   }

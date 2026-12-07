@@ -36,7 +36,7 @@ async function call(path, body, auth=token) {
   const r = await worker.fetch(new Request('http://local.test'+path,{method:body?'POST':'GET',headers:{'content-type':'application/json','accept-language':'en',...(auth?{authorization:'Bearer '+auth}:{})},body:body?JSON.stringify(body):undefined}),env);
   return {status:r.status,data:await r.json()};
 }
-const change = (action, extra={}) => ({action,user_id:1,days:7,reason:'Owner support request',request_id:crypto.randomUUID(),...extra});
+const change = (action, extra={}) => ({action,user_id:1,days:7,reason:'support_request',request_id:crypto.randomUUID(),...extra});
 const user = () => db.prepare('SELECT * FROM users WHERE id=1').get();
 
 test('all new routes require an admin session, user sessions rejected',async()=>{

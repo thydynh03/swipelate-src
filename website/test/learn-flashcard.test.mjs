@@ -183,3 +183,215 @@ test("2-way sync with /v1/vocab/sync merges remote cards & stats and renders 30-
 
   dom.window.close();
 });
+
+const account = (name) => ({ token: `token-for-${name}-000000000000000000`, email: `${name}@example.test` });
+const response = (data = {}) => ({ ok: true, status: 200, json: async () => ({ server_now: 1000, cards: [], stats: [], has_more: false, ...data }) });
+function changeAccount(window, auth) {
+  if (auth) window.localStorage.setItem("qt-sync-auth", JSON.stringify(auth));
+  else window.localStorage.removeItem("qt-sync-auth");
+  window.dispatchEvent(new window.StorageEvent("storage", { key: "qt-sync-auth" }));
+}
+
+test("account decks isolate cards, tombstones, stats and checkpoints across A/logout/B/A", async () => {
+  const requests = [];
+  const dom = bootLearn({ preStorage: { "qt-sync-auth": account("a") }, fetchImpl: async (url, init) => {
+    if (url.endsWith("/sync")) requests.push(JSON.parse(init.body));
+    return response();
+  } });
+  const { window } = dom;
+  const api = window.__SwipelateLearn;
+  api.merge([["private-a", "A", "", "en", "vi"]]);
+  api.getDb().tombstones["vi|deleted-a"] = 100;
+  api.getDb().stats["2026-12-06"] = { day: "2026-12-06", reviewed: 3, updated_at: 100 };
+  await api.syncNow();
+  await window.document.getElementById("sync-logout").onclick();
+  changeAccount(window, account("b"));
+  assert.equal(Object.keys(api.getDb().cards).length, 0);
+  assert.equal(window.document.getElementById("s-total").textContent, "0");
+  assert.equal(Object.keys(api.getDb().tombstones).length, 0);
+  await api.syncNow();
+  assert.deepEqual(requests[1].cards, []);
+  assert.deepEqual(requests[1].stats, []);
+  assert.equal(requests[1].since, 0);
+  changeAccount(window, account("a"));
+  assert.equal(api.getDb().cards["vi|private-a"].back, "A");
+  assert.equal(api.getDb().lastSyncAt, 1000);
+  assert.equal(api.getDb().stats["2026-12-06"].reviewed, 3);
+  assert.equal(api.getDb().tombstones["vi|deleted-a"], 100);
+  dom.window.close();
+});
+
+test("late sync responses, including 401, cannot write or sign out a different session", async () => {
+  for (const status of [200, 401]) {
+    let resolve;
+    const dom = bootLearn({ preStorage: { "qt-sync-auth": account("a") }, fetchImpl: () => new Promise(r => { resolve = r; }) });
+    const api = dom.window.__SwipelateLearn;
+    api.merge([["private-a", "A", "", "en", "vi"]]);
+    const pending = api.syncNow();
+    changeAccount(dom.window, account("b"));
+    resolve({ ...response({ cards: [{ front: "remote-a", back: "secret", to: "vi", updated_at: 99 }] }), status });
+    assert.equal(await pending, null);
+    assert.equal(Object.keys(api.getDb().cards).length, 0);
+    assert.equal(api.getDb().lastSyncAt, 0);
+    assert.equal(JSON.parse(dom.window.localStorage.getItem("qt-sync-auth")).email, account("b").email);
+    changeAccount(dom.window, account("a"));
+    assert.equal(api.getDb().cards["vi|private-a"].dirty, true);
+    dom.window.close();
+  }
+});
+
+test("unowned legacy deck stays local and is never automatically uploaded on sign-in", async () => {
+  const requests = [];
+  const dom = bootLearn({ preStorage: { "qt-deck-v1": { cards: { "vi|legacy": { front: "legacy", back: "private", to: "vi" } } } }, fetchImpl: async (_url, init) => {
+    requests.push(JSON.parse(init.body)); return response();
+  } });
+  changeAccount(dom.window, account("b"));
+  await dom.window.__SwipelateLearn.syncNow();
+  assert.deepEqual(requests[0].cards, []);
+  changeAccount(dom.window, null);
+  assert.equal(dom.window.__SwipelateLearn.getDb().cards["vi|legacy"].back, "private");
+  dom.window.close();
+});
+
+for (const count of [201, 401]) {
+  test(`sync reads all ${count} equal-timestamp cards using the server composite cursor`, async () => {
+    const cards = Array.from({ length: count }, (_, i) => ({ key: `vi|word-${String(i).padStart(4, "0")}`, front: `word-${String(i).padStart(4, "0")}`, back: "value", to: "vi", created_at: 900, updated_at: 1000, deleted_at: i === count - 1 ? 1000 : null }));
+    const requests = [];
+    const dom = bootLearn({ preStorage: { "qt-sync-auth": account("a") }, fetchImpl: async (_url, init) => {
+      const body = JSON.parse(init.body); requests.push(body);
+      const delta = cards.filter(c => c.updated_at > body.since || (c.updated_at === body.since && body.since_key != null && c.key > body.since_key));
+      return response({ server_now: 2000, cards: delta.slice(0, 200), has_more: delta.length > 200 });
+    } });
+    const api = dom.window.__SwipelateLearn;
+    assert.equal((await api.syncNow()).pulled, count);
+    assert.equal(Object.keys(api.getDb().cards).length, count);
+    assert.equal(api.getDb().tombstones[cards.at(-1).key], 1000);
+    assert.equal(requests[1].since, 1000);
+    assert.equal(requests[1].since_key, cards[199].key);
+    assert.equal(api.getDb().lastSyncAt, 2000);
+    assert.equal((await api.syncNow()).pulled, 0);
+    assert.equal(requests.length, Math.ceil(count / 200) + 1);
+    dom.window.close();
+  });
+}
+
+test("pagination safety limit and stalled cursor never commit a successful checkpoint", async () => {
+  for (const stalled of [true, false]) {
+    let requests = 0;
+    const dom = bootLearn({ preStorage: { "qt-sync-auth": account("a") }, fetchImpl: async () => {
+      requests++;
+      return response({ cards: [{ key: "vi|remote", front: "remote", back: "value", to: "vi", updated_at: stalled ? 100 : requests }], has_more: true });
+    } });
+    const api = dom.window.__SwipelateLearn;
+    assert.equal(await api.syncNow(), null);
+    assert.equal(api.getDb().lastSyncAt, 0);
+    assert.equal(requests, stalled ? 2 : 40);
+    dom.window.close();
+  }
+});
+
+test("slow sync preserves added, edited, deleted and reviewed cards and blocks overlap", async () => {
+  let release;
+  const requests = [];
+  const dom = bootLearn({ preStorage: { "qt-sync-auth": account("a") }, fetchImpl: async (_url, init) => {
+    const body = JSON.parse(init.body); requests.push(body);
+    if (requests.length === 1) return new Promise(resolve => { release = () => resolve(response({ server_now: Date.now() + 100, cards: body.cards.map(c => ({ ...c, updated_at: Date.now() + 100 })) })); });
+    return response();
+  } });
+  const api = dom.window.__SwipelateLearn;
+  const doc = dom.window.document;
+  api.merge([["review", "old", "", "en", "vi"], ["edit", "old", "", "en", "vi"], ["delete", "old", "", "en", "vi"], ["unchanged", "old", "", "en", "vi"]]);
+  const pending = api.syncNow();
+  assert.equal(await api.syncNow(), null);
+  assert.equal(requests.length, 1);
+  await api.importFile({ text: async () => JSON.stringify([{ front: "new", back: "new", to: "vi" }]) });
+  api.merge([["edit", "changed", "", "en", "vi"]]);
+  [...doc.querySelectorAll('#list li')].find(li => li.querySelector('p').textContent === 'delete').querySelector('button').click();
+  doc.getElementById("start-study").click();
+  doc.getElementById("g2").click();
+  const reviewed = JSON.parse(JSON.stringify(api.getDb().cards["vi|review"].srs));
+  assert.ok(reviewed);
+  release();
+  assert.ok(await pending);
+  for (const key of ["new", "edit", "delete", "review"]) assert.equal(api.getDb().cards[`vi|${key}`].dirty, true, key);
+  assert.equal(api.getDb().cards["vi|edit"].back, "changed");
+  assert.ok(api.getDb().cards["vi|delete"].deleted_at);
+  assert.deepEqual(JSON.parse(JSON.stringify(api.getDb().cards["vi|review"].srs)), reviewed);
+  assert.equal(api.getDb().cards["vi|unchanged"].dirty, false);
+  await api.syncNow();
+  assert.deepEqual(requests[1].cards.map(c => c.key).sort(), ["vi|delete", "vi|edit", "vi|new", "vi|review"]);
+  assert.deepEqual(requests[1].cards.find(c => c.key === "vi|review").srs, reviewed);
+  dom.window.close();
+});
+
+test("failed batches retain dirty cards and release the sync lock for retry", async () => {
+  let fail = true;
+  const dom = bootLearn({ preStorage: { "qt-sync-auth": account("a") }, fetchImpl: async () => {
+    if (fail) throw new Error("offline");
+    return response();
+  } });
+  const api = dom.window.__SwipelateLearn;
+  api.merge([["retry", "value", "", "en", "vi"]]);
+  assert.equal(await api.syncNow(), null);
+  assert.equal(api.getDb().cards["vi|retry"].dirty, true);
+  fail = false;
+  assert.ok(await api.syncNow());
+  assert.equal(api.getDb().cards["vi|retry"].dirty, false);
+  dom.window.close();
+});
+
+test("sync batches count and UTF-8 bytes including stats and preferences", async () => {
+  const requests = [];
+  const dom = bootLearn({ preStorage: { "qt-sync-auth": account("a") }, fetchImpl: async (_url, init) => {
+    assert.ok(Buffer.byteLength(init.body, "utf8") <= 512 * 1024);
+    const body = JSON.parse(init.body); requests.push(body);
+    assert.ok(body.cards.length <= 200);
+    return response({ server_now: 2000 });
+  } });
+  const api = dom.window.__SwipelateLearn;
+  api.merge(Array.from({ length: 200 }, (_, i) => [`word-${i}`, "\u6f22".repeat(1000), "", "en", "vi"]));
+  api.getDb().stats["2026-12-06"] = { day: "2026-12-06", reviewed: 4, updated_at: 1000 };
+  dom.window.document.getElementById("reverse").click();
+  assert.equal((await api.syncNow()).pushed, 200);
+  assert.ok(requests.length > 1);
+  assert.equal(requests[0].stats.length, 1);
+  assert.equal(requests[0].prefs.reverse, true);
+  assert.equal(new Set(requests.flatMap(r => r.cards.map(c => c.key))).size, 200);
+  assert.ok(Object.values(api.getDb().cards).every(c => !c.dirty));
+  dom.window.close();
+});
+
+test("a failed byte-limited batch keeps unsent cards dirty and persists successful acknowledgements", async () => {
+  const requests = [];
+  const dom = bootLearn({ preStorage: { "qt-sync-auth": account("a") }, fetchImpl: async (_url, init) => {
+    requests.push(JSON.parse(init.body));
+    if (requests.length === 2) throw new Error("offline");
+    return response();
+  } });
+  const api = dom.window.__SwipelateLearn;
+  api.merge(Array.from({ length: 400 }, (_, i) => [`word-${i}`, "\u6f22".repeat(1000), "", "en", "vi"]));
+  assert.equal(await api.syncNow(), null);
+  const accepted = new Set(requests[0].cards.map(c => c.key));
+  const saved = JSON.parse(dom.window.localStorage.getItem("qt-deck-v1:account:a%40example.test"));
+  for (const [key, card] of Object.entries(saved.cards)) assert.equal(card.dirty, !accepted.has(key));
+  assert.equal(saved.lastSyncAt, 0);
+  dom.window.close();
+});
+
+test("one oversized card stays dirty while valid cards continue syncing", async () => {
+  const sent = [];
+  const dom = bootLearn({ preStorage: { "qt-sync-auth": account("a") }, fetchImpl: async (_url, init) => {
+    assert.ok(Buffer.byteLength(init.body) <= 512 * 1024);
+    sent.push(...JSON.parse(init.body).cards); return response();
+  } });
+  const api = dom.window.__SwipelateLearn;
+  api.merge([["oversized", "x".repeat(512 * 1024), "", "en", "vi"], ["valid", "ok", "", "en", "vi"]]);
+  assert.equal(await api.syncNow(), null);
+  assert.deepEqual(sent.map(c => c.key), ["vi|valid"]);
+  assert.equal(api.getDb().cards["vi|oversized"].dirty, true);
+  assert.equal(api.getDb().cards["vi|valid"].dirty, false);
+  api.merge([["oversized", "shortened", "", "en", "vi"]]);
+  assert.ok(await api.syncNow());
+  assert.equal(api.getDb().cards["vi|oversized"].dirty, false);
+  dom.window.close();
+});

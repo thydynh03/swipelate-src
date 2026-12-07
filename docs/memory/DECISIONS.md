@@ -86,3 +86,6 @@
 - 2026-12-06 (#222): Vocabulary files and metadata are scoped by normalized account email hash. Legacy unscoped files stay signed-out; transfer requires explicit JSON export while signed out and import while signed in.
 
 - 2026-12-06 (#223): Vocabulary sync uses a single INSERT SELECT with canonical SQL merge and projected active-card count. Over-capacity batches write no cards; no schema migration or process-local lock is needed.
+- 2026-12-06 #228: PWA stores decks by normalized account email (auth API identity); unowned legacy decks stay in the signed-out store and require explicit backup/import to move to an account.
+
+- 2026-12-06 #231: Pro administration no longer collects new free-text reasons or refund recipient details. Owner-run pro-audit-privacy.sql separates legacy support text, preserves financial metadata and provides expiry/manual redaction; no production migration was run.

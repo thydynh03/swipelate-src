@@ -1,6 +1,6 @@
 # Owner guide: Pro administration
 
-Fresh databases use `server/schema.sql`; existing databases use the additive `server/pro-admin.sql` migration.
+Fresh databases use `server/schema.sql`; existing databases use `server/pro-admin.sql` followed by `server/pro-audit-privacy.sql`.
 
 ## One-time setup (owner runs manually)
 
@@ -9,6 +9,7 @@ Apply the additive migration before deploying the new Worker. From the repositor
 
 ```sh
 npx wrangler d1 execute quick-translate-stats --remote --config wrangler.toml --file pro-admin.sql
+npx wrangler d1 execute quick-translate-stats --remote --config wrangler.toml --file pro-audit-privacy.sql
 ```
 
 It creates only `admin_audit`, its triggers, and `ai_health`. Existing `users`,
@@ -22,7 +23,7 @@ as part of this implementation.
 ## Using stats.html
 
 Sign in through the existing PIN gate. In **Quản lý Pro**, search an email and
-filter by status, then choose a user. Enter a required reason, action, and days.
+filter by status, then choose a user. Select a required reason code, action, and days.
 Grant and extend both add days from the later of now or the current expiry;
 neither shortens an existing subscription. Revoke asks for confirmation, resets
 expiry to zero, and removes paid access and the three-day grace period. Existing
@@ -37,7 +38,7 @@ with exactly the same input after a network error; the original result is return
 without applying days twice. Reusing an ID with different input returns 409.
 The page retains the ID for a failed submission while that page remains open.
 After reloading during an uncertain result, inspect audit history before repeating.
-Audit records contain session-hash actor, timestamp, reason, action and old/new
+Audit records contain session-hash actor, timestamp, reason code, action and old/new
 expiry; all actions, including refund notes, are appended.
 
 **Thanh toán** lists payments by status and summarizes paid VND revenue by the
@@ -59,6 +60,39 @@ All `/admin/pro/*` routes require the existing `isAdmin` session check:
 The POST body is `{user_id, action, days, reason, request_id}`; `refund_note`
 also requires `payment_id`. Query parameters: `page`, `limit`, and `email` /
 `status` on users or `status` on payments. All dates are Unix milliseconds.
+
+## Audit privacy migration and erasure
+
+Before deploying this API/UI, pause Pro admin writes, back up D1, run the two
+migrations above in order, and verify completion before resuming writes. Do not
+roll back to an older API that writes free-text reasons. The privacy migration
+is rerunnable and temporarily replaces the audit UPDATE guard solely to redact
+legacy reasons; it does not replay payment or entitlement actions. Fresh schema
+already includes it. This migration has only been tested locally, not applied remotely.
+
+The API accepts `support_request`, `billing_correction`, `refund_requested`,
+`refund_completed` or `other` as `reason`. It rejects free text and `support_note`;
+never paste recipient names, banks or account numbers into immutable logs. Handle
+recipient details through the bank/payment provider. No new support text is collected
+by the Pro-change form. A refund reason code remains bookkeeping, not a money transfer.
+
+Recent legacy reasons move to `admin_support_notes`, restricted to authenticated
+admins. They expire 30 days after their original timestamp. Older reasons are
+erased during migration. Every legacy audit reason becomes `legacy_redacted`,
+preserving IDs, actor, action, payment reference, timestamps and before/after expiry.
+The daily retention task erases expired support text; expired text is excluded
+from the read API even before that task runs.
+
+For an authenticated erasure request received through `website/contact.html`, an
+owner uses `GET /admin/pro/support-notes?page=1&limit=100` (paginate as needed) to
+identify matching account/payment records, then `POST /admin/pro/redact-note`
+with `{ "audit_id": 123 }` for each note. Both routes require the existing admin
+Bearer session. Deletion and a content-free `admin_note_redactions` record are
+atomic; retries are safe and migration reruns cannot restore deleted text. The
+record retains audit ID, hashed admin session (or retention/migration actor),
+reason code and time. Financial audit and erasure metadata have no scheduled
+expiry. Owner-held backups may still contain old text and must be managed
+separately; this operation only removes it from the active database.
 
 ## Replace the expired AI key: exact place and command
 

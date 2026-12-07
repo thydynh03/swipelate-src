@@ -1,5 +1,7 @@
 # LESSONS
 
+- 2026-12-06 #230: On-device OCR/translation describes content processing, not all network traffic. Disclose ML Kit/Firebase metadata separately, including Google as recipient and opt-out/deletion limits; test no-JS HTML, VI/EN switching and the pinned mobile SDK inventory together.
+
 - 2026-12-02: ort-sys rc.13 linked clang_rt.osx for Apple Darwin; rc.15 removed that prerequisite from build/static_link/mod.rs while its aarch64 Darwin distribution still contains CoreML. Undefined ___isPlatformVersionAtLeast therefore needs compiler-rt, not a disabled execution provider or a deployment-target bump. Compare the local Cargo registry sources and upstream https://github.com/pykeio/ort/pull/600/files. Newer-macOS object warnings are separate: a successful link does not prove macOS 11 runtime compatibility. Exercise the release LTO/DMG build before tagging, not only cargo test.
 
 - Khai báo nhiều cửa sổ trong `tauri.conf.json` làm WebView2 lỗi `0x800700AA` lúc khởi động. Tạo popup và lớp OCR bằng code trong `setup`.
@@ -120,3 +122,12 @@
 - 2026-12-06 (#224): Clipboard thumbnails are display-only. Persist a separate lossless original for pinned images, budget and deduplicate by originals, and report missing originals instead of pasting old thumbnails. A 1920x1080 pixel-exact history/pin/reload/paste regression and UI error test cover this. Full Cargo: 220 passed, 20 ignored; the existing capability-test failure remains. Desktop scripts: 57 passed; frontend build passed.
 
 - 2026-12-06 (#226): Claim OTP sending with one conditional UPSERT and check changes before email. Refund rejected/failed claims and match the exact code hash, sent_at and expiry on delivery cleanup; an old failure must not delete a newer OTP. Mock-email SQLite race, resend, attempts, UTC rollover and DB-failure regressions pass; server suite: 176 passed.
+- 2026-12-06 #228: A shared PWA deck plus a reset checkpoint uploaded the previous account data. Account-owned storage and session guards must cover cards, tombstones, stats and checkpoints.
+
+- 2026-12-06 #227: Timestamp-only PWA pagination skipped equal-timestamp cards. Mirror the server composite cursor and never advance the durable checkpoint on stalled or capped pagination.
+
+- 2026-12-06 #229: Sync acknowledgement must compare each current card with its detached request snapshot. Preserve pending edits during response merge and serialize sync within a session; review must resolve the current stored card after a remote merge.
+
+- 2026-12-06 #232: Count-based sync batches can exceed the 512 KiB body limit with valid multibyte text. Measure the complete UTF-8 JSON envelope, retain oversized cards as dirty and preserve successful batch acknowledgements after later failures.
+
+- 2026-12-06 #231: Free-text reasons in append-only payment audit can trap banking PII. Accept fixed reason codes; migrate legacy text to an admin-only 30-day store with atomic, content-free erasure records. Fresh and upgraded SQLite paths are covered.

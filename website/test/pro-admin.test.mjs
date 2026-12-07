@@ -5,6 +5,22 @@ import {test} from 'node:test';
 const html=readFileSync(new URL('../stats.html',import.meta.url),'utf8');
 const script=readFileSync(new URL('../assets/pro-admin.js',import.meta.url),'utf8');
 const tick=()=>new Promise(r=>setTimeout(r,0));
+
+test('refund form offers only reason codes and bilingual guidance excludes banking details', () => {
+ const dom=new JSDOM(html,{runScripts:'outside-only'});
+ try {
+  const input=dom.window.document.querySelector('#pro-change [name="reason"]');
+  assert.equal(input.tagName,'SELECT');
+  assert.deepEqual([...input.options].map(o=>o.value),['support_request','billing_correction','refund_requested','refund_completed','other']);
+  assert.equal(input.getAttribute('aria-describedby'),'pro-reason-help');
+  assert.match(dom.window.document.getElementById('pro-reason-help').textContent,/số tài khoản/);
+  const translations=readFileSync(new URL('../assets/admin-i18n.js',import.meta.url),'utf8');
+  assert.match(translations,/Do not enter recipient names, banks or account numbers/);
+  const privacy=readFileSync(new URL('../assets/theme-i18n.js',import.meta.url),'utf8');
+  assert.match(privacy,/admin-only store, expires 30 days/);
+  assert.match(privacy,/hết hạn sau 30 ngày từ lúc ghi/);
+ } finally {dom.window.close();}
+});
 function setup(){
  const dom=new JSDOM(html,{url:'https://example.com/stats.html',runScripts:'outside-only'});
  const w=dom.window;let overview=0,accounts=0;const requests=[];
@@ -17,7 +33,7 @@ function setup(){
 test('Pro days validation follows the action; successful changes refresh accounts and overview',async()=>{
  const {dom,w,requests,counts}=setup();try{
  const form=w.document.getElementById('pro-change'),f=form.elements;
- f.user_id.value='1';f.reason.value='test';
+ f.user_id.value='1';f.reason.value='support_request';
  for(const action of ['grant','extend','revoke','refund_note','sign_out']){
   f.action.value=action;f.action.dispatchEvent(new w.Event('change'));f.days.value='';
   const needed=['grant','extend'].includes(action);

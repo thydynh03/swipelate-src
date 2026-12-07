@@ -334,7 +334,16 @@
             </label>
             <label>Số ngày <input name="days" type="number" min="0" max="3650" value="30"></label>
             <label>ID thanh toán (ghi chú hoàn tiền) <input name="payment_id" type="number" min="1"></label>
-            <label class="wide">Lý do bắt buộc <input name="reason" maxlength="500" required></label>
+            <label class="wide">Lý do bắt buộc
+              <select name="reason" required aria-describedby="pro-reason-help">
+                <option value="support_request">Yêu cầu hỗ trợ</option>
+                <option value="billing_correction">Điều chỉnh thanh toán</option>
+                <option value="refund_requested">Đã yêu cầu hoàn tiền</option>
+                <option value="refund_completed">Đã xử lý hoàn tiền</option>
+                <option value="other">Lý do khác</option>
+              </select>
+            </label>
+            <p id="pro-reason-help" class="meta wide">Chỉ lưu mã lý do. Không nhập tên người nhận, ngân hàng hoặc số tài khoản vào nhật ký. Xử lý thông tin nhận tiền qua ngân hàng hoặc PayOS.</p>
             <div class="wide row-actions">
               <button class="primary-btn" type="submit">Áp dụng</button>
               <span class="meta">Cấp / gia hạn cộng ngày từ hạn hiện tại hoặc hôm nay. Hoàn tiền chỉ lưu ghi chú.</span>
