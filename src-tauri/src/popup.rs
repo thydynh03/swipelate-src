@@ -433,6 +433,31 @@ pub fn show_error(app: &AppHandle, message: &str, anchor: Option<Rect>) {
     show(app);
 }
 
+/// Shows a short status message near the pointer and hides it after a moment,
+/// unless something else has taken over the popup since.
+pub fn show_notice(app: &AppHandle, message: &str) {
+    let (x, y) = platform::cursor_pos();
+    let generation = {
+        let mut popup = state(app).popup.lock();
+        popup.mode = Mode::Card;
+        popup.pending = None;
+        popup.anchor = Rect { left: x, top: y - 10, right: x, bottom: y + 12 };
+        popup.next_result();
+        popup.payload = json!({ "mode": "notice", "source": "", "message": message });
+        popup.generation
+    };
+    place(app, Rect { left: x, top: y - 10, right: x, bottom: y + 12 }, CARD_WIDTH, LOADING_HEIGHT);
+    emit(app);
+    show(app);
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(2200));
+        if state(&app).popup.lock().generation == generation {
+            dismiss(&app);
+        }
+    });
+}
+
 /// Reads the current selection, accessibility first, then copy: the text,
 /// optional clipboard HTML (copy path only), surrounding sentence, and anchor.
 fn read_selection() -> (Option<String>, Option<String>, Option<String>, Rect, Rect) {

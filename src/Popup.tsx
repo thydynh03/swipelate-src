@@ -588,6 +588,7 @@ export default function Popup() {
 
       {isLoading && <div className="loading" role="status" aria-label={t.popup_loading} />}
       {state.mode === "error" && <p className="error">{stripObj(state.message)}</p>}
+      {state.mode === "notice" && <p className="notice">{state.message}</p>}
       {state.mode === "polish" && <Polish key={source} text={cleanSource} source={null} replaceable={replaceable} t={t} onResize={fit} />}
 
       {result && (

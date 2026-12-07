@@ -39,6 +39,7 @@ export type PopupState =
   | { mode: "loading"; source: string }
   | { mode: "result"; source: string; result: Translation; partial?: boolean; imageGeneration?: number | null; replaceable?: boolean }
   | { mode: "error"; source: string; message: string }
+  | { mode: "notice"; source: string; message: string }
   | { mode: "polish"; source: string; replaceable?: boolean };
 
 export type PolishTone = "fix" | "professional" | "polite" | "concise" | "friendly";

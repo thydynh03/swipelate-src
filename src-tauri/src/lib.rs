@@ -327,6 +327,15 @@ fn toggle_pause(app: &AppHandle) {
     log(format!("pause shortcut: {}", if paused { "paused" } else { "resumed" }));
     register_hotkeys(app);
     sync_tray(app);
+    // Pausing used to be silent, so it looked as if the app had quit and the second press
+    // "did nothing". Say what happened and how to undo it.
+    let key = app.state::<AppState>().settings.read().quit_hotkey.clone();
+    let message = if paused {
+        ui_format!("Swipelate đã tạm dừng (vẫn chạy ngầm). Nhấn {key} để bật lại.", "Swipelate is paused (still running). Press {key} to resume.")
+    } else {
+        ui_format!("Swipelate đã bật lại.", "Swipelate is back on.")
+    };
+    popup::show_notice(app, &message);
 }
 
 fn register_hotkeys(app: &AppHandle) -> Vec<String> {
