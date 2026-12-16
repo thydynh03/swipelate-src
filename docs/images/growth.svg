@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 390" font-family="Segoe UI,Helvetica,Arial,sans-serif">
+<rect width="860" height="390" rx="14" fill="#ffffff"/>
+<text x="24" y="34" font-size="18" font-weight="700" fill="#1f2328">Swipelate growth</text>
+<text x="24" y="52" font-size="12" fill="#656d76">Cumulative GitHub installer downloads by release · Oct 18 – Dec 07, 2026</text>
+<line x1="64" x2="650" y1="338.0" y2="338.0" stroke="#eaeef2"/>
+<text x="56" y="342.0" font-size="11" fill="#656d76" text-anchor="end">0</text>
+<line x1="64" x2="650" y1="285.6" y2="285.6" stroke="#eaeef2"/>
+<text x="56" y="289.6" font-size="11" fill="#656d76" text-anchor="end">50</text>
+<line x1="64" x2="650" y1="233.2" y2="233.2" stroke="#eaeef2"/>
+<text x="56" y="237.2" font-size="11" fill="#656d76" text-anchor="end">100</text>
+<line x1="64" x2="650" y1="180.8" y2="180.8" stroke="#eaeef2"/>
+<text x="56" y="184.8" font-size="11" fill="#656d76" text-anchor="end">150</text>
+<line x1="64" x2="650" y1="128.4" y2="128.4" stroke="#eaeef2"/>
+<text x="56" y="132.4" font-size="11" fill="#656d76" text-anchor="end">200</text>
+<line x1="64" x2="650" y1="76.0" y2="76.0" stroke="#eaeef2"/>
+<text x="56" y="80.0" font-size="11" fill="#656d76" text-anchor="end">250</text>
+<polygon points="64.0,338.0 64.0,337.0 75.7,335.9 75.7,328.6 157.8,324.4 169.5,322.3 169.5,320.2 181.2,317.0 181.2,317.0 181.2,300.3 251.5,299.2 263.2,234.2 591.4,225.9 591.4,158.8 650.0,102.2 650.0,338.0" fill="#ff7a59" fill-opacity="0.12"/>
+<polyline points="64.0,337.0 75.7,335.9 75.7,328.6 157.8,324.4 169.5,322.3 169.5,320.2 181.2,317.0 181.2,317.0 181.2,300.3 251.5,299.2 263.2,234.2 591.4,225.9 591.4,158.8 650.0,102.2" fill="none" stroke="#ff7a59" stroke-width="2.5" stroke-linejoin="round"/>
+<circle cx="64.0" cy="337.0" r="3.5" fill="#ff7a59"><title>v0.1.32 · 2026-10-18 · 1 downloads</title></circle>
+<circle cx="75.7" cy="335.9" r="3.5" fill="#ff7a59"><title>v0.1.33 · 2026-10-19 · 2 downloads</title></circle>
+<circle cx="75.7" cy="328.6" r="3.5" fill="#ff7a59"><title>v0.1.34 · 2026-10-19 · 9 downloads</title></circle>
+<circle cx="157.8" cy="324.4" r="3.5" fill="#ff7a59"><title>v0.1.35 · 2026-10-26 · 13 downloads</title></circle>
+<circle cx="169.5" cy="322.3" r="3.5" fill="#ff7a59"><title>v0.1.36 · 2026-10-27 · 15 downloads</title></circle>
+<circle cx="169.5" cy="320.2" r="3.5" fill="#ff7a59"><title>v0.1.37 · 2026-10-27 · 17 downloads</title></circle>
+<circle cx="181.2" cy="317.0" r="3.5" fill="#ff7a59"><title>v0.1.38 · 2026-10-28 · 20 downloads</title></circle>
+<circle cx="181.2" cy="317.0" r="3.5" fill="#ff7a59"><title>v0.1.39 · 2026-10-28 · 20 downloads</title></circle>
+<circle cx="181.2" cy="300.3" r="3.5" fill="#ff7a59"><title>v0.1.40 · 2026-10-28 · 36 downloads</title></circle>
+<circle cx="251.5" cy="299.2" r="3.5" fill="#ff7a59"><title>v0.1.41 · 2026-11-03 · 37 downloads</title></circle>
+<circle cx="263.2" cy="234.2" r="3.5" fill="#ff7a59"><title>v0.1.42 · 2026-11-04 · 99 downloads</title></circle>
+<circle cx="591.4" cy="225.9" r="3.5" fill="#ff7a59"><title>v0.1.43 · 2026-12-02 · 107 downloads</title></circle>
+<circle cx="591.4" cy="158.8" r="3.5" fill="#ff7a59"><title>v0.1.44 · 2026-12-02 · 171 downloads</title></circle>
+<circle cx="650.0" cy="102.2" r="3.5" fill="#ff7a59"><title>v0.1.45 · 2026-12-07 · 225 downloads</title></circle>
+<text x="64.0" y="358" font-size="11" fill="#656d76" text-anchor="middle">Oct 18</text>
+<text x="228.1" y="358" font-size="11" fill="#656d76" text-anchor="middle">Nov 01</text>
+<text x="579.7" y="358" font-size="11" fill="#656d76" text-anchor="middle">Dec 01</text>
+<text x="650.0" y="358" font-size="11" fill="#656d76" text-anchor="middle">Dec 07</text>
+<text x="644.0" y="92.2" font-size="12" font-weight="700" fill="#c2410c" text-anchor="end">225</text>
+<text x="674" y="114" font-size="26" font-weight="700" fill="#1f2328">184</text>
+<text x="674" y="132" font-size="11" fill="#656d76">devices active, last 30 days</text>
+<text x="674" y="180" font-size="26" font-weight="700" fill="#1f2328">196</text>
+<text x="674" y="198" font-size="11" fill="#656d76">devices ever used</text>
+<text x="674" y="246" font-size="26" font-weight="700" fill="#1f2328">113</text>
+<text x="674" y="264" font-size="11" fill="#656d76">Microsoft Store installs</text>
+<text x="674" y="312" font-size="26" font-weight="700" fill="#1f2328">225</text>
+<text x="674" y="330" font-size="11" fill="#656d76">GitHub installer downloads</text>
+<text x="24" y="378" font-size="10" fill="#8c959f">Sources: GitHub Releases API; anonymous usage counter and Microsoft Store dashboard (Dec 2026).</text>
+</svg>
