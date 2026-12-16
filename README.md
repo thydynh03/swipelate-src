@@ -26,6 +26,8 @@ Reading an email, a PDF or a chat in another language usually means copying text
 
 ### Adoption
 
+<p align="center"><img src="docs/images/growth.svg" alt="Swipelate growth: cumulative downloads and active devices" width="820"></p>
+
 | Metric (as of Dec 2026) | Count |
 |---|---|
 | Installs from Microsoft Store | **113** (93 in the last 30 days) |
