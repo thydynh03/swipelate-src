@@ -1,104 +1,107 @@
+<div align="center">
+
+<img src="website/assets/icon-256.png" width="96" alt="Swipelate logo">
+
 # Swipelate
 
-> Repo mã nguồn **riêng tư** (`swipelate-src`). Bộ cài phát hành công khai ở repo `thydynh03/swipelate` (chỉ có README và Releases). Không đưa link tới repo này lên web hay app.
+**Select text in any app. The translation appears right where you are.**
 
-Ứng dụng desktop chạy nền: bôi đen văn bản ở bất kỳ phần mềm nào, bản dịch hiện trong popup ngay tại vùng bôi đen. Mặc định dịch Anh ↔ Việt.
+A lightweight desktop translator for Windows and macOS: online, offline, OCR and live captions, with English ↔ Vietnamese as the default pair.
 
-Trước bản 0.1.22 app có tên **Quick Translate**. Bản cài cũ tự cập nhật lên Swipelate và giữ nguyên cài đặt; trên macOS, kéo Swipelate vào Applications rồi xoá "Quick Translate" cũ.
+[![Release](https://img.shields.io/github/v/release/thydynh03/swipelate?label=release&color=ff7a59)](https://github.com/thydynh03/swipelate/releases/latest)
+[![GitHub downloads](https://img.shields.io/github/downloads/thydynh03/swipelate/total?label=GitHub%20downloads&color=2ea44f)](https://github.com/thydynh03/swipelate/releases)
+[![Microsoft Store](https://img.shields.io/badge/Microsoft%20Store-Get%20it-0078d4?logo=microsoft)](https://apps.microsoft.com/detail/9NWX2CTRQ2RX)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Platforms](https://img.shields.io/badge/platform-Windows%2010%2F11%20%7C%20macOS%2011%2B-lightgrey)
 
-**Trang giới thiệu và tải về:** https://swipelate.com/ · [Tài liệu](https://swipelate.com/docs.html) · [Giấy phép](https://swipelate.com/license.html)
+[Website](https://swipelate.com/) · [Documentation](https://swipelate.com/docs.html) · [Download](#download) · [Tiếng Việt](README.vi.md)
 
-## Tải về
+<img src="docs/images/hero.png" alt="Swipelate website: select text and the translation appears in place" width="860">
 
-| Hệ điều hành | Tệp | Ghi chú |
-|---|---|---|
-| Windows 10/11 x64 | [Swipelate-Setup-x64.exe](https://github.com/thydynh03/swipelate/releases/latest/download/Swipelate-Setup-x64.exe) | Đầy đủ tính năng |
-| macOS 11+ (Apple Silicon) | [Swipelate-macOS-AppleSilicon.dmg](https://github.com/thydynh03/swipelate/releases/latest/download/Swipelate-macOS-AppleSilicon.dmg) | Đầy đủ tính năng (OCR Vision, hover, nghe tiếng macOS 13+, Services, Shortcuts) |
-| macOS 11+ (Intel) | [Swipelate-macOS-Intel.dmg](https://github.com/thydynh03/swipelate/releases/latest/download/Swipelate-macOS-Intel.dmg) | Hỗ trợ máy Mac chip Intel x64 |
+</div>
 
-Nếu bộ cài chưa ký số Developer ID / chứng chỉ Windows, hệ điều hành sẽ cảnh báo khi mở lần đầu; xem hướng dẫn trong trang tài liệu.
+## Why Swipelate
 
-## Cách dùng
+Reading an email, a PDF or a chat in another language usually means copying text into a browser tab. Swipelate removes that step: highlight the text and a small popup shows the translation next to it, in any application, without switching windows.
 
-| Thao tác (Windows / macOS) | Kết quả |
+### Adoption
+
+| Metric (as of Dec 2026) | Count |
 |---|---|
-| Bôi đen (kéo chuột, double-click, triple-click) rồi bấm biểu tượng nhỏ cạnh con trỏ | Dịch vùng bôi đen (hoặc dịch ngay nếu bật Instant Translate) |
-| `Alt+Q` / `Control+Option+Q` | Dịch vùng bôi đen, không cần bấm biểu tượng |
-| `Alt+W` / `Control+Option+W` rồi kéo một hình chữ nhật | Dịch chữ trong vùng màn hình (OCR), dùng cho ảnh, PDF scan |
-| `Alt+E` / `Control+Option+E` | Dịch cả cửa sổ đang mở, bản dịch phủ lên từng đoạn chữ |
-| `Alt+R` / `Control+Option+R` | Dịch thời gian thực: (1) toàn màn hình, (2) chọn vùng với nền mờ, (3) **Nghe tiếng** (Windows Live Captions / macOS 13+ ScreenCaptureKit + Apple Speech) |
-| `Alt+T` / `Control+Option+T` | **Trau chuốt** văn bản đang bôi đen (sửa ngữ pháp, viết lại theo giọng văn, thay thế tại chỗ) |
-| `Alt+X` / `Control+Option+X` | Thoát nhanh ứng dụng |
-| `Cmd+Shift+V` (macOS; tắt sẵn trên Windows) | **Bảng clipboard** kiểu Spotlight: dán lại, ghim hoặc dịch các đoạn đã sao chép |
-| Bấm một từ trong phần văn bản gốc của popup | Tra riêng từ đó |
-| Giữ `Ctrl` (Windows) / `⌃ Control` (macOS) và rê chuột lên văn bản | Dịch từ hoặc cả câu dưới con trỏ |
-| Tab **Phụ đề** trong Cài đặt | Kéo thả tệp `.srt` / `.vtt` để dịch phụ đề theo lô |
-| Chuột phải → **Services** (macOS) hoặc `swipelate://translate?text=...` | Gọi Dịch / Trau chuốt trực tiếp từ menu chuột phải hệ thống, Apple Shortcuts, Raycast |
-| Biểu tượng ở khay hệ thống (Windows) / thanh menu (macOS) | Mở Cài đặt, bật/tắt tự hiện biểu tượng, kiểm tra cập nhật, thoát |
+| Installs from Microsoft Store | **113** (93 in the last 30 days) |
+| Installer downloads from GitHub | **225** |
+| Devices active in the last 30 days | **184** |
+| Devices that have ever used the app | **196** |
 
-Tra một từ tiếng Anh thì popup có thêm nghĩa theo từ loại, phiên âm, định nghĩa tiếng Anh và nút mở từ điển Cambridge / Oxford.
+Figures come from the project's anonymous usage counter (no text or personal data is collected) and the Microsoft Store dashboard.
 
-## Engine dịch
+## Features
 
-1. **Google** (mặc định): không cần key, cần mạng.
-2. **Offline**: model Opus-MT chạy trên máy (hỗ trợ CoreML trên Apple Silicon với dự phòng CPU), không cần mạng hay key. Tải model trong Cài đặt → Engine dịch (khoảng 107 MB mỗi chiều). Khi engine chính lỗi (ví dụ mất mạng), ứng dụng tự chuyển sang offline.
-3. **Claude, DeepL, AI qua OpenAI API** (ChatGPT, Gemini, Ollama, LM Studio): chỉ dùng khi bạn cấu hình; là dự phòng sau offline.
+| | |
+|---|---|
+| **Select to translate** | Drag, double-click or triple-click, then click the small icon (or enable instant translate). |
+| **Hotkeys** | `Alt+Q` translate selection · `Alt+W` OCR a screen region · `Alt+E` translate a whole window · `Alt+R` live translation (screen, region or system audio) · `Alt+T` polish writing · `Alt+X` pause/resume. On macOS: `Control+Option+…`. |
+| **Offline mode** | On-device Opus-MT models (CoreML on Apple Silicon). Automatic fallback when the network drops. |
+| **Built-in dictionary** | 107,000+ English–Vietnamese entries from Wiktionary, with parts of speech and phonetics. |
+| **OCR & live captions** | Windows OCR / VietOCR and Apple Vision; live captions from system audio. |
+| **Writing polish** | Fix grammar and rewrite in a chosen tone, replaced in place. |
+| **Vocabulary & flashcards** | Save words, sync across desktop, web and mobile, review with spaced repetition. |
+| **Clipboard panel** | Spotlight-style history to paste again, pin or translate. |
+| **Subtitles** | Drag in `.srt` / `.vtt` files to translate them in batch. |
+| **macOS integration** | Services menu, `swipelate://` URL scheme for Shortcuts and Raycast. |
 
-Offline dịch câu tốt. Từ đơn tiếng Anh được tra trong từ điển Anh–Việt đóng gói sẵn (hơn 107.000 từ từ Wiktionary, CC BY-SA, xem `src-tauri/data/NOTICE.md`; tạo lại bằng `scripts/build-dictionary.py`), kể cả dạng biến đổi như “leveraging”. Từ không có trong từ điển thì chuyển sang nguồn online khi có mạng.
+### Translation engines
 
-## Phát triển
+1. **Google** (default, no key required).
+2. **Offline** Opus-MT running on your machine.
+3. **Claude, DeepL or any OpenAI-compatible API** (ChatGPT, Gemini, Ollama, LM Studio) when you add your own key.
 
-Cần Node 20+, pnpm, Rust (stable) và trên Windows là MSVC Build Tools + WebView2.
+## Download
+
+| Platform | Download | Notes |
+|---|---|---|
+| Windows 10/11 x64 | [Microsoft Store](https://apps.microsoft.com/detail/9NWX2CTRQ2RX) | Recommended: no SmartScreen warning, automatic updates |
+| Windows 10/11 x64 | [Swipelate-Setup-x64.exe](https://github.com/thydynh03/swipelate/releases/latest/download/Swipelate-Setup-x64.exe) | Built-in updater |
+| macOS 11+ (Apple Silicon) | [Swipelate-macOS-AppleSilicon.dmg](https://github.com/thydynh03/swipelate/releases/latest/download/Swipelate-macOS-AppleSilicon.dmg) | Needs Accessibility and Screen Recording permissions |
+
+Every release ships `SHA256SUMS.txt` for verifying installers.
+
+<p align="center"><img src="docs/images/docs.png" alt="Swipelate documentation page" width="760"></p>
+
+## Building from source
+
+Requirements: Node 24+, pnpm, Rust stable; on Windows, MSVC Build Tools and WebView2.
 
 ```bash
 pnpm install
+pnpm tauri dev                      # run in development
+pnpm build                          # type-check and build the frontend
+cd src-tauri && cargo test          # Rust tests
+pnpm tauri build --bundles nsis     # Windows installer
 ```
 
-```bash
-pnpm tauri dev
-```
+Server tests: `cd server && npm test`. Website and script tests: `node --test website/test/*.test.mjs scripts/*.test.mjs`.
 
-```bash
-pnpm tauri build
-```
+## Project structure
 
-Test:
+| Path | Contents |
+|---|---|
+| `src-tauri/` | Rust core (Tauri 2): selection detection, popup, OCR, engines, updater |
+| `src-tauri/src/platform/` | OS-specific code; `windows.rs` and `macos.rs` expose the same API |
+| `src/` | React UI: popup, capture overlay, clipboard panel, settings |
+| `server/` | Cloudflare Worker + D1: anonymous stats, accounts, Pro, payments |
+| `website/` | swipelate.com (Cloudflare Workers static assets) |
+| `mobile/` | Mobile app |
+| `docs/` | Plans, specs and project memory |
 
-```bash
-cd src-tauri && cargo test
-```
+## Contributing
 
-Test dịch offline thật (tải khoảng 210 MB model vào thư mục tạm):
+Bug reports, ideas and pull requests are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) first, and report security issues privately as described in [SECURITY.md](SECURITY.md).
 
-```bash
-cd src-tauri && cargo test offline_end_to_end -- --ignored --nocapture
-```
+## Privacy
 
-Xem web cục bộ (`website/`):
+Translation text is sent only to the engine you choose, or stays on your device in offline mode. The usage counter is anonymous and never records text. Details: [privacy policy](https://swipelate.com/privacy.html).
 
-```bash
-cd website && npx wrangler dev
-```
+## License
 
-## Cấu trúc
-
-- `src-tauri/src/platform/`: phần riêng từng hệ điều hành (`windows.rs`, `macos.rs` cùng tập hàm public: đọc vùng bôi đen, hook chuột, cửa sổ nổi, OCR, nghe tiếng, Services, bảng clipboard).
-- `src-tauri/src/engine/`: các engine dịch, trau chuốt và từ điển.
-- `src-tauri/src/popup.rs`, `trigger.rs`, `capture.rs`, `clipboard.rs`, `subtitles.rs`, `vocab.rs`: popup, nhận diện thao tác bôi đen, chọn vùng/dịch trực tiếp, clipboard, phụ đề, từ vựng.
-- `src/`: giao diện React (popup, lớp chọn vùng, bảng clipboard, cài đặt).
-- `website/`: trang giới thiệu tĩnh chạy trên **Cloudflare Workers static assets** (`website/wrangler.jsonc`, `website/worker.js`), tự triển khai khi đẩy `main` (xem `docs/private-source.md`).
-- `server/`: Cloudflare Worker + D1 cho thống kê, tài khoản Pro, proxy trau chuốt, thanh toán PayOS và form liên hệ.
-- `.github/workflows/`: `build` (test trên Windows + macOS), `release` (đẩy tag `v*` để dựng bộ cài Windows x64, macOS Apple Silicon & Intel và đăng lên Releases của repo công khai `thydynh03/swipelate`).
-- `docs/PLAN.md`, `docs/memory/`: kế hoạch, tiến độ, bài học, quyết định.
-
-## Giới hạn hiện tại
-
-- Trên macOS cần cấp quyền **Accessibility**, **Input Monitoring** (bôi đen/hook chuột), **Screen Recording** (OCR/nghe tiếng) và **Speech Recognition** (nghe tiếng macOS 13+). Có thể xem trạng thái và mở nhanh trong Cài đặt → Chung.
-- Trong một số app Electron/Chromium chưa bật đầy đủ Accessibility, popup có thể đặt theo vị trí con trỏ thay vì toạ độ chính xác của vùng bôi đen.
-- Trên Windows, không hoạt động trên cửa sổ chạy quyền admin trừ khi Swipelate cũng chạy quyền admin.
-- Trên Windows, OCR tiếng Việt cần tải model `ocr-vi` (VietOCR); trên macOS, Apple Vision đọc tiếng Việt trực tiếp.
-- API key lưu dạng văn bản thường trong thư mục dữ liệu ứng dụng (`%APPDATA%\com.quicktranslate.app\settings.json` trên Windows, `~/Library/Application Support/com.quicktranslate.app/settings.json` trên macOS).
-
-## Giấy phép
-
-© 2026 thydynh03, phần mềm miễn phí, mã nguồn không công khai từ bản 0.1.33; các bản đến 0.1.32 theo MIT. Xem [LICENSE](LICENSE). Dữ liệu từ điển Anh–Việt lấy từ Wiktionary (CC BY-SA), xem `src-tauri/data/NOTICE.md`.
+[MIT](LICENSE) © 2026 thydynh03. Dictionary data from Wiktionary is licensed CC BY-SA, see `src-tauri/data/NOTICE.md`.

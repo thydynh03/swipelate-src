@@ -1,19 +1,25 @@
-Swipelate License
+MIT License
 
-Copyright (c) 2026 thydynh03. All rights reserved.
+Copyright (c) 2026 thydynh03
 
-This license applies to Swipelate version 0.1.33 and later, as distributed in binary form from swipelate.com, from its GitHub release page and from the Microsoft Store (the "Software").
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
 
-1. You may download, install and use the Software free of charge, for personal or commercial purposes, on any number of devices.
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
 
-2. You may share unmodified copies of the official installers, provided that you charge no fee for them and keep this notice.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
-3. You may not sell, rent or sublicense the Software, distribute modified copies of it, or reverse engineer, decompile or disassemble it, except to the extent that applicable law expressly permits.
-
-4. Swipelate accounts and the Swipelate Pro plan are also governed by the Terms of Service at https://swipelate.com/terms.html.
-
-5. Third-party components included in the Software remain under their own licenses.
-
-Versions 0.1.0 through 0.1.32 were released under the MIT License; those versions, and any copy of their source code you have received, remain under the MIT License.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHOR OR COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+Third-party data: the English–Vietnamese dictionary in src-tauri/data is
+derived from Wiktionary and licensed under CC BY-SA; see
+src-tauri/data/NOTICE.md.

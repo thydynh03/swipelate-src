@@ -22,7 +22,7 @@ Swipelate: app desktop Tauri 2 (Rust + React/TypeScript). Bôi đen văn bản �
 - Phần riêng hệ điều hành chỉ nằm trong `src-tauri/src/platform/`. Hai file `windows.rs` và `macos.rs` phải có cùng tập hàm public.
 - Popup và lớp OCR tạo bằng code trong `setup`, không khai báo trong `tauri.conf.json`.
 - Nội dung web (`website/`) phải khớp với tính năng thật. Tính năng chưa có trên macOS thì ghi rõ.
-- Mã nguồn không công khai. Repo này là `thydynh03/swipelate-src` (private); repo public `thydynh03/swipelate` chỉ có README và Releases. Không đưa link tới repo mã nguồn, chữ "mã nguồn mở / open source" hay link GitHub Issues lên web, app, README công khai hay SEO (JSON-LD). Liên hệ và báo lỗi đi qua `website/contact.html` (`POST /contact` của Worker, đọc trong `stats.html`). Chi tiết: `docs/private-source.md`.
+- Mã nguồn mở theo MIT, repo `thydynh03/swipelate-src` (public). Bộ cài vẫn đăng ở Releases của `thydynh03/swipelate`. Liên hệ và báo lỗi qua `website/contact.html` hoặc GitHub Issues. Lỗ hổng bảo mật báo riêng theo `SECURITY.md`.
 - Web `website/` chạy trên Cloudflare Workers static assets (`website/wrangler.jsonc`, `website/worker.js`), tự deploy khi đẩy `main`. Không dùng Cloudflare Pages: Pages đổi `/x.html` thành `/x`, làm hỏng file xác minh Google và canonical.
 - Tên tệp phát hành cố định (`Swipelate-Setup-x64.exe`, `Swipelate-macOS-AppleSilicon.dmg`): web liên kết tới `github.com/thydynh03/swipelate/releases/latest/download/<tên>` và app kiểm cập nhật ở `api.github.com/repos/thydynh03/swipelate/releases/latest`. Workflow `release` đăng lên repo public bằng secret `RELEASE_TOKEN`.
 - Phát hành: tăng version ở `package.json`, `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json`, rồi đẩy tag `vX.Y.Z`.
