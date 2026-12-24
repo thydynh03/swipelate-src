@@ -76,7 +76,7 @@ test("production latest URL routes without a token and returns stable despite ne
     ["ignored=1&tag=%6Catest", "v0.1.42", false],
   ]) {
     const response = await worker.fetch(new Request(
-      "https://quick-translate-stats.request-desk.workers.dev/update/release?" + query,
+      "https://api.swipelate.com/update/release?" + query,
     ), {});
     assert.equal(response.status, 200);
     const data = await response.json();

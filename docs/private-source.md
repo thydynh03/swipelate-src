@@ -28,7 +28,7 @@ cd server && npx wrangler deploy
 Kiểm tra (phải ra `{"ok":true}`; tin này hiện trong trang quản trị, bấm "Đánh dấu đã xử lý"):
 
 ```bash
-curl -s -X POST https://quick-translate-stats.request-desk.workers.dev/contact -H "content-type: application/json" -d '{"topic":"other","message":"Thử form liên hệ sau khi deploy","elapsed":9000}'
+curl -s -X POST https://api.swipelate.com/contact -H "content-type: application/json" -d '{"topic":"other","message":"Thử form liên hệ sau khi deploy","elapsed":9000}'
 ```
 
 ## 2. Đưa web mới lên (vẫn trên GitHub Pages)

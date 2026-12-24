@@ -116,7 +116,7 @@ Then perform an authorized owner test and inspect the health timestamp/category.
 
 - Confirm `SEPAY_BANK`, `SEPAY_ACCOUNT`, `SEPAY_HOLDER` in `server/wrangler.toml`
   and `SEPAY_WEBHOOK_SECRET` as a Worker secret (`npx wrangler secret put SEPAY_WEBHOOK_SECRET`),
-  then register `https://quick-translate-stats.request-desk.workers.dev/billing/sepay-webhook`
+  then register `https://api.swipelate.com/billing/sepay-webhook`
   in SePay (`my.sepay.vn/webhooks`) with API Key auth matching `SEPAY_WEBHOOK_SECRET`.
   (Legacy PayOS keys `PAYOS_*` remain supported if `SEPAY_WEBHOOK_SECRET` is not set or `PAYMENT_PROVIDER="payos"`.)
 - Confirm prices in `server/src/billing.js` (`PLANS`): month 39,000 VND,

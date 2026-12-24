@@ -633,7 +633,7 @@
                 PRODUCT_NAME = "$(TARGET_NAME)";
                 SKIP_INSTALL = YES;
                 SWIFT_VERSION = 5.0;
-                SWIPELATE_API_URL = "https://quick-translate-stats.request-desk.workers.dev";
+                SWIPELATE_API_URL = "https://api.swipelate.com";
                 TARGETED_DEVICE_FAMILY = "1,2";
             };
             name = Debug;
@@ -651,7 +651,7 @@
                 PRODUCT_NAME = "$(TARGET_NAME)";
                 SKIP_INSTALL = YES;
                 SWIFT_VERSION = 5.0;
-                SWIPELATE_API_URL = "https://quick-translate-stats.request-desk.workers.dev";
+                SWIPELATE_API_URL = "https://api.swipelate.com";
                 TARGETED_DEVICE_FAMILY = "1,2";
             };
             name = Profile;
@@ -669,7 +669,7 @@
                 PRODUCT_NAME = "$(TARGET_NAME)";
                 SKIP_INSTALL = YES;
                 SWIFT_VERSION = 5.0;
-                SWIPELATE_API_URL = "https://quick-translate-stats.request-desk.workers.dev";
+                SWIPELATE_API_URL = "https://api.swipelate.com";
                 TARGETED_DEVICE_FAMILY = "1,2";
             };
             name = Release;

@@ -8,7 +8,7 @@
   const NEW_PER_DAY = 20;
   const LIST_PAGE = 60;
   const DAY = 86400000;
-  const DEFAULT_API = "https://quick-translate-stats.request-desk.workers.dev";
+  const DEFAULT_API = "https://api.swipelate.com";
   const $ = (id) => document.getElementById(id);
   const isEn = () => window.SwipelateI18n?.getActiveLang?.() === "en";
   const apiBase = () => (window.QT_STATS_URL || DEFAULT_API).replace(/\/$/, "");

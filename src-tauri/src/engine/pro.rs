@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use super::writing::{Change, Polished};
 use crate::settings::Settings;
 
-const DEFAULT_BASE: &str = "https://quick-translate-stats.request-desk.workers.dev";
+const DEFAULT_BASE: &str = "https://api.swipelate.com";
 
 fn is_valid_account_url(raw: &str, allow_local_http: bool) -> bool {
     let Ok(url) = reqwest::Url::parse(raw.trim()) else {
