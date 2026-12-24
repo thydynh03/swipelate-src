@@ -12,7 +12,7 @@ Cập nhật 02/12/2026, giai đoạn E2 của [MOBILE-PLAN.md](MOBILE-PLAN.md).
 | Android | minSdk 24 (Android 7), compileSdk/targetSdk 36 (Android 16) |
 | Release | R8 + resource shrinking; ký bằng `mobile/android/key.properties` nếu có |
 | Icon | Logo Swipelate, legacy + adaptive; Play: `store/play/icon-512.png` |
-| Server mặc định | `https://quick-translate-stats.request-desk.workers.dev` |
+| Server mặc định | `https://api.swipelate.com` |
 | Cấu hình server hiện trong repo | `MOBILE_API=on`, `MOBILE_POLISH=off`, provider `desktop-google`, ngân sách chung 20.000 ký tự/ngày UTC |
 
 Google yêu cầu app điện thoại mới/bản cập nhật target API 36 từ 31/08/2026. minSdk là quyết định hỗ trợ thiết bị của app, không phải mức target Play yêu cầu. Kiểm tra lại [yêu cầu target API](https://support.google.com/googleplay/android-developer/answer/11926878) ngay trước khi gửi.

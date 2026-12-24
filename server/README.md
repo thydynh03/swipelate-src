@@ -1,6 +1,6 @@
 # Máy chủ thống kê
 
-Đang chạy tại https://quick-translate-stats.request-desk.workers.dev (triển khai 2026-10-12, tài khoản Cloudflare của chủ dự án).
+Đang chạy tại https://api.swipelate.com (triển khai 2026-10-12, tài khoản Cloudflare của chủ dự án).
 
 Cloudflare Worker + D1 (gói miễn phí đủ dùng). Đếm số máy dùng app và số trình duyệt vào web mỗi ngày.
 Mỗi máy/trình duyệt có một mã ngẫu nhiên; không lưu IP, không lưu nội dung dịch.
@@ -83,7 +83,7 @@ npx wrangler deploy
 ```
 
 Sau đó trong my.sepay.vn → Tích hợp Webhooks → Thêm Webhook:
-- URL nhận webhook: `https://quick-translate-stats.request-desk.workers.dev/billing/sepay-webhook`
+- URL nhận webhook: `https://api.swipelate.com/billing/sepay-webhook`
 - Loại giao dịch: **Tiền vào**
 - Định dạng dữ liệu: **JSON (`application/json`)**
 - Tự động gửi lại khi server trả lỗi: **Bật**

@@ -1,6 +1,10 @@
 name = "quick-translate-stats"
 main = "src/index.js"
 compatibility_date = "2026-09-01"
+# Địa chỉ chính là api.swipelate.com: không phụ thuộc tên workers.dev của tài khoản
+# (đổi tên đó từng làm web, app và webhook mất kết nối, 2026-12-24).
+workers_dev = true
+routes = [{ pattern = "api.swipelate.com", custom_domain = true }]
 # Anthropic refuses requests from unsupported regions ("forbidden: Request not
 # allowed"); users in Vietnam often land on the Hong Kong data center. Run the
 # Worker next to a US cloud region instead.

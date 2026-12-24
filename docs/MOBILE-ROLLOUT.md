@@ -170,7 +170,7 @@ Lệnh deploy thay Worker đang phục vụ, không phải upload beta. Không d
 ### 6. Smoke test sau deploy
 
 ```powershell
-$mobileOrigin = 'https://quick-translate-stats.request-desk.workers.dev'
+$mobileOrigin = 'https://api.swipelate.com'
 curl.exe -i "$mobileOrigin/v1/mobile/languages"
 curl.exe -i -X OPTIONS "$mobileOrigin/v1/mobile/translate"
 curl.exe -i -X OPTIONS "$mobileOrigin/v1/mobile/polish"
@@ -210,14 +210,14 @@ build theo alias không tự chuyển production. Trên macOS, muốn dùng scri
 
 ```sh
 cd mobile
-SWIPELATE_BETA_URL=https://quick-translate-stats.request-desk.workers.dev bash ios/build-beta-ipa.sh
+SWIPELATE_BETA_URL=https://api.swipelate.com bash ios/build-beta-ipa.sh
 ```
 
 IPA vẫn chưa ký; chủ dự án ký/cài theo quy trình iOS hiện có. Android từ
 thư mục `mobile`:
 
 ```sh
-flutter build apk --release --dart-define=SWIPELATE_API=https://quick-translate-stats.request-desk.workers.dev
+flutter build apk --release --dart-define=SWIPELATE_API=https://api.swipelate.com
 ```
 
 Không cấu hình key provider trong app. QA offline thực
@@ -231,10 +231,10 @@ Trong `server/wrangler.toml`, đổi **chỉ** `MOBILE_API = "off"`; giữ
 ```powershell
 npx wrangler@4.170.0 deploy --config wrangler.toml --keep-vars
 if ($LASTEXITCODE -ne 0) { throw 'Mobile rollback deploy failed' }
-curl.exe -i 'https://quick-translate-stats.request-desk.workers.dev/v1/mobile/languages'
-curl.exe -i -X POST 'https://quick-translate-stats.request-desk.workers.dev/v1/mobile/translate'
-curl.exe -i -X OPTIONS 'https://quick-translate-stats.request-desk.workers.dev/v1/mobile/translate'
-curl.exe -i 'https://quick-translate-stats.request-desk.workers.dev/features'
+curl.exe -i 'https://api.swipelate.com/v1/mobile/languages'
+curl.exe -i -X POST 'https://api.swipelate.com/v1/mobile/translate'
+curl.exe -i -X OPTIONS 'https://api.swipelate.com/v1/mobile/translate'
+curl.exe -i 'https://api.swipelate.com/features'
 ```
 
 Ba request mobile phải 404, features vẫn 200. Không xoá bảng/counter,

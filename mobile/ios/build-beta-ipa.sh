@@ -6,7 +6,7 @@ if [[ "$(uname -s)" != Darwin ]]; then
   exit 1
 fi
 
-endpoint="${SWIPELATE_BETA_URL:-https://mobile-beta-quick-translate-stats.request-desk.workers.dev}"
+endpoint="${SWIPELATE_BETA_URL:-https://mobile-beta-quick-translate-stats.thydynh.workers.dev}"
 if [[ ! "$endpoint" =~ ^https://[a-zA-Z0-9.-]+$ ]]; then
   echo "Use an HTTPS Worker origin without a trailing slash." >&2
   exit 1

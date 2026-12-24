@@ -13,7 +13,7 @@ const bridge = MethodChannel('com.swipelate/mobile');
 const maxTranslationChars = 5000;
 const apiEndpoint = String.fromEnvironment(
   'SWIPELATE_API',
-  defaultValue: 'https://quick-translate-stats.request-desk.workers.dev',
+  defaultValue: 'https://api.swipelate.com',
 );
 
 class ApiError implements Exception {
