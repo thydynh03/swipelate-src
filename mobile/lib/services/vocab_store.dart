@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math' as math;
 
 import 'package:crypto/crypto.dart';
@@ -11,6 +12,20 @@ import '../services.dart';
 
 const _dayMs = 86400000;
 const mobileSessionKey = 'swipelate_pro_session';
+
+// Encoding thousands of cards takes longer than a frame, so large lists leave
+// the UI isolate. Small ones stay inline: starting an isolate costs more.
+const _inlineCards = 200;
+const _inlineChars = 60000;
+
+// Top level, so the isolate closures capture only their argument, not the store.
+Future<String> _encode(Json data, int cards) async => cards <= _inlineCards
+    ? jsonEncode(data)
+    : await Isolate.run(() => jsonEncode(data));
+
+Future<Json> _decode(String raw) async => raw.length <= _inlineChars
+    ? jsonDecode(raw) as Json
+    : await Isolate.run(() => jsonDecode(raw) as Json);
 
 String vocabKey(String front, String target) =>
     '${target.trim().toLowerCase()}|${front.trim().toLowerCase()}';
@@ -178,7 +193,7 @@ class VocabStore extends ChangeNotifier {
   Future<void> _restore() async {
     final file = await _file();
     if (!await file.exists()) return;
-    final data = jsonDecode(await file.readAsString()) as Json;
+    final data = await _decode(await file.readAsString());
     _cards = {
       for (final card in (data['cards'] as List).cast<Json>())
         vocabKey(card['front'] as String, card['to'] as String):
@@ -233,7 +248,7 @@ class VocabStore extends ChangeNotifier {
         await file.parent.create(recursive: true);
         final next = File('${file.path}.pending');
         await next.writeAsString(
-          jsonEncode({
+          await _encode({
             'cards': _cards.values.map((card) => card.json).toList(),
             'dirty': _dirty.toList(),
             'stats': _stats.values.toList(),
@@ -245,7 +260,7 @@ class VocabStore extends ChangeNotifier {
             'sync_enabled': _syncEnabled,
             'sync_cursor_at': _syncCursorAt,
             'sync_cursor_key': _syncCursorKey,
-          }),
+          }, _cards.length),
           flush: true,
         );
         await next.rename(file.path);
