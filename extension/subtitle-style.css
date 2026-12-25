@@ -45,7 +45,8 @@
 .sw-subtitle-box {
   position: absolute;
   left: var(--sw-x-pct, 50%);
-  top: var(--sw-y-pct, 86%);
+  /* --sw-half-h is the measured half height, so tall captions stay inside the player. */
+  top: clamp(var(--sw-half-h, 0px), var(--sw-y-pct, 86%), calc(100% - var(--sw-half-h, 0px)));
   transform: translate(-50%, -50%);
   box-sizing: border-box;
   display: flex;

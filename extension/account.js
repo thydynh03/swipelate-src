@@ -578,6 +578,20 @@
         this.doc.documentElement.lang = this.uiLocale;
       }
       this.render();
+      return this._saveUiLocale(this.uiLocale);
+    }
+
+    async _saveUiLocale(uiLocale) {
+      try {
+        if (this.sendMessage) {
+          const res = await this.sendMessage({ type: "SETTINGS_UPDATE", patch: { uiLocale } });
+          if (res && res.ok) return;
+        }
+      } catch {}
+      try {
+        const cfg = (await this.localStore.get("swipelate_yt_config")) || {};
+        await this.localStore.set("swipelate_yt_config", { ...cfg, uiLocale });
+      } catch {}
     }
 
     bindDom() {

@@ -408,4 +408,4 @@ Xem `DECISIONS.md`. Cambridge không có API công khai → chỉ mở link. Oxf
 - **Chưa deploy Worker:** wrangler trên máy đang đăng nhập tài khoản khác; cần tài khoản `24c377cd…`. Sau đó `npx wrangler deploy` trong `server/` rồi thử `POST /v1/extension/translate` (hiện trả 404).
 - **Chưa sửa webhook SePay #81025:** URL phải là `https://api.swipelate.com/billing/sepay-webhook`, giữ nguyên kiểu xác thực; rồi kiểm tra giao dịch 13:54 ngày 24/12.
 - Chưa thử: tiện ích trên YouTube thật, app trên Mac và điện thoại thật. Chưa đưa 0.1.46 lên Microsoft Store.
-- Review tự động của #273 còn hơn 10 điểm mức vừa/nhẹ chưa sửa trong `extension/` (phụ đề cỡ lớn bị cắt mép dưới, trang tài khoản không nhớ ngôn ngữ, sync chỉ gộp khi service worker khởi động).
+- Đã sửa nốt các điểm review của `extension/` (chưa phát hành, sẽ vào bản sau 0.1.46), và đăng ký liên kết `swipelate://` khi cài trên Windows. Bỏ qua có chủ ý: tin nhắn giữa hai phần script trên trang YouTube không xác thực được với chính trang đó.

@@ -43,6 +43,17 @@
   ${EndIf}
 !macroend
 
+; swipelate:// links: the browser extension's "Open Swipelate" button uses swipelate://open.
+!macro NSIS_HOOK_POSTINSTALL
+  WriteRegStr HKCU "Software\Classes\swipelate" "" "URL:Swipelate"
+  WriteRegStr HKCU "Software\Classes\swipelate" "URL Protocol" ""
+  WriteRegStr HKCU "Software\Classes\swipelate\shell\open\command" "" '"$INSTDIR\${MAINBINARYNAME}.exe" "%1"'
+!macroend
+
+!macro NSIS_HOOK_POSTUNINSTALL
+  DeleteRegKey HKCU "Software\Classes\swipelate"
+!macroend
+
 ; Uninstall: one anonymous ping with the install id, so the stats can show how many
 ; machines removed the app and how many came back. Skipped when "Send anonymous usage
 ; statistics" is off. A reinstall over an old version may run this too; the server

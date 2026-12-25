@@ -422,6 +422,7 @@
     let playerEl = null;
     let overlayEl = null;
     let boxEl = null;
+    let boxResizeObserver = null;
     let dragHandleEl = null;
     let origEl = null;
     let transEl = null;
@@ -540,7 +541,8 @@
           ? settingsMod.applyPatchWithRevs(config, patch)
           : { ...config, ...patch };
         config = sanitizeConfig({ ...config, ...next, enabled: tabEnabled });
-        await writeLocalStorageFallback({ [STORAGE_KEY]: next });
+        const { enabled: _tabOnly, ...persisted } = config;
+        await writeLocalStorageFallback({ [STORAGE_KEY]: { ...next, ...persisted } });
         onConfigUpdated();
         return { ok: true, config };
       }
@@ -611,6 +613,13 @@
           boxEl.appendChild(origEl);
           boxEl.appendChild(transEl);
           overlayEl.appendChild(boxEl);
+          if (typeof root.ResizeObserver === "function") {
+            boxResizeObserver = new root.ResizeObserver(() => {
+              if (!boxEl || !overlayEl) return;
+              overlayEl.style.setProperty("--sw-half-h", `${Math.ceil(boxEl.offsetHeight / 2) + 4}px`);
+            });
+            boxResizeObserver.observe(boxEl);
+          }
 
           boxEl.addEventListener("mouseenter", () => {
             if (!config.learning || !config.learning.pauseOnHover) return;
@@ -985,8 +994,11 @@
         return;
       }
       const loc = getUiLocale(config);
-      onboardingEl.textContent = "";
       onboardingEl.hidden = false;
+      // Keep the existing buttons: rebuilding on every status update would swallow a click.
+      if (onboardingEl.childNodes.length > 0 && onboardingEl.dataset.locale === loc) return;
+      onboardingEl.dataset.locale = loc;
+      onboardingEl.textContent = "";
 
       const title = doc.createElement("strong");
       title.textContent = t(loc, "onboarding.title");
@@ -1924,6 +1936,7 @@
     return {
       dispose() {
         disposed = true;
+        if (boxResizeObserver) boxResizeObserver.disconnect();
         root.removeEventListener("message", handleWindowMessage);
         if (observer) observer.disconnect();
         if (dragCtrl) dragCtrl.destroy();

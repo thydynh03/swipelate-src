@@ -167,6 +167,14 @@
     return !normalized.includes("+") && RESERVED_YOUTUBE_KEYS.has(normalized);
   }
 
+  function isNonEditableIsland(node) {
+    return Boolean(
+      node &&
+        typeof node.getAttribute === "function" &&
+        String(node.getAttribute("contenteditable")).toLowerCase() === "false"
+    );
+  }
+
   function isNodeEditable(node) {
     if (!node || typeof node !== "object") return false;
     const tag = typeof node.tagName === "string" ? node.tagName.toUpperCase() : "";
@@ -177,17 +185,16 @@
 
     if (typeof node.getAttribute === "function") {
       const ce = node.getAttribute("contenteditable");
-      if (ce !== null && String(ce).toLowerCase() !== "false") return true;
+      if (ce !== null) return String(ce).toLowerCase() !== "false";
       const role = node.getAttribute("role");
       if (role && String(role).toLowerCase() === "textbox") return true;
     }
 
     if (typeof node.closest === "function") {
       try {
-        const editableAncestor = node.closest(
-          "input, textarea, select, [contenteditable]:not([contenteditable='false']), [role='textbox']"
-        );
-        if (editableAncestor) return true;
+        // The nearest contenteditable decides: "false" makes an island inside an editor.
+        const nearest = node.closest("input, textarea, select, [contenteditable], [role='textbox']");
+        if (nearest) return !isNonEditableIsland(nearest);
       } catch {}
     }
 
@@ -207,6 +214,7 @@
           if (Array.isArray(path)) {
             for (let i = 0; i < path.length; i++) {
               if (isNodeEditable(path[i])) return true;
+              if (isNonEditableIsland(path[i])) return false;
             }
           }
         } catch {}
@@ -318,7 +326,11 @@
     }
 
     updateBindings(nextBindings) {
-      const check = detectConflicts(nextBindings);
+      // Check against the defaults too: they stay active for actions that were not customised.
+      const custom = Object.fromEntries(
+        Object.entries(nextBindings || {}).filter(([, v]) => typeof v === "string" && v.trim())
+      );
+      const check = detectConflicts({ ...DEFAULT_SHORTCUTS, ...custom });
       this.bindings = mergeBindings(nextBindings);
       this._rebuildLookup();
       return {
