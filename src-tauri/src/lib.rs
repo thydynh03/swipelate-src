@@ -918,6 +918,12 @@ pub fn run() {
             std::thread::spawn(move || trigger::run_hover(hover));
 
             let hidden = std::env::args().any(|arg| arg == "--hidden") || store::started_at_sign_in();
+            // Windows passes a swipelate:// link as an argument when it starts the app for it.
+            #[cfg(windows)]
+            let linked = std::env::args().skip(1).any(|arg| arg.starts_with("swipelate://") && handle_deep_link(&handle, &arg));
+            #[cfg(not(windows))]
+            let linked = false;
+            let hidden = hidden || linked;
             let open_settings = std::env::args().any(|arg| arg == "--settings");
             if ((first_run || updated) && !hidden) || open_settings {
                 show_settings(&handle);

@@ -132,7 +132,12 @@
       this._observing = false;
 
       this._onEvaluate = () => this.evaluateActiveShort();
-      this._onNavigateStart = () => this._abortSession("navigate_start");
+      this._onNavigateStart = () => {
+        this._abortSession("navigate_start", this.activeVideoId);
+        // Forget the Short, or returning to the same one would not start a new session.
+        this.activeVideoId = "";
+        this.activeRenderer = null;
+      };
       this._onPlayCapture = (ev) => {
         const target = ev && ev.target;
         if (target && target.tagName === "VIDEO") {
@@ -144,6 +149,8 @@
     isShortsPage() {
       const loc = (this.win && this.win.location) || root.location;
       if (isShortsPath(loc)) return true;
+      // The DOM can keep an old active reel during navigation; trust the address when there is one.
+      if (loc && typeof loc.pathname === "string" && loc.pathname) return false;
       if (this.doc && typeof this.doc.querySelector === "function") {
         return Boolean(this.doc.querySelector("ytd-reel-video-renderer[is-active]"));
       }

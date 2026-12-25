@@ -356,15 +356,18 @@
     }
 
     attachOverlay(overlayEl, playerEl, controlsEl) {
+      // While fullscreen, the current parents are the fullscreen element, not the ones to restore.
+      const keepOverlayParent = this._isFullscreenAnchored && overlayEl && overlayEl === this.overlayEl;
+      const keepControlsParent = this._isFullscreenAnchored && controlsEl && controlsEl === this.controlsEl;
       this.overlayEl = overlayEl || null;
       this.playerEl = playerEl || this.findPlayerElement();
       this.controlsEl = controlsEl || null;
 
-      if (this.overlayEl && this.overlayEl.parentNode) {
+      if (!keepOverlayParent && this.overlayEl && this.overlayEl.parentNode) {
         this._originalOverlayParent = this.overlayEl.parentNode;
         this._originalOverlayNextSibling = this.overlayEl.nextSibling;
       }
-      if (this.controlsEl && this.controlsEl.parentNode) {
+      if (!keepControlsParent && this.controlsEl && this.controlsEl.parentNode) {
         this._originalControlsParent = this.controlsEl.parentNode;
         this._originalControlsNextSibling = this.controlsEl.nextSibling;
       }
@@ -547,8 +550,9 @@
     }
   }
 
-  const api = {
-    ALLOWED_TIMEDTEXT_ORIGINS,
+  // Frozen: page scripts share this world and must not swap the validator or widen the allowlist.
+  const api = Object.freeze({
+    ALLOWED_TIMEDTEXT_ORIGINS: Object.freeze([...ALLOWED_TIMEDTEXT_ORIGINS]),
     PLAYER_KINDS,
     COMPACT_WIDTH_THRESHOLD,
     COMPACT_HEIGHT_THRESHOLD,
@@ -558,7 +562,7 @@
     buildWatchUrl,
     isCompactDimensions,
     PlayerAdapter,
-  };
+  });
 
   root.SwipelateExt = root.SwipelateExt || {};
   root.SwipelateExt.embed = api;

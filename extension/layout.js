@@ -533,7 +533,12 @@
     if (opacity >= 0.99) return onDark;
     const onLight = contrastRatio(fgColor, bgColor, { bgOpacity: opacity, backdrop: "#ffffff" });
     if (onDark === null || onLight === null) return null;
-    return Math.min(onDark, onLight);
+    // The video can be any shade in between, and one of them may match the text.
+    let worst = Math.min(onDark, onLight);
+    for (let grey = 15; grey < 255; grey += 15) {
+      worst = Math.min(worst, contrastRatio(fgColor, bgColor, { bgOpacity: opacity, backdrop: `rgb(${grey}, ${grey}, ${grey})` }) ?? worst);
+    }
+    return worst;
   }
 
   function evaluateLayoutContrast(layout) {

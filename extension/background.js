@@ -338,11 +338,24 @@
       };
     }
 
-    // Merge settings synced from the user's other browsers once per worker start.
+    // Merge settings synced from the user's other browsers, once per worker start and after each remote change.
     let syncedOnce = null;
+    let mergeTail = Promise.resolve();
     function mergeRemoteOnce() {
-      if (!syncedOnce) syncedOnce = mergeRemoteSettings().catch(() => {});
+      if (!syncedOnce) {
+        // One merge at a time, so an older one can never finish last.
+        syncedOnce = mergeTail = mergeTail.then(mergeRemoteSettings).catch(() => {
+          syncedOnce = null;
+        });
+      }
       return syncedOnce;
+    }
+
+    // Another browser changed the synced settings: merge again on the next read.
+    if (syncArea && syncArea.onChanged && typeof syncArea.onChanged.addListener === "function") {
+      syncArea.onChanged.addListener(() => {
+        syncedOnce = null;
+      });
     }
 
     async function mergeRemoteSettings() {

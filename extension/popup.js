@@ -64,6 +64,7 @@
       "popup.syncSent": "Đã gửi tới đồng bộ",
       "popup.syncFailed": "Lỗi đồng bộ",
       "popup.saveError": "Không lưu được thay đổi: {message}",
+      "popup.desktopCodeLabel": "Mã ghép nối",
       "popup.pairInvalidCode": "Vui lòng nhập mã ghép nối gồm 6 chữ số.",
       "popup.statusNoVideo": "Đang chờ video YouTube",
     },
@@ -109,6 +110,7 @@
       "popup.syncSent": "Sent to sync",
       "popup.syncFailed": "Sync error",
       "popup.saveError": "Failed to save change: {message}",
+      "popup.desktopCodeLabel": "Pairing code",
       "popup.pairInvalidCode": "Please enter a valid 6-digit pairing code.",
       "popup.statusNoVideo": "Waiting for YouTube video",
     },
@@ -668,7 +670,10 @@
       }
       setText("desktop-hint", tr(loc, `popup.desktopHint.${dState}`));
       const pairCodeInput = $("desktop-pair-code");
-      if (pairCodeInput) pairCodeInput.placeholder = tr(loc, "popup.desktopCodePlaceholder");
+      if (pairCodeInput) {
+        pairCodeInput.placeholder = tr(loc, "popup.desktopCodePlaceholder");
+        pairCodeInput.setAttribute("aria-label", tr(loc, "popup.desktopCodeLabel"));
+      }
       setText("desktop-pair-btn", tr(loc, "popup.desktopPair"));
       setText("desktop-open-btn", tr(loc, "bridge.openDesktopApp"));
       setText("desktop-retry-btn", tr(loc, "common.retry"));
