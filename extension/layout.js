@@ -533,14 +533,12 @@
     if (opacity >= 0.99) return onDark;
     const onLight = contrastRatio(fgColor, bgColor, { bgOpacity: opacity, backdrop: "#ffffff" });
     if (onDark === null || onLight === null) return null;
-    // The video can be any shade in between; one of them may match the text exactly.
-    const fg = parseColor(fgColor);
-    const bg = parseColor(bgColor);
-    const text = relativeLuminance(fg);
-    const darkest = relativeLuminance(compositeOver({ ...bg, a: opacity }, { r: 0, g: 0, b: 0, a: 1 }));
-    const lightest = relativeLuminance(compositeOver({ ...bg, a: opacity }, { r: 255, g: 255, b: 255, a: 1 }));
-    if (text >= darkest && text <= lightest) return 1;
-    return Math.min(onDark, onLight);
+    // The video can be any shade in between, and one of them may match the text.
+    let worst = Math.min(onDark, onLight);
+    for (let grey = 15; grey < 255; grey += 15) {
+      worst = Math.min(worst, contrastRatio(fgColor, bgColor, { bgOpacity: opacity, backdrop: `rgb(${grey}, ${grey}, ${grey})` }) ?? worst);
+    }
+    return worst;
   }
 
   function evaluateLayoutContrast(layout) {

@@ -51,7 +51,11 @@
 !macroend
 
 !macro NSIS_HOOK_POSTUNINSTALL
-  DeleteRegKey HKCU "Software\Classes\swipelate"
+  ; Only our own registration, not one another install took over.
+  ReadRegStr $R0 HKCU "Software\Classes\swipelate\shell\open\command" ""
+  ${If} $R0 == '"$INSTDIR\${MAINBINARYNAME}.exe" "%1"'
+    DeleteRegKey HKCU "Software\Classes\swipelate"
+  ${EndIf}
 !macroend
 
 ; Uninstall: one anonymous ping with the install id, so the stats can show how many

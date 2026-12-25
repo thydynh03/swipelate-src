@@ -550,8 +550,8 @@
     }
   }
 
-  const api = {
-    // A frozen copy: page scripts share this world and must not be able to widen the allowlist.
+  // Frozen: page scripts share this world and must not swap the validator or widen the allowlist.
+  const api = Object.freeze({
     ALLOWED_TIMEDTEXT_ORIGINS: Object.freeze([...ALLOWED_TIMEDTEXT_ORIGINS]),
     PLAYER_KINDS,
     COMPACT_WIDTH_THRESHOLD,
@@ -562,7 +562,7 @@
     buildWatchUrl,
     isCompactDimensions,
     PlayerAdapter,
-  };
+  });
 
   root.SwipelateExt = root.SwipelateExt || {};
   root.SwipelateExt.embed = api;

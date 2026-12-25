@@ -340,9 +340,11 @@
 
     // Merge settings synced from the user's other browsers, once per worker start and after each remote change.
     let syncedOnce = null;
+    let mergeTail = Promise.resolve();
     function mergeRemoteOnce() {
       if (!syncedOnce) {
-        syncedOnce = mergeRemoteSettings().catch(() => {
+        // One merge at a time, so an older one can never finish last.
+        syncedOnce = mergeTail = mergeTail.then(mergeRemoteSettings).catch(() => {
           syncedOnce = null;
         });
       }
