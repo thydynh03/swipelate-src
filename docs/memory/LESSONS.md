@@ -131,3 +131,5 @@
 - 2026-12-06 #232: Count-based sync batches can exceed the 512 KiB body limit with valid multibyte text. Measure the complete UTF-8 JSON envelope, retain oversized cards as dirty and preserve successful batch acknowledgements after later failures.
 
 - 2026-12-06 #231: Free-text reasons in append-only payment audit can trap banking PII. Accept fixed reason codes; migrate legacy text to an admin-only 30-day store with atomic, content-free erasure records. Fresh and upgraded SQLite paths are covered.
+
+- 2026-12-25 (v0.1.46 release): A workflow `env:` entry for a missing secret is an empty string, not unset, so Tauri tried to import an empty Apple certificate. Unset empty APPLE_* variables before `tauri build`. `ort` has no prebuilt library for x86_64-apple-darwin, so there is no Intel Mac build. PR CI covers only the arm64 build without signing variables.

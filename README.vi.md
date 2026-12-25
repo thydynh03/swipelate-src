@@ -14,7 +14,6 @@ Trước bản 0.1.22 app có tên **Quick Translate**. Bản cài cũ tự cậ
 |---|---|---|
 | Windows 10/11 x64 | [Swipelate-Setup-x64.exe](https://github.com/thydynh03/swipelate/releases/latest/download/Swipelate-Setup-x64.exe) | Đầy đủ tính năng |
 | macOS 11+ (Apple Silicon) | [Swipelate-macOS-AppleSilicon.dmg](https://github.com/thydynh03/swipelate/releases/latest/download/Swipelate-macOS-AppleSilicon.dmg) | Đầy đủ tính năng (OCR Vision, hover, nghe tiếng macOS 13+, Services, Shortcuts) |
-| macOS 11+ (Intel) | [Swipelate-macOS-Intel.dmg](https://github.com/thydynh03/swipelate/releases/latest/download/Swipelate-macOS-Intel.dmg) | Hỗ trợ máy Mac chip Intel x64 |
 
 Nếu bộ cài chưa ký số Developer ID / chứng chỉ Windows, hệ điều hành sẽ cảnh báo khi mở lần đầu; xem hướng dẫn trong trang tài liệu.
 
@@ -88,7 +87,7 @@ cd website && npx wrangler dev
 - `src/`: giao diện React (popup, lớp chọn vùng, bảng clipboard, cài đặt).
 - `website/`: trang giới thiệu tĩnh chạy trên **Cloudflare Workers static assets** (`website/wrangler.jsonc`, `website/worker.js`), tự triển khai khi đẩy `main` (xem `docs/private-source.md`).
 - `server/`: Cloudflare Worker + D1 cho thống kê, tài khoản Pro, proxy trau chuốt, thanh toán PayOS và form liên hệ.
-- `.github/workflows/`: `build` (test trên Windows + macOS), `release` (đẩy tag `v*` để dựng bộ cài Windows x64, macOS Apple Silicon & Intel và đăng lên Releases của repo công khai `thydynh03/swipelate`).
+- `.github/workflows/`: `build` (test trên Windows + macOS), `release` (đẩy tag `v*` để dựng bộ cài Windows x64, macOS Apple Silicon và đăng lên Releases của repo công khai `thydynh03/swipelate`).
 - `docs/PLAN.md`, `docs/memory/`: kế hoạch, tiến độ, bài học, quyết định.
 
 ## Giới hạn hiện tại

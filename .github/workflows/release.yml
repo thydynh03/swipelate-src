@@ -41,11 +41,7 @@ jobs:
             rust_target: aarch64-apple-darwin
             source: src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
             asset: Swipelate-macOS-AppleSilicon.dmg
-          - os: macos-latest
-            args: --bundles dmg --target x86_64-apple-darwin
-            rust_target: x86_64-apple-darwin
-            source: src-tauri/target/x86_64-apple-darwin/release/bundle/dmg/*.dmg
-            asset: Swipelate-macOS-Intel.dmg
+          # No Intel Mac build: ort (ONNX Runtime) ships no prebuilt library for x86_64-apple-darwin.
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -65,7 +61,15 @@ jobs:
         with:
           workspaces: src-tauri
       - run: pnpm install --frozen-lockfile
-      - run: pnpm tauri build ${{ matrix.args }}
+      - name: Build installer
+        shell: bash
+        # Missing secrets arrive as empty strings, and Tauri then tries to import an empty
+        # certificate. Unset them so the build falls back to the ad-hoc signature.
+        run: |
+          for name in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+            [ -n "${!name}" ] || unset "$name"
+          done
+          pnpm tauri build ${{ matrix.args }}
         env:
           QT_STATS_URL: ${{ vars.QT_STATS_URL }}
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
@@ -148,13 +152,11 @@ jobs:
         # The plain names stay: the website's "latest" links and the app's updater ask for them.
         working-directory: out
         run: |
-          for file in Swipelate-Setup-x64.exe Swipelate-macOS-AppleSilicon.dmg Swipelate-macOS-Intel.dmg; do
+          for file in Swipelate-Setup-x64.exe Swipelate-macOS-AppleSilicon.dmg; do
             test -s "$file" || { echo "::error::Missing installer: $file"; exit 1; }
             cp "$file" "Swipelate-${TAG#v}-${file#Swipelate-}"
             # Versions up to 0.1.21, from when the app was Quick Translate, update from these names.
-            if [ "$file" != "Swipelate-macOS-Intel.dmg" ]; then
-              cp "$file" "QuickTranslate-${file#Swipelate-}"
-            fi
+            cp "$file" "QuickTranslate-${file#Swipelate-}"
           done
       - name: Checksums
         working-directory: out
