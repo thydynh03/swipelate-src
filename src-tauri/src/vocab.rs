@@ -398,8 +398,10 @@ fn soft_delete_where(cards: &mut [Card], now: u64, mut pred: impl FnMut(&Card) -
 }
 
 /// Imports `new_cards` preserving their input order (newest first in input stays newest first).
+/// Matching tombstones are revived and updated in place so re-importing never creates duplicate keys.
 fn import_into(cards: &mut Vec<Card>, new_cards: Vec<Card>, now: u64) -> usize {
     let mut to_prepend = Vec::new();
+    let mut revived = 0usize;
     let mut current_active = active_count(cards);
     for mut card in new_cards {
         if current_active >= MAX_CARDS {
@@ -416,6 +418,40 @@ fn import_into(cards: &mut Vec<Card>, new_cards: Vec<Card>, now: u64) -> usize {
         }
         let at = if card.at > 0 { card.at } else { now / 1000 };
         let created_at = if card.created_at > 0 { card.created_at } else { at.saturating_mul(1000) };
+
+        if let Some(pos) = cards.iter().position(|c| c.deleted_at.is_some() && same(c, &card.front, &card.to)) {
+            let existing = &mut cards[pos];
+            let merged_created = if existing.created_at > 0 && created_at > 0 {
+                existing.created_at.min(created_at)
+            } else if existing.created_at > 0 {
+                existing.created_at
+            } else {
+                created_at
+            };
+            existing.at = at;
+            existing.front = card.front;
+            existing.back = card.back;
+            existing.detail = card.detail;
+            existing.from = card.from;
+            existing.to = card.to;
+            existing.created_at = merged_created;
+            existing.updated_at = now;
+            existing.deleted_at = None;
+            existing.srs = merge_srs(existing.srs.as_ref(), card.srs.as_ref());
+            existing.dirty = true;
+            // Drop any extra duplicate tombstones for the same canonical key if corrupted data existed.
+            let key = existing.key();
+            let mut idx = 0usize;
+            cards.retain(|c| {
+                let keep = idx == pos || c.key() != key;
+                idx += 1;
+                keep
+            });
+            revived += 1;
+            current_active += 1;
+            continue;
+        }
+
         card.at = at;
         card.created_at = created_at;
         card.updated_at = now;
@@ -424,12 +460,46 @@ fn import_into(cards: &mut Vec<Card>, new_cards: Vec<Card>, now: u64) -> usize {
         to_prepend.push(card);
         current_active += 1;
     }
-    let added = to_prepend.len();
-    if added > 0 {
+    let added = to_prepend.len() + revived;
+    if !to_prepend.is_empty() {
         to_prepend.append(cards);
         *cards = to_prepend;
     }
     added
+}
+
+/// Deduplicates `cards` by canonical key (preferring active over tombstone, then newer `updated_at`)
+/// and returns the key -> index map for sync merging.
+fn deduplicate_cards(cards: &mut Vec<Card>) -> HashMap<String, usize> {
+    let mut deduped: Vec<Card> = Vec::with_capacity(cards.len());
+    let mut by_key: HashMap<String, usize> = HashMap::with_capacity(cards.len());
+    for card in cards.drain(..) {
+        let key = card.key();
+        if let Some(&idx) = by_key.get(&key) {
+            let cur = &deduped[idx];
+            let card_wins = match (cur.deleted_at.is_none(), card.deleted_at.is_none()) {
+                (false, true) => true,
+                (true, false) => false,
+                _ => card.updated_at > cur.updated_at,
+            };
+            let winner = if card_wins { &card } else { cur };
+            let created_at = match (cur.created_at, card.created_at) {
+                (0, x) | (x, 0) => x,
+                (x, y) => x.min(y),
+            };
+            deduped[idx] = Card {
+                created_at,
+                srs: merge_srs(cur.srs.as_ref(), card.srs.as_ref()),
+                dirty: cur.dirty || card.dirty,
+                ..winner.clone()
+            };
+        } else {
+            by_key.insert(key, deduped.len());
+            deduped.push(card);
+        }
+    }
+    *cards = deduped;
+    by_key
 }
 
 fn record_daily_stat(stats: &mut Vec<DailyStat>, day: &str, correct: bool, is_new: bool, now: u64) {
@@ -852,14 +922,14 @@ impl From<RemoteCard> for Card {
 
 /// Acknowledge only the exact uploaded snapshot. Edits made during HTTP stay
 /// pending, even if the server stamped its older echo after the local edit.
-fn apply_sync_cards(cards: &mut Vec<Card>, sent: &[Card], remote: Vec<Card>) {
+fn apply_sync_cards(cards: &mut Vec<Card>, sent: &[Card], remote: Vec<Card>, synced_at: u64) {
     let sent: HashMap<String, &Card> = sent.iter().map(|c| (c.key(), c)).collect();
-    let mut by_key: HashMap<String, usize> = cards.iter().enumerate().map(|(i, c)| (c.key(), i)).collect();
     for card in cards.iter_mut() {
         if sent.get(&card.key()).is_some_and(|snapshot| *snapshot == card) {
             card.dirty = false;
         }
     }
+    let mut by_key = deduplicate_cards(cards);
     for remote in remote {
         let key = remote.key();
         if let Some(&idx) = by_key.get(&key) {
@@ -875,6 +945,8 @@ fn apply_sync_cards(cards: &mut Vec<Card>, sent: &[Card], remote: Vec<Card>) {
             cards.push(remote);
         }
     }
+    cards.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+    prune_old_tombstones(cards, synced_at);
 }
 
 struct SyncDownload {
@@ -999,10 +1071,7 @@ pub async fn vocab_sync(app: AppHandle, window: tauri::WebviewWindow) -> Result<
         let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
         check_session(session)?;
         let mut cards = read(&app)?;
-        apply_sync_cards(&mut cards, &dirty_cards, all_remote_cards);
-
-        cards.sort_by(|a, b| b.created_at.cmp(&a.created_at));
-        prune_old_tombstones(&mut cards, synced_at);
+        apply_sync_cards(&mut cards, &dirty_cards, all_remote_cards, synced_at);
         write(&app, &cards)?;
         warm_cache(&cards);
 
@@ -1105,7 +1174,7 @@ mod tests {
             echo.dirty = false;
             echo.updated_at = 2000; // server timestamp later than the local edit
             let mut cards = vec![current.clone()];
-            apply_sync_cards(&mut cards, &[snapshot], vec![echo.clone()]);
+            apply_sync_cards(&mut cards, &[snapshot], vec![echo.clone()], 0);
             assert!(cards[0].dirty, "{mutation}");
             assert_eq!(cards[0].back, current.back);
             assert_eq!(cards[0].srs, current.srs);
@@ -1117,7 +1186,7 @@ mod tests {
             assert_eq!(server.back, current.back);
             assert_eq!(server.srs, current.srs);
             assert_eq!(server.deleted_at, current.deleted_at);
-            apply_sync_cards(&mut cards, &next_upload, vec![server]);
+            apply_sync_cards(&mut cards, &next_upload, vec![server], 0);
             assert!(!cards[0].dirty);
         }
     }
@@ -1127,7 +1196,7 @@ mod tests {
         let mut new = card("new while waiting", 1);
         new.dirty = true;
         let mut cards = vec![new.clone()];
-        apply_sync_cards(&mut cards, &[], vec![]);
+        apply_sync_cards(&mut cards, &[], vec![], 0);
         assert_eq!(cards, vec![new]);
     }
 
@@ -1380,5 +1449,71 @@ mod tests {
         assert_eq!(summary.history.len(), 30);
         assert_eq!(summary.pending_dirty, 1);
         assert!(summary.signed_in);
+    }
+
+    #[test]
+    fn reimporting_deleted_card_revives_tombstone_without_duplicate_after_sync() {
+        let mut initial = card("hello", 10);
+        initial.back = "xin chào".into();
+        let mut cards = vec![initial];
+
+        let t_del = 20_000;
+        assert_eq!(soft_delete_where(&mut cards, t_del, |c| same(c, "hello", "vi")), 1);
+        assert_eq!(cards.len(), 1);
+        assert_eq!(cards[0].deleted_at, Some(t_del));
+
+        let t_import = 30_000;
+        let mut reimported = card("Hello", 15);
+        reimported.back = "chào bạn".into();
+        reimported.detail = "/həˈloʊ/".into();
+        let added = import_into(&mut cards, vec![reimported], t_import);
+        assert_eq!(added, 1);
+        assert_eq!(cards.len(), 1);
+        assert_eq!(active_count(&cards), 1);
+        assert_eq!(cards[0].deleted_at, None);
+        assert_eq!(cards[0].updated_at, t_import);
+        assert_eq!(cards[0].back, "chào bạn");
+        assert!(cards[0].dirty);
+
+        // Apply sync returning the active card from server.
+        let mut remote = card("Hello", 15);
+        remote.back = "chào bạn".into();
+        remote.updated_at = t_import;
+        remote.deleted_at = None;
+        let sent = vec![cards[0].clone()];
+        apply_sync_cards(&mut cards, &sent, vec![remote], t_import + 1000);
+
+        assert_eq!(cards.len(), 1);
+        assert_eq!(active_count(&cards), 1);
+        assert_eq!(cards[0].deleted_at, None);
+        let keys: HashSet<String> = cards.iter().map(Card::key).collect();
+        assert_eq!(keys.len(), 1);
+    }
+
+    #[test]
+    fn sync_deduplicates_corrupted_duplicate_keys_preferring_active_and_newer() {
+        let mut active_old = card("hello", 10);
+        active_old.back = "old".into();
+        active_old.updated_at = 10_000;
+
+        let mut tombstone = card("Hello", 10);
+        tombstone.deleted_at = Some(20_000);
+        tombstone.updated_at = 20_000;
+
+        let mut active_new = card("HELLO", 12);
+        active_new.back = "newest".into();
+        active_new.updated_at = 30_000;
+
+        let mut cards = vec![tombstone, active_old, active_new];
+        let mut remote = card("hello", 12);
+        remote.back = "newest".into();
+        remote.updated_at = 25_000;
+
+        apply_sync_cards(&mut cards, &[], vec![remote], 40_000);
+
+        assert_eq!(cards.len(), 1);
+        assert_eq!(active_count(&cards), 1);
+        assert_eq!(cards[0].back, "newest");
+        assert_eq!(cards[0].deleted_at, None);
     }
 }

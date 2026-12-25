@@ -61,6 +61,41 @@ async function compressQrFile(file: File): Promise<string> {
   return canvas.toDataURL("image/jpeg", 0.5);
 }
 
+type PlanId = "month" | "year" | "topup";
+type PlanTerm = { amount: number; months: number; credits?: number | null };
+type PlansCatalog = { month: PlanTerm; year: PlanTerm; topup: PlanTerm };
+type PlansResponse = { plans?: Partial<PlansCatalog>; editable?: boolean };
+type PlansState =
+  | { status: "loading" }
+  | { status: "ready"; plans: PlansCatalog }
+  | { status: "error" };
+type ChangedPlan = { id: string; amount: number; months: number; credits?: number | null };
+type CheckoutResult =
+  | CheckoutSession
+  | { ok?: boolean; error: "plan_changed"; plan: ChangedPlan };
+type PendingConfirm = { plan: PlanId; amount: number; months: number; credits: number | null };
+
+function isValidTerm(term: unknown, requirePositiveMonths: boolean): term is PlanTerm {
+  if (!term || typeof term !== "object") return false;
+  const t = term as Record<string, unknown>;
+  const amountOk = typeof t.amount === "number" && Number.isSafeInteger(t.amount) && t.amount > 0;
+  const monthsOk =
+    typeof t.months === "number" &&
+    Number.isInteger(t.months) &&
+    (requirePositiveMonths ? t.months > 0 : t.months >= 0);
+  return amountOk && monthsOk;
+}
+
+function extractPlans(raw: unknown): PlansCatalog | null {
+  if (!raw || typeof raw !== "object") return null;
+  const plans = (raw as PlansResponse).plans;
+  if (!plans || typeof plans !== "object") return null;
+  if (!isValidTerm(plans.month, true) || !isValidTerm(plans.year, true) || !isValidTerm(plans.topup, false)) {
+    return null;
+  }
+  return { month: plans.month, year: plans.year, topup: plans.topup };
+}
+
 export default function Account({ config, t, applyPreferences }: Props) {
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
@@ -68,9 +103,12 @@ export default function Account({ config, t, applyPreferences }: Props) {
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const requestSeq = useRef(0);
+  const plansSeq = useRef(0);
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const [account, setAccount] = useState<AccountInfo | null>(null);
+  const [plansState, setPlansState] = useState<PlansState>({ status: "loading" });
+  const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm | null>(null);
 
   // In-app SePay VietQR checkout state
   const [activePay, setActivePay] = useState<CheckoutSession | null>(null);
@@ -112,9 +150,31 @@ export default function Account({ config, t, applyPreferences }: Props) {
     }
   };
 
+  const loadPlans = async (options: { keepExistingOnError?: boolean } = {}) => {
+    const seq = ++plansSeq.current;
+    if (!options.keepExistingOnError) {
+      setPlansState((prev) => (prev.status === "ready" ? prev : { status: "loading" }));
+    }
+    try {
+      const raw = await invoke<PlansResponse>("account_plans");
+      if (seq !== plansSeq.current) return null;
+      const catalog = extractPlans(raw);
+      if (!catalog) {
+        if (!options.keepExistingOnError) setPlansState({ status: "error" });
+        return null;
+      }
+      setPlansState({ status: "ready", plans: catalog });
+      return catalog;
+    } catch {
+      if (seq !== plansSeq.current) return null;
+      if (!options.keepExistingOnError) setPlansState({ status: "error" });
+      return null;
+    }
+  };
   const refresh = async () => {
     const seq = ++requestSeq.current;
     setError("");
+    const plansPromise = loadPlans();
     try {
       const fresh = await invoke<AccountInfo>("account_me");
       if (seq !== requestSeq.current) return;
@@ -124,6 +184,7 @@ export default function Account({ config, t, applyPreferences }: Props) {
       if (seq !== requestSeq.current) return;
       setError(String(e));
     }
+    await plansPromise;
   };
 
   useEffect(() => {
@@ -135,9 +196,12 @@ export default function Account({ config, t, applyPreferences }: Props) {
       setActivePay(null);
       setRefundOpen(false);
       setMyPayments({ payments: [], refunds: [] });
+      setPendingConfirm(null);
+      void loadPlans();
     }
     return () => {
       requestSeq.current += 1;
+      plansSeq.current += 1;
     };
   }, [config.account_email]);
 
@@ -215,15 +279,51 @@ export default function Account({ config, t, applyPreferences }: Props) {
       void loadPayments();
     });
 
-  const checkout = (plan: "month" | "year" | "topup") =>
+  const checkout = (plan: PlanId, overrideTerms?: PlanTerm) =>
     run(async () => {
       setNote("");
-      const session = await invoke<CheckoutSession>("account_checkout", { plan });
-      if (session.provider === "sepay") {
-        setActivePay(session);
+      setPendingConfirm(null);
+      const terms = overrideTerms ?? (plansState.status === "ready" ? plansState.plans[plan] : null);
+      if (!terms) {
+        setError(t.account_plans_error);
+        return;
+      }
+      const res = await invoke<CheckoutResult>("account_checkout", {
+        plan,
+        expectedAmount: terms.amount,
+        expectedMonths: terms.months,
+      });
+      if (res && "error" in res && res.error === "plan_changed" && res.plan) {
+        const changed = res.plan;
+        setPlansState((prev) => {
+          if (prev.status !== "ready") return prev;
+          return {
+            status: "ready",
+            plans: {
+              ...prev.plans,
+              [plan]: {
+                amount: changed.amount,
+                months: changed.months,
+                ...(changed.credits != null ? { credits: changed.credits } : {}),
+              },
+            },
+          };
+        });
+        await loadPlans({ keepExistingOnError: true });
+        setPendingConfirm({
+          plan,
+          amount: changed.amount,
+          months: changed.months,
+          credits: changed.credits ?? null,
+        });
+        return;
+      }
+      if (!("order_code" in res)) return;
+      if (res.provider === "sepay") {
+        setActivePay(res);
         setPayStatus("pending");
         setPayNote(t.pay_auto_poll);
-        setQrBroken(!session.qr_data_url);
+        setQrBroken(!res.qr_data_url);
       } else {
         setActivePay(null);
         setNote(t.account_checkout_opened);
@@ -267,6 +367,7 @@ export default function Account({ config, t, applyPreferences }: Props) {
       setActivePay(null);
       setRefundOpen(false);
       setMyPayments({ payments: [], refunds: [] });
+      setPendingConfirm(null);
       setNote("");
       await invoke("account_logout");
     });
@@ -362,6 +463,46 @@ export default function Account({ config, t, applyPreferences }: Props) {
       setNote(t.account_prefs_applied);
     });
 
+  const isEn = config.app_language === "en";
+  const locale = isEn ? "en-US" : "vi-VN";
+  const count = (n: number) => n.toLocaleString(locale);
+  const formatVnd = (n: number) => `${n.toLocaleString(locale)}${isEn ? " VND" : " đ"}`;
+  const formatDuration = (months: number) => {
+    if (months === 12) return isEn ? "1 year" : "1 năm";
+    return isEn ? `${months} ${months === 1 ? "month" : "months"}` : `${months} tháng`;
+  };
+  const fmt = <A extends unknown[]>(fnOrKey: ((...args: A) => string) | string, ...args: A) =>
+    typeof fnOrKey === "function" ? fnOrKey(...args) : String(fnOrKey);
+  const plansReady = plansState.status === "ready" ? plansState.plans : null;
+  const formatPlanProText = (plans: PlansCatalog) =>
+    fmt(
+      t.account_plan_pro,
+      formatVnd(plans.month.amount),
+      formatDuration(plans.month.months),
+      formatVnd(plans.year.amount),
+      formatDuration(plans.year.months),
+    );
+  const formatUpgradeHintText = (plans: PlansCatalog) =>
+    fmt(
+      t.account_upgrade_hint,
+      formatVnd(plans.month.amount),
+      formatDuration(plans.month.months),
+      formatVnd(plans.year.amount),
+      formatDuration(plans.year.months),
+    );
+  const formatRenewHintText = (plans: PlansCatalog) =>
+    fmt(t.account_renew_hint, formatDuration(plans.month.months), formatDuration(plans.year.months));
+  const formatBuyPlanLabel = (term: PlanTerm) =>
+    fmt(t.account_buy_plan, formatDuration(term.months), formatVnd(term.amount));
+  const formatBuyTopupLabel = (term: PlanTerm) =>
+    fmt(t.account_buy_topup, count(term.credits ?? 1000), formatVnd(term.amount));
+  const formatPlanLabel = (plan: PlanId, months: number, credits: number | null) =>
+    plan === "topup"
+      ? isEn
+        ? `${count(credits ?? 1000)} more`
+        : `Thêm ${count(credits ?? 1000)} lượt`
+      : formatDuration(months);
+
   if (!signedIn) {
     return (
       <div className="card-box">
@@ -372,8 +513,17 @@ export default function Account({ config, t, applyPreferences }: Props) {
         <ul className="plans">
           <li>{t.account_plan_free}</li>
           <li>{t.account_plan_key}</li>
-          <li>{t.account_plan_pro}</li>
+          <li>{plansReady ? formatPlanProText(plansReady) : t.account_plan_pro_pending}</li>
         </ul>
+        {plansState.status === "loading" && <p className="hint">{t.account_plans_loading}</p>}
+        {plansState.status === "error" && (
+          <div className="pay-actions">
+            <span className="error">{t.account_plans_error}</span>
+            <button type="button" disabled={busy} onClick={() => void loadPlans()}>
+              {t.account_plans_retry}
+            </button>
+          </div>
+        )}
         <label className="row">
           <span>Email</span>
           <input
@@ -440,8 +590,6 @@ export default function Account({ config, t, applyPreferences }: Props) {
 
   const pro = account?.plan === "pro";
   const grace = !pro && !!account?.grace_until;
-  const isEn = config.app_language === "en";
-  const locale = isEn ? "en-US" : "vi-VN";
   const day = (iso?: string | null) => {
     if (!iso?.trim()) return "";
     const date = new Date(iso);
@@ -452,8 +600,6 @@ export default function Account({ config, t, applyPreferences }: Props) {
     const date = new Date(ms);
     return Number.isNaN(date.getTime()) ? "" : date.toLocaleDateString(locale);
   };
-  const count = (n: number) => n.toLocaleString(locale);
-  const formatVnd = (n: number) => `${n.toLocaleString(locale)}${isEn ? " VND" : " đ"}`;
   const refundStatusText = (status: string) =>
     status === "approved"
       ? t.refund_status_approved
@@ -502,20 +648,39 @@ export default function Account({ config, t, applyPreferences }: Props) {
         </dl>
       )}
       {pro && !!account?.topup && <p className="hint">{t.account_topup_count(count(account.topup))}</p>}
-      <p className="hint">{grace ? t.account_grace_hint : pro ? t.account_renew_hint : t.account_upgrade_hint}</p>
+      <p className="hint">
+        {grace
+          ? t.account_grace_hint
+          : pro
+            ? plansReady
+              ? formatRenewHintText(plansReady)
+              : t.account_renew_hint_pending
+            : plansReady
+              ? formatUpgradeHintText(plansReady)
+              : t.account_upgrade_hint_pending}
+      </p>
       <p className="hint">{t.account_rules}</p>
       {account?.pro_only && !account.pro_only.polish && <p className="hint">{t.account_polish_free}</p>}
       {account?.pro_only?.live && !pro && !grace && <p className="hint">{t.account_live_pro}</p>}
+      {plansState.status === "loading" && <p className="hint">{t.account_plans_loading}</p>}
+      {plansState.status === "error" && (
+        <div className="pay-actions">
+          <span className="error">{t.account_plans_error}</span>
+          <button type="button" disabled={busy} onClick={() => void loadPlans()}>
+            {t.account_plans_retry}
+          </button>
+        </div>
+      )}
       <div className="account-actions">
-        <button className="primary" disabled={busy} onClick={() => checkout("month")}>
-          {t.account_buy_month}
+        <button className="primary" disabled={busy || !plansReady} onClick={() => checkout("month")}>
+          {plansReady ? formatBuyPlanLabel(plansReady.month) : t.account_buy_month_pending}
         </button>
-        <button className="primary" disabled={busy} onClick={() => checkout("year")}>
-          {t.account_buy_year}
+        <button className="primary" disabled={busy || !plansReady} onClick={() => checkout("year")}>
+          {plansReady ? formatBuyPlanLabel(plansReady.year) : t.account_buy_year_pending}
         </button>
         {pro && (
-          <button disabled={busy} title={t.account_topup_hint} onClick={() => checkout("topup")}>
-            {t.account_buy_topup}
+          <button disabled={busy || !plansReady} title={t.account_topup_hint} onClick={() => checkout("topup")}>
+            {plansReady ? formatBuyTopupLabel(plansReady.topup) : t.account_buy_topup_pending}
           </button>
         )}
         <button disabled={busy} onClick={refresh}>
@@ -536,6 +701,36 @@ export default function Account({ config, t, applyPreferences }: Props) {
           {t.account_sign_out}
         </button>
       </div>
+      {pendingConfirm && (
+        <section className="pay-panel" aria-live="polite">
+          <p className="hint">
+            {fmt(
+              t.account_plan_changed_confirm,
+              formatPlanLabel(pendingConfirm.plan, pendingConfirm.months, pendingConfirm.credits),
+              formatVnd(pendingConfirm.amount),
+            )}
+          </p>
+          <div className="pay-actions">
+            <button
+              className="primary"
+              type="button"
+              disabled={busy}
+              onClick={() =>
+                void checkout(pendingConfirm.plan, {
+                  amount: pendingConfirm.amount,
+                  months: pendingConfirm.months,
+                  ...(pendingConfirm.credits != null ? { credits: pendingConfirm.credits } : {}),
+                })
+              }
+            >
+              {t.account_plan_changed_proceed}
+            </button>
+            <button type="button" disabled={busy} onClick={() => setPendingConfirm(null)}>
+              {t.account_plan_changed_cancel}
+            </button>
+          </div>
+        </section>
+      )}
 
       {/* In-app SePay VietQR payment panel */}
       {activePay && activePay.provider === "sepay" && (

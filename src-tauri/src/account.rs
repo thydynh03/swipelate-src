@@ -143,32 +143,53 @@ pub async fn account_redeem(app: AppHandle, window: tauri::WebviewWindow, code: 
     pro::redeem(&token, &code, &ui).await.map_err(|e| e.to_string())
 }
 
+/// Fetches the live Pro pricing catalogue from `GET /billing/plans`.
+#[tauri::command]
+pub async fn account_plans(app: AppHandle, window: tauri::WebviewWindow) -> Result<pro::PlansResponse, String> {
+    crate::require_window(&window, &["main"])?;
+    pro::plans(&ui(&app)).await.map_err(|e| e.to_string())
+}
+
 /// Starts checkout for `plan` ("month", "year" or "topup").
 /// For SePay, returns full transfer details + base64 QR data URL for in-app desktop payment
 /// (leaving `qr_data_url` empty on image fetch failure so the user can retry or copy the bank details).
 /// For legacy PayOS, opens the checkout URL in the default browser.
+/// Returns `CheckoutResponse::PlanChanged` when pricing changed so the UI can refresh and confirm.
 #[tauri::command]
 pub async fn account_checkout(
     app: AppHandle,
     window: tauri::WebviewWindow,
     plan: String,
-) -> Result<pro::CheckoutSession, String> {
+    expected_amount: Option<i64>,
+    expected_months: Option<i64>,
+) -> Result<pro::CheckoutResponse, String> {
     crate::require_window(&window, &["main"])?;
     let token = token(&app)?;
     let ui = ui(&app);
-    let mut session = pro::checkout_session(&token, &plan, &ui).await.map_err(|e| e.to_string())?;
-    if session.provider == "sepay" {
-        if !session.qr_url.is_empty() {
-            match pro::fetch_qr_data_url(&session.qr_url, &ui).await {
-                Ok(data_url) => session.qr_data_url = data_url,
-                Err(error) => crate::log(format!("qr fetch: {}", crate::safe_error(error.as_ref()))),
+    match pro::checkout_session(&token, &plan, expected_amount, expected_months, &ui)
+        .await
+        .map_err(|e| e.to_string())?
+    {
+        pro::CheckoutStatus::PlanChanged(changed) => Ok(pro::CheckoutResponse::PlanChanged {
+            ok: false,
+            error: "plan_changed".into(),
+            plan: changed,
+        }),
+        pro::CheckoutStatus::Session(mut session) => {
+            if session.provider == "sepay" {
+                if !session.qr_url.is_empty() {
+                    match pro::fetch_qr_data_url(&session.qr_url, &ui).await {
+                        Ok(data_url) => session.qr_data_url = data_url,
+                        Err(error) => crate::log(format!("qr fetch: {}", crate::safe_error(error.as_ref()))),
+                    }
+                }
+            } else {
+                session.url = validate_checkout_url(&session.url, &ui)?;
+                app.opener().open_url(&session.url, None::<&str>).map_err(|e| e.to_string())?;
             }
+            Ok(pro::CheckoutResponse::Session(session))
         }
-        return Ok(session);
     }
-    session.url = validate_checkout_url(&session.url, &ui)?;
-    app.opener().open_url(&session.url, None::<&str>).map_err(|e| e.to_string())?;
-    Ok(session)
 }
 
 /// Retries loading a VietQR image as a `data:image/...;base64,...` URI.

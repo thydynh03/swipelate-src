@@ -1639,3 +1639,26 @@
   }
 }
 
+
+/* Touch screens: the dashboard keeps its density with a mouse only. */
+@media (pointer: coarse) {
+  .admin-body :is(input:not([type="checkbox"]), select, textarea) { font-size: 16px; min-height: 44px; }
+  .admin-body input[type="checkbox"] { width: 22px; height: 22px; }
+  .admin-body :is(button, .nav-item, .sidebar-site-link, .report-nav a) { min-height: 44px; }
+  .admin-body .report-nav a { display: inline-flex; align-items: center; }
+}
+
+/* Phones: whole emails and dates (the table wrapper scrolls), one-row topbar. */
+@media (max-width: 640px) {
+  .admin-body .admin-table :is(th, td) { overflow-wrap: normal; word-break: normal; }
+  .admin-body .admin-table th { white-space: nowrap; }
+  .admin-body .admin-table .cell-msg { min-width: 200px; overflow-wrap: anywhere; }
+}
+@media (max-width: 480px) {
+  .admin-shell.is-authed .admin-topbar { flex-wrap: nowrap; }
+  .admin-shell.is-authed .topbar-left { flex: 1 1 0; min-width: 0; }
+  .admin-shell.is-authed .topbar-right { width: auto; flex-wrap: nowrap; }
+  .admin-shell.is-authed .report-nav { display: none; }
+  /* Only the language you can switch to; the current one is on screen already. */
+  .admin-shell.is-authed .lang-btn.active { display: none; }
+}

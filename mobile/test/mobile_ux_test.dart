@@ -90,6 +90,32 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  test('typing on replaces the unfinished history entry', () async {
+    final session = TranslationSession(TestApi(), prefs);
+    addTearDown(session.dispose);
+    Future<void> say(String text) async {
+      session.edit(text);
+      await session.translate();
+    }
+
+    await say('Good night');
+    await say('See');
+    await say('See you');
+    await say('See you at three');
+    expect(session.history.map((e) => e.input), [
+      'See you at three',
+      'Good night',
+    ]);
+    // Reusing a saved entry must keep it when the text is then extended.
+    session.restore(session.history.last);
+    await say('Good night all');
+    expect(session.history.map((e) => e.input), [
+      'Good night all',
+      'See you at three',
+      'Good night',
+    ]);
+  });
+
   testWidgets(
     'typing debounces, retains keyboard focus, ignores stale results and clear cancels',
     (tester) async {

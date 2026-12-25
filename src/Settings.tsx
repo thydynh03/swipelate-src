@@ -5,7 +5,7 @@ import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { DraftInput, DraftTextarea } from "./DraftField";
 import { createSettingsSync } from "./settingsSync";
-import { ENGINE_NAMES, HistoryEntry, UpdateInfo, LANGUAGES, POLISH_TONES, Profile, Settings as Config, Translation, WRITING_ENGINE_NAMES, langName } from "./types";
+import { ENGINE_NAMES, ExtensionBridgeStatus, ExtensionPairingCodeInfo, HistoryEntry, UpdateInfo, LANGUAGES, POLISH_TONES, Profile, Settings as Config, Translation, WRITING_ENGINE_NAMES, langName } from "./types";
 import Writing from "./Writing";
 import Account from "./Account";
 import OfflineModels from "./OfflineModels";
@@ -248,6 +248,165 @@ function ProfileRow({
         ))}
       </select>
       <button onClick={onRemove}>{t.remove_profile}</button>
+    </div>
+  );
+}
+
+function formatBridgeCountdown(secs: number): string {
+  const clamped = Math.max(0, Math.floor(secs));
+  const mins = Math.floor(clamped / 60);
+  const rem = clamped % 60;
+  return `${mins}:${String(rem).padStart(2, "0")}`;
+}
+
+export function ExtensionBridgeCard({ t, isMac = IS_MAC }: { t: ReturnType<typeof useT>; isMac?: boolean }) {
+  const [status, setStatus] = useState<ExtensionBridgeStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [copyNotice, setCopyNotice] = useState("");
+  const [error, setError] = useState("");
+
+  const refreshStatus = async () => {
+    try {
+      const next = await invoke<ExtensionBridgeStatus | null>("extension_bridge_status");
+      if (next && typeof next.supported === "boolean") {
+        setStatus(next);
+      }
+    } catch {
+      // Ignore transient status errors on mount or partial test mocks.
+    }
+  };
+
+  useEffect(() => {
+    if (isMac) return;
+    void refreshStatus();
+    const onFocus = () => {
+      void refreshStatus();
+    };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [isMac]);
+
+  const hasActiveCode = Boolean(!isMac && status?.supported && status.pairing_code);
+  useEffect(() => {
+    if (!hasActiveCode) return;
+    let ticks = 0;
+    const timer = setInterval(() => {
+      ticks += 1;
+      setStatus((prev) => {
+        if (!prev?.pairing_code) return prev;
+        const nextSecs = Math.max(0, (prev.expires_in_secs ?? 1) - 1);
+        if (nextSecs === 0) {
+          return { ...prev, pairing_code: null, expires_in_secs: null };
+        }
+        return { ...prev, expires_in_secs: nextSecs };
+      });
+      if (ticks % 2 === 0) {
+        void refreshStatus();
+      }
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [hasActiveCode]);
+
+  if (isMac || status?.supported === false) {
+    return (
+      <div className="card-box" data-testid="extension-bridge-card">
+        <h3>
+          <span>{t.extension_bridge_title}</span>
+          <span className="badge-tag">{t.extension_bridge_unsupported_badge}</span>
+        </h3>
+        <p className="help" style={{ margin: 0 }}>{t.extension_bridge_unsupported}</p>
+      </div>
+    );
+  }
+
+  const generateCode = async () => {
+    setBusy(true);
+    setError("");
+    setCopyNotice("");
+    try {
+      const info = await invoke<ExtensionPairingCodeInfo>("extension_bridge_generate_code");
+      setStatus((prev) => ({
+        supported: prev?.supported ?? true,
+        running: prev?.running ?? true,
+        paired: prev?.paired ?? false,
+        port: info.port,
+        pairing_code: info.code,
+        expires_in_secs: info.expires_in_secs,
+      }));
+    } catch (err) {
+      setError(t.extension_bridge_error(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const copyCode = async () => {
+    if (!status?.pairing_code) return;
+    setCopyNotice("");
+    try {
+      await invoke("copy_text", { text: status.pairing_code, internal: true });
+      setCopyNotice(t.polish_copied);
+    } catch {
+      setCopyNotice(t.clipboard_message_6);
+    }
+  };
+
+  const revoke = async () => {
+    setBusy(true);
+    setError("");
+    setCopyNotice("");
+    try {
+      const next = await invoke<ExtensionBridgeStatus>("extension_bridge_revoke");
+      setStatus(next);
+    } catch (err) {
+      setError(t.extension_bridge_error(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="card-box" data-testid="extension-bridge-card">
+      <h3>
+        <span>{t.extension_bridge_title}</span>
+        <span className={status?.paired ? "badge-tag success" : "badge-tag"}>
+          {status?.paired ? t.extension_bridge_paired : t.extension_bridge_not_paired}
+        </span>
+      </h3>
+      <p className="help" style={{ margin: "0 0 8px", fontSize: "12px" }}>{t.extension_bridge_desc}</p>
+      {status && (
+        <p className="help" style={{ margin: "0 0 10px", fontSize: "12px" }}>
+          {status.running ? t.extension_bridge_running(status.port) : t.extension_bridge_not_running(status.port)}
+        </p>
+      )}
+      {status?.pairing_code && (
+        <div style={{ marginBottom: "10px" }}>
+          <div className="actions" style={{ alignItems: "center", marginBottom: "6px" }}>
+            <code data-testid="extension-pairing-code" style={{ fontSize: "18px", fontWeight: 700, letterSpacing: "0.2em", padding: "4px 10px" }}>
+              {status.pairing_code}
+            </code>
+            <button type="button" onClick={copyCode}>
+              <IconCopy size={14} /> {t.polish_copy}
+            </button>
+            {copyNotice && <span className="help" role="status">{copyNotice}</span>}
+          </div>
+          <p className="help" style={{ margin: 0, fontSize: "12px" }}>
+            {t.extension_bridge_code_hint(formatBridgeCountdown(status.expires_in_secs ?? 300))}
+          </p>
+        </div>
+      )}
+      <div className="actions">
+        {status?.paired ? (
+          <button type="button" className="danger" onClick={revoke} disabled={busy}>
+            {t.extension_bridge_disconnect}
+          </button>
+        ) : (
+          <button type="button" className="primary" onClick={generateCode} disabled={busy || !status?.running}>
+            {t.extension_bridge_generate_code}
+          </button>
+        )}
+      </div>
+      {error && <p className="error" role="alert" style={{ marginTop: "8px" }}>{error}</p>}
     </div>
   );
 }
@@ -578,6 +737,8 @@ export default function Settings() {
                 </select>
               </label>
             </div>
+
+            <ExtensionBridgeCard t={t} />
 
             {/* Banner gợi ý chuyển sang nâng cao khi đang ở chế độ mặc định */}
             {!enhancedMode && (

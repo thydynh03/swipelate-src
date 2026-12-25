@@ -312,3 +312,18 @@ export type VocabSyncResult = {
   pushed: number;
   pulled: number;
 };
+
+export type ExtensionBridgeStatus = {
+  supported: boolean;
+  running: boolean;
+  paired: boolean;
+  port: number;
+  pairing_code: string | null;
+  expires_in_secs: number | null;
+};
+
+export type ExtensionPairingCodeInfo = {
+  code: string;
+  expires_in_secs: number;
+  port: number;
+};

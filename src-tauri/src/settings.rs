@@ -230,9 +230,9 @@ fn migrate_macos_hotkeys(mut settings: Settings) -> Settings {
     settings
 }
 
-/// Writes `settings.json` atomically with restricted file permissions so
-/// stored API keys and session tokens are only readable by the current user.
-fn write_private_file(target: &Path, bytes: &[u8]) -> anyhow::Result<()> {
+/// Writes `settings.json` (or sibling private state files) atomically with
+/// restricted file permissions so stored secrets are only readable by the current user.
+pub(crate) fn write_private_file(target: &Path, bytes: &[u8]) -> anyhow::Result<()> {
     use std::sync::atomic::{AtomicU64, Ordering};
     static SEQ: AtomicU64 = AtomicU64::new(0);
 

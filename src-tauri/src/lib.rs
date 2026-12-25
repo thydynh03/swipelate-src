@@ -16,6 +16,7 @@ mod account;
 mod capture;
 mod clipboard;
 mod engine;
+mod extension_bridge;
 mod features;
 mod file_move;
 mod history;
@@ -465,7 +466,7 @@ fn parse_deep_link(raw: &str) -> Option<DeepLinkAction> {
         "polish" => query_text().map(DeepLinkAction::Polish),
         "ocr" => Some(DeepLinkAction::Ocr),
         "clipboard" => Some(DeepLinkAction::Clipboard),
-        "settings" => Some(DeepLinkAction::Settings),
+        "settings" | "open" => Some(DeepLinkAction::Settings),
         _ => None,
     }
 }
@@ -781,6 +782,7 @@ pub fn run() {
             account::account_me,
             account::account_preferences,
             account::account_logout,
+            account::account_plans,
             account::account_checkout,
             account::account_fetch_qr,
             account::account_order_status,
@@ -828,6 +830,9 @@ pub fn run() {
             engine::offline::offline_downloads,
             engine::offline::offline_download,
             engine::offline::offline_remove,
+            extension_bridge::extension_bridge_status,
+            extension_bridge::extension_bridge_generate_code,
+            extension_bridge::extension_bridge_revoke,
         ])
         .setup(|app| {
             // First of all: the settings window checks for updates as soon as it loads.
@@ -894,6 +899,9 @@ pub fn run() {
             telemetry::start(handle.clone());
             features::start(handle.clone());
             updater::start(handle.clone());
+            let bridge = extension_bridge::BridgeState::load(&handle);
+            app.manage(bridge.clone());
+            extension_bridge::start_server(handle.clone(), bridge);
             engine::warm(&handle.state::<AppState>().settings.read());
             history::prune_on_start(&handle);
 
@@ -967,6 +975,7 @@ mod deep_link_tests {
         assert_eq!(parse_deep_link("swipelate://ocr"), Some(DeepLinkAction::Ocr));
         assert_eq!(parse_deep_link("swipelate://clipboard"), Some(DeepLinkAction::Clipboard));
         assert_eq!(parse_deep_link("swipelate://settings"), Some(DeepLinkAction::Settings));
+        assert_eq!(parse_deep_link("swipelate://open"), Some(DeepLinkAction::Settings));
     }
 
     #[test]

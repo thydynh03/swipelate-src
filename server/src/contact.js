@@ -77,8 +77,16 @@ export async function contact(request, env) {
   const body = await readJson(request, 24 * 1024);
   const ui = body?.lang === "en" || body?.lang === "vi" ? body.lang : uiOf(request);
   if (!body) return json({ error: text(ui, "bad_request") }, 400);
-  // Máy gửi nhận "đã gửi" như thường để khỏi dò ra luật chặn; không lưu gì.
-  if (looksAutomated(body)) return json({ ok: true });
+  // Chỉ khi ô bẫy có dữ liệu mới trả {ok:true} giả để tránh dò luật chặn;
+  // nếu người dùng thật gửi quá nhanh (< 3 giây), trả lỗi kèm thời gian cần chờ.
+  if (String(body?.website ?? "").trim()) return json({ ok: true });
+  const elapsed = Number(body?.elapsed);
+  if (!(elapsed >= MIN_FILL_MS)) {
+    const retry_after_ms = Number.isFinite(elapsed)
+      ? Math.max(0, MIN_FILL_MS - Math.max(0, elapsed))
+      : MIN_FILL_MS;
+    return json({ ok: false, error: "too_fast", retry_after_ms }, 400);
+  }
   const checked = validate(body, ui);
   if (checked.error) return json({ error: checked.error }, checked.status);
   const m = checked.message;

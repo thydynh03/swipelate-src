@@ -65,8 +65,12 @@ class AppTextInput extends StatelessWidget {
     this.label,
     this.minLines = 3,
     this.limit = 5000,
+    this.onClear,
   });
   final TextEditingController controller;
+
+  /// Shows a clear button inside the field when set.
+  final VoidCallback? onClear;
   final ValueChanged<String>? onChanged;
   final String? label;
   final int minLines, limit;
@@ -82,6 +86,13 @@ class AppTextInput extends StatelessWidget {
       labelText: label ?? context.l10n.textToTranslate,
       hintText: context.l10n.textInputHint,
       alignLabelWithHint: true,
+      suffixIcon: onClear == null
+          ? null
+          : IconButton(
+              tooltip: context.l10n.clearText,
+              onPressed: onClear,
+              icon: const Icon(Icons.close),
+            ),
       counterText: '${controller.text.runes.length} / $limit',
       semanticCounterText: context.l10n.characterCount(
         controller.text.runes.length,

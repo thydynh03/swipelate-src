@@ -106,7 +106,7 @@ fn failure(status: u16, json: &Value, ui: &str) -> anyhow::Error {
 }
 
 /// Calls the worker, which writes its error messages in `ui` ("vi" or "en").
-async fn call(path: &str, token: Option<&str>, body: Option<Value>, ui: &str) -> anyhow::Result<Value> {
+async fn call_raw(path: &str, token: Option<&str>, body: Option<Value>, ui: &str) -> anyhow::Result<(u16, Value)> {
     let url = format!("{}{path}", base());
     let client = super::http();
     let mut request = match &body {
@@ -121,6 +121,11 @@ async fn call(path: &str, token: Option<&str>, body: Option<Value>, ui: &str) ->
     let response = request.send().await?;
     let status = response.status().as_u16();
     let json: Value = response.json().await.unwrap_or(Value::Null);
+    Ok((status, json))
+}
+
+async fn call(path: &str, token: Option<&str>, body: Option<Value>, ui: &str) -> anyhow::Result<Value> {
+    let (status, json) = call_raw(path, token, body, ui).await?;
     if !(200..300).contains(&status) {
         return Err(failure(status, &json, ui));
     }
@@ -201,7 +206,7 @@ pub async fn redeem(token: &str, code: &str, ui: &str) -> anyhow::Result<Account
     Ok(serde_json::from_value(call("/redeem", Some(token), Some(json!({ "code": code.trim() })), ui).await?)?)
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CheckoutSession {
     pub provider: String,
@@ -330,11 +335,102 @@ pub async fn fetch_qr_data_url(qr_url: &str, ui: &str) -> anyhow::Result<String>
     Ok(format!("data:{mime};base64,{}", BASE64.encode(&bytes)))
 }
 
-/// Creates a payment checkout session for `plan` ("month", "year" or "topup").
-pub async fn checkout_session(token: &str, plan: &str, ui: &str) -> anyhow::Result<CheckoutSession> {
-    let json = call("/billing/checkout", Some(token), Some(json!({ "plan": plan })), ui).await?;
-    let provider = json.get("provider").and_then(Value::as_str).unwrap_or("payos").to_string();
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PlanTerms {
+    pub amount: u64,
+    pub months: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub credits: Option<u64>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PlansCatalog {
+    pub month: PlanTerms,
+    pub year: PlanTerms,
+    pub topup: PlanTerms,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PlansResponse {
+    pub plans: PlansCatalog,
+    pub editable: bool,
+}
+
+pub fn parse_plans(json: &Value, ui: &str) -> anyhow::Result<PlansResponse> {
+    let parsed: PlansResponse = serde_json::from_value(json.clone())?;
+    anyhow::ensure!(
+        parsed.plans.month.amount > 0
+            && parsed.plans.month.months > 0
+            && parsed.plans.year.amount > 0
+            && parsed.plans.year.months > 0
+            && parsed.plans.topup.amount > 0,
+        "{}",
+        tr(ui, "Không đọc được bảng giá từ máy chủ", "Could not read pricing from server")
+    );
+    Ok(parsed)
+}
+
+/// Fetches the live Pro pricing catalogue from `GET /billing/plans`.
+pub async fn plans(ui: &str) -> anyhow::Result<PlansResponse> {
+    let json = call("/billing/plans", None, None, ui).await?;
+    parse_plans(&json, ui)
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ChangedPlan {
+    pub id: String,
+    pub amount: u64,
+    pub months: u32,
+    pub credits: Option<u64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CheckoutStatus {
+    Session(CheckoutSession),
+    PlanChanged(ChangedPlan),
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum CheckoutResponse {
+    PlanChanged {
+        ok: bool,
+        error: String,
+        plan: ChangedPlan,
+    },
+    Session(CheckoutSession),
+}
+
+pub fn build_checkout_body(plan: &str, expected_amount: Option<i64>, expected_months: Option<i64>) -> Value {
+    let mut body = json!({ "plan": plan });
+    if let Some(amount) = expected_amount {
+        body["expected_amount"] = json!(amount);
+    }
+    if let Some(months) = expected_months {
+        body["expected_months"] = json!(months);
+    }
+    body
+}
+
+pub fn parse_checkout_response(status: u16, json: &Value, ui: &str) -> anyhow::Result<CheckoutStatus> {
+    if status == 409 && json.get("error").and_then(Value::as_str) == Some("plan_changed") {
+        let changed: ChangedPlan = serde_json::from_value(json.get("plan").cloned().unwrap_or(Value::Null))?;
+        anyhow::ensure!(
+            !changed.id.is_empty() && changed.amount > 0,
+            "{}",
+            tr(ui, "Bảng giá đã thay đổi, vui lòng làm mới.", "Pricing has changed, please refresh.")
+        );
+        return Ok(CheckoutStatus::PlanChanged(changed));
+    }
+    if !(200..300).contains(&status) {
+        return Err(failure(status, json, ui));
+    }
     let url = json.get("url").and_then(Value::as_str).unwrap_or("").to_string();
+    let provider = json.get("provider").and_then(Value::as_str).unwrap_or("payos").to_string();
     if provider != "sepay" && url.is_empty() {
         anyhow::bail!(
             "{}",
@@ -350,7 +446,7 @@ pub async fn checkout_session(token: &str, plan: &str, ui: &str) -> anyhow::Resu
         Some(Value::Number(n)) => n.to_string(),
         _ => String::new(),
     };
-    Ok(CheckoutSession {
+    Ok(CheckoutStatus::Session(CheckoutSession {
         provider,
         url,
         order_code,
@@ -361,7 +457,20 @@ pub async fn checkout_session(token: &str, plan: &str, ui: &str) -> anyhow::Resu
         holder: json.get("holder").and_then(Value::as_str).unwrap_or_default().to_string(),
         qr_url: json.get("qrUrl").and_then(Value::as_str).unwrap_or_default().to_string(),
         qr_data_url: String::new(),
-    })
+    }))
+}
+
+/// Creates a payment checkout session for `plan` ("month", "year" or "topup").
+pub async fn checkout_session(
+    token: &str,
+    plan: &str,
+    expected_amount: Option<i64>,
+    expected_months: Option<i64>,
+    ui: &str,
+) -> anyhow::Result<CheckoutStatus> {
+    let body = build_checkout_body(plan, expected_amount, expected_months);
+    let (status, json) = call_raw("/billing/checkout", Some(token), Some(body), ui).await?;
+    parse_checkout_response(status, &json, ui)
 }
 
 /// Polls public order status for a SePay order reference (`SWP...`).
@@ -470,5 +579,78 @@ mod tests {
         assert!(!is_allowed_qr_url("http://vietqr.app/img"));
         assert!(!is_allowed_qr_url("https://evil.example/qr.png"));
         assert!(!is_allowed_qr_url("file:///C:/Windows/win.ini"));
+    }
+
+    #[test]
+    fn parses_live_plans_and_rejects_empty_catalogue() {
+        let payload = json!({
+            "plans": {
+                "month": { "amount": 59000, "months": 2 },
+                "year": { "amount": 490000, "months": 12 },
+                "topup": { "amount": 20000, "months": 0, "credits": 1000 }
+            },
+            "editable": true
+        });
+        let parsed = parse_plans(&payload, "vi").unwrap();
+        assert_eq!(parsed.plans.month, PlanTerms { amount: 59000, months: 2, credits: None });
+        assert_eq!(parsed.plans.year, PlanTerms { amount: 490000, months: 12, credits: None });
+        assert_eq!(parsed.plans.topup, PlanTerms { amount: 20000, months: 0, credits: Some(1000) });
+        assert!(parsed.editable);
+
+        assert!(parse_plans(&json!({}), "en").is_err());
+        assert!(parse_plans(&json!({ "plans": { "month": { "amount": 0, "months": 1 } } }), "vi").is_err());
+    }
+
+    #[test]
+    fn handles_409_plan_changed_and_builds_expected_fields() {
+        assert_eq!(build_checkout_body("month", None, None), json!({ "plan": "month" }));
+        assert_eq!(
+            build_checkout_body("month", Some(39000), Some(1)),
+            json!({ "plan": "month", "expected_amount": 39000, "expected_months": 1 })
+        );
+
+        let conflict = json!({
+            "ok": false,
+            "error": "plan_changed",
+            "plan": { "id": "month", "amount": 59000, "months": 2, "credits": null }
+        });
+        let status = parse_checkout_response(409, &conflict, "en").unwrap();
+        assert_eq!(
+            status,
+            CheckoutStatus::PlanChanged(ChangedPlan {
+                id: "month".into(),
+                amount: 59000,
+                months: 2,
+                credits: None,
+            })
+        );
+
+        let serialized = serde_json::to_value(CheckoutResponse::PlanChanged {
+            ok: false,
+            error: "plan_changed".into(),
+            plan: ChangedPlan {
+                id: "month".into(),
+                amount: 59000,
+                months: 2,
+                credits: None,
+            },
+        })
+        .unwrap();
+        assert_eq!(serialized, conflict);
+
+        assert!(parse_checkout_response(409, &json!({ "error": "other_conflict" }), "en").is_err());
+        assert!(parse_checkout_response(409, &json!({ "error": "plan_changed", "plan": {} }), "en").is_err());
+
+        let payos = json!({
+            "url": "https://pay.payos.vn/web/abc",
+            "orderCode": 123456
+        });
+        match parse_checkout_response(200, &payos, "vi").unwrap() {
+            CheckoutStatus::Session(s) => {
+                assert_eq!(s.url, "https://pay.payos.vn/web/abc");
+                assert_eq!(s.order_code, "123456");
+            }
+            CheckoutStatus::PlanChanged(_) => panic!("expected session"),
+        }
     }
 }

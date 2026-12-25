@@ -1,0 +1,432 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title data-i18n="account.title">Tài khoản Swipelate</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f6f7fb;
+      --card: #ffffff;
+      --fg: #111827;
+      --muted: #4b5563;
+      --border: #e5e7eb;
+      --surface: #f3f4f6;
+      --accent: #c03546;
+      --accent-fg: #ffffff;
+      --accent-soft: #ffe8e5;
+      --ok-bg: #ecfdf5;
+      --ok-fg: #065f46;
+      --ok-border: #a7f3d0;
+      --warn-bg: #fffbeb;
+      --warn-fg: #92400e;
+      --warn-border: #fde68a;
+      --err-bg: #fef2f2;
+      --err-fg: #991b1b;
+      --err-border: #fecaca;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0f1117;
+        --card: #181b23;
+        --fg: #f3f4f6;
+        --muted: #9ca3af;
+        --border: #2a2f3d;
+        --surface: #222633;
+        --accent: #ff8577;
+        --accent-fg: #11131a;
+        --accent-soft: #451c1e;
+        --ok-bg: rgba(16, 185, 129, 0.14);
+        --ok-fg: #6ee7b7;
+        --ok-border: rgba(16, 185, 129, 0.32);
+        --warn-bg: rgba(245, 158, 11, 0.14);
+        --warn-fg: #fde68a;
+        --warn-border: rgba(245, 158, 11, 0.34);
+        --err-bg: rgba(239, 68, 68, 0.14);
+        --err-fg: #fca5a5;
+        --err-border: rgba(239, 68, 68, 0.34);
+      }
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      padding: 24px 16px 40px;
+      background: var(--bg);
+      color: var(--fg);
+      font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    .page {
+      max-width: 620px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .brand {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 700;
+      line-height: 1.25;
+    }
+
+    .subtitle {
+      margin: 0;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .lang-switch {
+      display: inline-flex;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+      background: var(--card);
+    }
+
+    .lang-btn {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      padding: 6px 10px;
+      font: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .lang-btn[aria-pressed="true"] {
+      background: var(--accent);
+      color: var(--accent-fg);
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    h2 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 600;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      background: var(--surface);
+      color: var(--fg);
+      border: 1px solid var(--border);
+    }
+
+    .badge--pro {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: transparent;
+    }
+
+    .badge--ok {
+      background: var(--ok-bg);
+      color: var(--ok-fg);
+      border-color: var(--ok-border);
+    }
+
+    .badge--warn {
+      background: var(--warn-bg);
+      color: var(--warn-fg);
+      border-color: var(--warn-border);
+    }
+
+    .badge--err {
+      background: var(--err-bg);
+      color: var(--err-fg);
+      border-color: var(--err-border);
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    label {
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    input[type="email"],
+    input[type="text"] {
+      width: 100%;
+      padding: 9px 11px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--fg);
+      font: inherit;
+    }
+
+    input:focus-visible,
+    button:focus-visible,
+    a:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .row-actions {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .btn {
+      appearance: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 8px 14px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--fg);
+      font: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      text-decoration: none;
+      cursor: pointer;
+    }
+
+    .btn--primary {
+      background: var(--accent);
+      color: var(--accent-fg);
+      border-color: transparent;
+    }
+
+    .btn--ghost {
+      background: transparent;
+    }
+
+    .btn[disabled] {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    .banner {
+      padding: 10px 12px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      font-size: 13px;
+    }
+
+    .banner--info {
+      background: var(--ok-bg);
+      color: var(--ok-fg);
+      border-color: var(--ok-border);
+    }
+
+    .banner--warn {
+      background: var(--warn-bg);
+      color: var(--warn-fg);
+      border-color: var(--warn-border);
+    }
+
+    .banner--err {
+      background: var(--err-bg);
+      color: var(--err-fg);
+      border-color: var(--err-border);
+    }
+
+    .meta-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      gap: 10px;
+    }
+
+    .stat-box {
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .stat-label {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .stat-value {
+      font-size: 15px;
+      font-weight: 700;
+    }
+
+    .hint {
+      margin: 0;
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+
+    [hidden] {
+      display: none !important;
+    }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <header class="topbar">
+      <div class="brand">
+        <h1 id="page-title">Tài khoản Swipelate</h1>
+        <p class="subtitle" id="page-subtitle">Đăng nhập bằng mã email để đồng bộ từ vựng &amp; hạn mức Pro</p>
+      </div>
+      <div class="lang-switch" role="group" aria-label="Language">
+        <button type="button" class="lang-btn" id="lang-vi" data-lang="vi" aria-pressed="true">VI</button>
+        <button type="button" class="lang-btn" id="lang-en" data-lang="en" aria-pressed="false">EN</button>
+      </div>
+    </header>
+
+    <div id="global-alert" class="banner" role="status" aria-live="polite" hidden></div>
+
+    <!-- Signed-out OTP login card -->
+    <section id="auth-card" class="card" aria-labelledby="auth-heading">
+      <div class="card-header">
+        <h2 id="auth-heading">Đăng nhập bằng Email</h2>
+      </div>
+      <p class="hint" id="auth-intro">Nhập email để nhận mã 6 số, không cần mật khẩu.</p>
+
+      <form id="otp-start-form" novalidate>
+        <div class="field">
+          <label for="email-input" id="email-label">Email tài khoản</label>
+          <input id="email-input" type="email" autocomplete="email" placeholder="ten@example.com" required />
+        </div>
+        <div class="row-actions" style="margin-top: 10px;">
+          <button type="submit" class="btn btn--primary" id="send-code-btn">Gửi mã đăng nhập</button>
+        </div>
+      </form>
+
+      <form id="otp-verify-form" hidden novalidate>
+        <div class="field">
+          <label for="code-input" id="code-label">Mã xác nhận 6 số</label>
+          <input id="code-input" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" placeholder="123456" required />
+        </div>
+        <div class="row-actions" style="margin-top: 10px;">
+          <button type="submit" class="btn btn--primary" id="verify-code-btn">Đăng nhập</button>
+          <button type="button" class="btn btn--ghost" id="change-email-btn">Đổi email</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- Signed-in profile & plan inspection card -->
+    <section id="profile-card" class="card" aria-labelledby="profile-heading" hidden>
+      <div class="card-header">
+        <div>
+          <h2 id="profile-heading">Thông tin tài khoản</h2>
+          <p class="hint" id="profile-email"></p>
+        </div>
+        <span class="badge" id="plan-badge">Gói Miễn phí</span>
+      </div>
+
+      <div id="session-limit-banner" class="banner banner--warn" role="alert" hidden></div>
+
+      <div class="meta-grid">
+        <div class="stat-box">
+          <span class="stat-label" id="plan-status-label">Trạng thái gói</span>
+          <span class="stat-value" id="plan-status-value">—</span>
+        </div>
+        <div class="stat-box">
+          <span class="stat-label" id="quota-label">Hạn mức còn lại</span>
+          <span class="stat-value" id="quota-value">—</span>
+        </div>
+      </div>
+
+      <div class="row-actions">
+        <a id="upgrade-link" class="btn btn--primary" href="https://swipelate.com/pricing.html" target="_blank" rel="noopener noreferrer">Nâng cấp Swipelate Pro</a>
+        <button type="button" class="btn" id="refresh-me-btn">Làm mới trạng thái</button>
+        <button type="button" class="btn btn--ghost" id="logout-btn">Đăng xuất</button>
+      </div>
+    </section>
+
+    <!-- Guest card merge prompt -->
+    <section id="guest-merge-card" class="card" aria-labelledby="guest-merge-heading" hidden>
+      <h2 id="guest-merge-heading">Phát hiện thẻ từ vựng trên máy</h2>
+      <p id="guest-merge-desc" class="banner banner--warn"></p>
+      <div class="row-actions">
+        <button type="button" class="btn btn--primary" id="merge-guest-btn">Gộp vào tài khoản</button>
+        <button type="button" class="btn" id="keep-guest-btn">Giữ riêng trên máy</button>
+      </div>
+    </section>
+
+    <!-- Vocabulary & sync card -->
+    <section id="vocab-card" class="card" aria-labelledby="vocab-heading">
+      <div class="card-header">
+        <h2 id="vocab-heading">Từ vựng &amp; Đồng bộ</h2>
+        <span class="badge" id="sync-status-badge">Đã lưu trên máy</span>
+      </div>
+
+      <div class="meta-grid">
+        <div class="stat-box">
+          <span class="stat-label" id="vocab-count-label">Thẻ đang lưu</span>
+          <span class="stat-value" id="vocab-count-value">0 / 5000</span>
+        </div>
+        <div class="stat-box">
+          <span class="stat-label" id="vocab-pending-label">Chờ đồng bộ</span>
+          <span class="stat-value" id="vocab-pending-value">0</span>
+        </div>
+      </div>
+
+      <p class="hint" id="sync-detail-hint"></p>
+
+      <div class="row-actions">
+        <button type="button" class="btn btn--primary" id="sync-now-btn">Đồng bộ ngay</button>
+        <button type="button" class="btn" id="export-json-btn">Sao lưu JSON</button>
+      </div>
+    </section>
+  </main>
+
+  <script src="i18n.js"></script>
+  <script src="vocab.js"></script>
+  <script src="account.js"></script>
+</body>
+</html>

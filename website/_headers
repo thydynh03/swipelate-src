@@ -1,0 +1,10 @@
+# HTML always revalidates (Cloudflare default). Shared assets are requested with
+# ?v=<release>, so an hour of browser cache avoids a round trip on every page.
+/assets/*.js
+  Cache-Control: public, max-age=3600
+/assets/*.css
+  Cache-Control: public, max-age=3600
+/assets/*.png
+  Cache-Control: public, max-age=604800
+/assets/*.svg
+  Cache-Control: public, max-age=604800

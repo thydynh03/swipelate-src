@@ -211,21 +211,30 @@ class _TranslateViewState extends State<TranslateView>
   @override
   Widget build(BuildContext context) {
     final result = _session.result;
+    // Language and text sit at the top; capture actions stay within thumb reach
+    // at the bottom, right above the keyboard while typing.
+    return Column(
+      children: [
+        Expanded(child: _content(context, result)),
+        _CaptureBar(
+          onPaste: _paste,
+          onGallery: () => _pick(),
+          onCamera: () => _pick(ImageSource.camera),
+        ),
+      ],
+    );
+  }
+
+  Widget _content(BuildContext context, Translation? result) {
     return ListView(
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       padding: const EdgeInsets.fromLTRB(
-        AppSpacing.xl,
-        AppSpacing.sectionInset,
-        AppSpacing.xl,
-        AppSpacing.xxl,
+        AppSpacing.lg,
+        AppSpacing.sm,
+        AppSpacing.lg,
+        AppSpacing.lg,
       ),
       children: [
-        Text(
-          context.l10n.quickTranslate,
-          style: Theme.of(context).textTheme.displaySmall,
-        ),
-        const SizedBox(height: AppSpacing.sm),
-        Text(context.l10n.translateDescription),
-        const SizedBox(height: AppSpacing.lg),
         LanguageBar(
           source: _session.source,
           target: _session.target,
@@ -238,52 +247,16 @@ class _TranslateViewState extends State<TranslateView>
           },
           onSwap: _session.canSwap
               ? () {
+                  unawaited(HapticFeedback.selectionClick());
                   _session.swap();
                   _syncInput();
                 }
               : null,
         ),
-        const SizedBox(height: AppSpacing.lg),
-        AppTextInput(controller: _input),
-        const SizedBox(height: AppSpacing.sm),
-        Wrap(
-          spacing: AppSpacing.sm,
-          runSpacing: AppSpacing.sm,
-          children: [
-            AppAction(
-              label: context.l10n.paste,
-              icon: Icons.content_paste,
-              onPressed: _paste,
-            ),
-            AppAction(
-              label: context.l10n.chooseImage,
-              icon: Icons.image_outlined,
-              onPressed: () => _pick(),
-            ),
-            AppAction(
-              label: context.l10n.takePhoto,
-              icon: Icons.camera_alt_outlined,
-              onPressed: () => _pick(ImageSource.camera),
-            ),
-            if (_session.input.isNotEmpty)
-              IconButton(
-                tooltip: context.l10n.clearText,
-                onPressed: () => _changed(''),
-                icon: const Icon(Icons.close),
-              ),
-          ],
-        ),
-        const SizedBox(height: AppSpacing.sm),
-        AppAction(
-          label: context.l10n.translateWithGoogle,
-          icon: Icons.translate,
-          primary: true,
-          onPressed: _session.busy || _session.input.trim().isEmpty
-              ? null
-              : () {
-                  FocusScope.of(context).unfocus();
-                  unawaited(_session.translate());
-                },
+        const SizedBox(height: AppSpacing.md),
+        AppTextInput(
+          controller: _input,
+          onClear: _session.input.isEmpty ? null : () => _changed(''),
         ),
         if (_session.busy)
           AppStatus(
@@ -299,7 +272,7 @@ class _TranslateViewState extends State<TranslateView>
                 : null,
           ),
         if (result != null) ...[
-          const SizedBox(height: AppSpacing.lg),
+          const SizedBox(height: AppSpacing.md),
           TranslationResult(
             result: result,
             onReply: widget.onReply,
@@ -352,6 +325,72 @@ class _TranslateViewState extends State<TranslateView>
             ),
         ],
       ],
+    );
+  }
+}
+
+/// Paste, gallery and camera as three equal, labelled targets.
+class _CaptureBar extends StatelessWidget {
+  const _CaptureBar({
+    required this.onPaste,
+    required this.onGallery,
+    required this.onCamera,
+  });
+  final VoidCallback onPaste, onGallery, onCamera;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final colors = Theme.of(context).colorScheme;
+    final largeText = MediaQuery.textScalerOf(context).scale(1) > 1.3;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.surface,
+        border: Border(top: BorderSide(color: colors.outlineVariant)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.md,
+          vertical: AppSpacing.xs,
+        ),
+        child: Row(
+          children: [
+            for (final (label, icon, action) in [
+              (l10n.paste, Icons.content_paste, onPaste),
+              (l10n.chooseImage, Icons.image_outlined, onGallery),
+              (l10n.takePhoto, Icons.camera_alt_outlined, onCamera),
+            ])
+              Expanded(
+                child: TextButton(
+                  onPressed: action,
+                  style: TextButton.styleFrom(
+                    foregroundColor: colors.onSurface,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.xs,
+                      vertical: AppSpacing.compact,
+                    ),
+                    minimumSize: const Size.fromHeight(AppSpacing.touchTarget),
+                  ),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Flex(
+                      direction: largeText ? Axis.vertical : Axis.horizontal,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(icon, size: 20, color: colors.primary),
+                        const SizedBox(
+                          width: AppSpacing.sm,
+                          height: AppSpacing.xs,
+                        ),
+                        Text(label, maxLines: 1),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
     );
   }
 }

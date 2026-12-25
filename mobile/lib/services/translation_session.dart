@@ -32,6 +32,10 @@ class TranslationSession extends ChangeNotifier {
   int _generation = 0;
   Timer? _debounce;
   List<RecentTranslation> history = [];
+
+  /// Last text saved by this session. Typing on from it replaces the entry, so
+  /// pauses mid-sentence do not fill the history with fragments.
+  String? _lastSaved;
   List<String> get recentLanguages =>
       preferences.getStringList('recent_languages') ?? [];
 
@@ -117,6 +121,7 @@ class TranslationSession extends ChangeNotifier {
     _debounce?.cancel();
     _generation++;
     input = entry.input;
+    _lastSaved = null;
     source = entry.result.source;
     target = entry.result.target;
     result = entry.result;
@@ -153,10 +158,14 @@ class TranslationSession extends ChangeNotifier {
       if (_disposed || generation != _generation) return;
       _readHistory();
       final entry = RecentTranslation(text, result!);
+      final draft = _lastSaved;
+      final continues = draft != null && text.startsWith(draft);
+      _lastSaved = text;
       history = [
         entry,
         ...history.where(
           (e) =>
+              !(continues && e.input == draft) &&
               !(e.input == text &&
                   e.result.source == entry.result.source &&
                   e.result.target == entry.result.target),
