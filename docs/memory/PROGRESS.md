@@ -409,3 +409,9 @@ Xem `DECISIONS.md`. Cambridge không có API công khai → chỉ mở link. Oxf
 - **Chưa sửa webhook SePay #81025:** URL phải là `https://api.swipelate.com/billing/sepay-webhook`, giữ nguyên kiểu xác thực; rồi kiểm tra giao dịch 13:54 ngày 24/12.
 - Chưa thử: tiện ích trên YouTube thật, app trên Mac và điện thoại thật. Chưa đưa 0.1.46 lên Microsoft Store.
 - Đã sửa nốt các điểm review của `extension/` (chưa phát hành, sẽ vào bản sau 0.1.46), và đăng ký liên kết `swipelate://` khi cài trên Windows. Bỏ qua có chủ ý: tin nhắn giữa hai phần script trên trang YouTube không xác thực được với chính trang đó.
+
+## Độ mượt app mobile (2026-12-26)
+
+- Kho từ vựng: ghi ở isolate phụ khi trên 200 thẻ; đọc ở isolate phụ khi file dài hơn 60.000 ký tự (chưa giải mã thì chưa biết số thẻ). Đo trên PC (Dart JIT), 5.000 thẻ: thời gian chặn luồng giao diện khi ghi 10,6 → 3,4 ms, khi mở 14,6 → 4,6 ms.
+- Ảnh xem trước lúc chọn vùng được giải mã theo kích thước hiển thị, không theo kích thước gốc.
+- CHƯA đo trên điện thoại thật; máy dev thiếu RAM để chạy máy ảo.

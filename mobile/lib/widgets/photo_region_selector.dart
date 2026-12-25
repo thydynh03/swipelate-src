@@ -1,4 +1,5 @@
 import '../l10n/localization.dart';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -59,7 +60,17 @@ class _PhotoRegionSelectorState extends State<PhotoRegionSelector> {
             child: Stack(
               children: [
                 Positioned.fill(
-                  child: Image.memory(widget.bytes, fit: BoxFit.fill),
+                  child: Image.memory(
+                    widget.bytes,
+                    fit: BoxFit.fill,
+                    // A phone photo decoded at full size takes tens of MB; the
+                    // preview only needs the pixels it shows.
+                    cacheWidth: math.max(
+                      1,
+                      (size.width * MediaQuery.devicePixelRatioOf(context))
+                          .ceil(),
+                    ),
+                  ),
                 ),
                 Positioned.fromRect(
                   rect: Rect.fromLTWH(

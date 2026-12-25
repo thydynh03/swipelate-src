@@ -127,6 +127,51 @@ void main() {
     expect(restored.due(DateTime.now()), isEmpty);
   });
 
+  test('a large list survives background encoding and reopening', () async {
+    await file.writeAsString(
+      jsonEncode({
+        'cards': [
+          for (var i = 0; i < 3000; i++)
+            {
+              'key': 'vi|word $i',
+              'front': 'word $i',
+              'back': 'nghĩa $i',
+              'detail': '',
+              'from': 'en',
+              'to': 'vi',
+              'created_at': i,
+              'updated_at': i,
+              'deleted_at': null,
+              'srs': null,
+            },
+        ],
+        'dirty': <String>[],
+        'stats': <Json>[],
+        'dirty_stats': <String>[],
+        'prefs': <String, Object?>{},
+        'dirty_prefs': false,
+        'account': null,
+        'last_sync': 0,
+        'sync_enabled': false,
+      }),
+    );
+    final large = VocabStore(file: () async => file);
+    addTearDown(large.dispose);
+    await large.ready;
+    expect(large.cards, hasLength(3000));
+    // Overlapping writes must still land in order.
+    await Future.wait([
+      large.record(large.cards[0], 2),
+      large.record(large.cards[1], 2),
+    ]);
+    final reopened = VocabStore(file: () async => file);
+    addTearDown(reopened.dispose);
+    await reopened.ready;
+    expect(reopened.cards, hasLength(3000));
+    expect(reopened.cards.where((card) => card.review != null), hasLength(2));
+    expect(reopened.cards[7].back, 'nghĩa 7');
+  });
+
   testWidgets('a translation can be bookmarked and opened for review', (
     tester,
   ) async {
