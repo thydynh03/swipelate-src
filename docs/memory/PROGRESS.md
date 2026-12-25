@@ -400,3 +400,12 @@ Xem `DECISIONS.md`. Cambridge không có API công khai → chỉ mở link. Oxf
 - Dashboard: thanh trên một hàng, bảng không bẻ vụn email trên điện thoại.
 - Desktop: mỗi cửa sổ chỉ nạp phần của nó (popup 448 kB xuống 327 kB). Đã chạy bản release trên Windows: 4 cửa sổ mở lúc khởi động nạp đúng, popup dịch 0,56 s, cổng extension chặn origin lạ. Chưa thử cửa sổ báo cập nhật, bộ cài và macOS.
 - Khi đưa lên: deploy Worker (route extension, `EXTENSION_LIMITER`) TRƯỚC khi phát hành extension; bảng `extension_usage` tự tạo.
+
+## 25/12/2026: đã phát hành 0.1.46
+
+- Đã merge PR #273 (gồm #267) và #274; web đã lên bản mới; v0.1.46 là bản "latest" trên `thydynh03/swipelate` (Windows, macOS Apple Silicon, tiện ích YouTube). Không có bản Mac Intel (`ort` không có thư viện dựng sẵn).
+- Đã cài thật trên Windows 0.1.45 → 0.1.46: tự mở lại, giữ cài đặt, không crash.
+- **Chưa deploy Worker:** wrangler trên máy đang đăng nhập tài khoản khác; cần tài khoản `24c377cd…`. Sau đó `npx wrangler deploy` trong `server/` rồi thử `POST /v1/extension/translate` (hiện trả 404).
+- **Chưa sửa webhook SePay #81025:** URL phải là `https://api.swipelate.com/billing/sepay-webhook`, giữ nguyên kiểu xác thực; rồi kiểm tra giao dịch 13:54 ngày 24/12.
+- Chưa thử: tiện ích trên YouTube thật, app trên Mac và điện thoại thật. Chưa đưa 0.1.46 lên Microsoft Store.
+- Review tự động của #273 còn hơn 10 điểm mức vừa/nhẹ chưa sửa trong `extension/` (phụ đề cỡ lớn bị cắt mép dưới, trang tài khoản không nhớ ngôn ngữ, sync chỉ gộp khi service worker khởi động).
