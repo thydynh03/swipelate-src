@@ -196,7 +196,11 @@ test("Settings renders extension bridge card in General tab without exposing tok
     const card = view.container.querySelector('[data-testid="extension-bridge-card"]');
     assert.ok(card);
     assert.match(card.textContent, /Browser extension connection/);
-    assert.match(card.textContent, /Running on 127\.0\.0\.1:43123/);
+    // The bridge is Windows-only, and Settings detects the platform itself.
+    assert.match(
+      card.textContent,
+      process.platform === "darwin" ? /not supported yet/ : /Running on 127\.0\.0\.1:43123/,
+    );
   } finally {
     await view.close();
     delete globalThis.invokeMock;

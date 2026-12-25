@@ -546,7 +546,21 @@
     const name = parsed.searchParams.get("name") || "";
     const vssId = parsed.searchParams.get("vssId") || "";
     const audioTrackId = parsed.searchParams.get("audioTrackId") || parsed.searchParams.get("at") || "";
-    const trackKey = buildTrackKey({ lang, kind, name, vssId, audioTrackId, url: parsed.href });
+    refreshDiscoveredTracks(videoId);
+    // YouTube usually omits name/vssId from timedtext URLs; map them back to the player's own track
+    // so the key matches the one the user picked.
+    const sameTrack = (Array.isArray(discoveredTracks) ? discoveredTracks : []).filter(
+      (t) =>
+        normalizeLang(t.lang || t.languageCode || "") === lang &&
+        (t.kind === "asr" ? "asr" : "manual") === kind &&
+        (!name || !t.name || t.name === name) &&
+        (!vssId || !t.vssId || t.vssId === vssId) &&
+        (!audioTrackId || !t.audioTrackId || t.audioTrackId === audioTrackId)
+    );
+    const trackKey =
+      sameTrack.length === 1 && sameTrack[0].trackKey
+        ? sameTrack[0].trackKey
+        : buildTrackKey({ lang, kind, name, vssId, audioTrackId, url: parsed.href });
 
     tokenizedUrlsByKey.set(`${videoId}|${trackKey}`, parsed.href);
     latestUrlByVideo.set(videoId, { url: parsed.href, trackKey, lang });
@@ -560,8 +574,6 @@
         return;
       }
     }
-
-    refreshDiscoveredTracks(videoId);
 
     if (!config.enabled) return;
 
@@ -771,11 +783,19 @@
     bindVideoPauseSync(getVideoEl());
     const tracks = refreshDiscoveredTracks(vid);
     if (tracks.length === 0) {
-      // Bounded single retry for SPA player response population (never infinite polling).
-      trackPollTimer = setTimeout(() => {
+      // Bounded retries: the player may mount seconds after document_start (never infinite polling).
+      const retryDelays = [600, 1000, 2000, 3000, 5000];
+      let attempt = 0;
+      const pollTracks = () => {
         trackPollTimer = null;
         if (resolveCurrentVideoId() !== vid) return;
+        bindVideoPauseSync(getVideoEl());
         const retryTracks = refreshDiscoveredTracks(vid);
+        attempt += 1;
+        if (retryTracks.length === 0 && attempt < retryDelays.length && !latestUrlByVideo.has(vid)) {
+          trackPollTimer = setTimeout(pollTracks, retryDelays[attempt]);
+        }
+        if (attempt > 1 && retryTracks.length === 0) return;
         if (retryTracks.length === 0 && config.enabled && !latestUrlByVideo.has(vid)) {
           postToBridge("SWIPELATE_YT_STATUS", {
             videoId: vid,
@@ -789,7 +809,8 @@
         } else if (config.enabled) {
           maybeRequestCaptionsOnce(vid);
         }
-      }, 600);
+      };
+      trackPollTimer = setTimeout(pollTracks, retryDelays[0]);
     } else if (config.enabled) {
       maybeRequestCaptionsOnce(vid);
     }
@@ -898,11 +919,10 @@
       case "SWIPELATE_YT_SEEK": {
         const video = getVideoEl();
         if (video && Number.isFinite(Number(data.timeMs))) {
-          const wasPaused = Boolean(video.paused);
           video.currentTime = Math.max(0, Number(data.timeMs) / 1000);
           if (data.play && video.paused && typeof video.play === "function") {
             Promise.resolve(video.play()).catch(() => {});
-          } else if (data.play === false && wasPaused && !video.paused && typeof video.pause === "function") {
+          } else if (data.play === false && !video.paused && typeof video.pause === "function") {
             video.pause();
           }
           emitPlaybackTime(video.currentTime * 1000, "seek");

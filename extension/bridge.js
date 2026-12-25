@@ -520,7 +520,8 @@
         Boolean(config.bilingual) ||
         Boolean(layout.showOriginal) ||
         config.translationRoute === "desktop" ||
-        config.translationRoute === "swipelate_server";
+        config.translationRoute === "swipelate_server" ||
+        Boolean(config.allowOnlineFallback);
       postToMain("SWIPELATE_YT_CONFIG", {
         config: {
           enabled: getEffectiveEnabled(),
@@ -554,16 +555,22 @@
     }
 
     async function saveTabEnabled(nextEnabled) {
-      tabEnabled = Boolean(nextEnabled);
-      updatePlayerButtons();
-      pushConfigToMain();
-      renderCurrentSubtitle();
-      syncNativeCaptionVisibility();
+      const previous = tabEnabled;
+      const apply = (value) => {
+        tabEnabled = Boolean(value);
+        updatePlayerButtons();
+        pushConfigToMain();
+        renderCurrentSubtitle();
+        syncNativeCaptionVisibility();
+      };
+      apply(nextEnabled);
 
       const res = await sendBgMessage({ type: "TAB_STATE_SET", state: { enabled: tabEnabled } });
       if (res && res.unsupported) {
         // Fallback when no background script in standalone unit tests
         onConfigUpdated();
+      } else if (res && res.ok === false) {
+        apply(previous);
       }
       return res;
     }
@@ -1584,6 +1591,7 @@
           dictCtrl.configure({
             uiLocale: getUiLocale(config),
             hoverLookup: true,
+            pauseOnLookup: Boolean(config.learning.pauseOnHover),
           });
           dictCtrl.renderInteractiveCue(origEl, origText, {
             sourceLang: sourceLang || "en",
@@ -1728,6 +1736,15 @@
           captionNoticeCode = data.noticeCode || null;
           captionRetryAttempt = Number(data.retryAttempt) || 0;
           if (data.sourceLang) sourceLang = data.sourceLang;
+          if (data.trackKey && activeTrackKey && data.trackKey !== activeTrackKey) {
+            // A different track is loading: never keep showing the previous track's lines.
+            rawOriginalCues = [];
+            rawTranslatedCues = [];
+            fallbackTranslations.clear();
+            if (translatedTimeline) translatedTimeline.clear();
+            if (originalTimeline) originalTimeline.clear();
+            if (learningCtrl) learningCtrl.setCues([]);
+          }
           if (data.trackKey) activeTrackKey = data.trackKey;
           ensureOverlayDom();
           renderCurrentSubtitle();

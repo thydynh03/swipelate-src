@@ -925,8 +925,10 @@
 
       const [initRes, liveStatus] = await Promise.all([
         sendRuntime({ type: "POPUP_INIT", tabId: activeTabId }),
-        activeTabIsYouTube ? queryTabLiveStatus(activeTabId) : Promise.resolve(null),
+        // tab.url is hidden without the tabs permission; only our content script answers this.
+        queryTabLiveStatus(activeTabId),
       ]);
+      if (liveStatus) activeTabIsYouTube = true;
 
       if (initRes && initRes.ok) {
         if (initRes.config) config = { ...config, ...initRes.config };

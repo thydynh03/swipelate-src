@@ -4,6 +4,16 @@
 
   const SCHEMA_VERSION = 2;
   const STORAGE_KEY = "swipelate_yt_config";
+  // Early defaults that clashed with the page's own keys; treat them as "not customised".
+  const LEGACY_SHORTCUTS = {
+    toggleSubtitles: "Alt+S",
+    prevCue: "ArrowLeft",
+    nextCue: "ArrowRight",
+    replayCue: "R",
+    saveWord: "S",
+    openTranscript: "T",
+    loopCue: "L",
+  };
   const SYNC_STORAGE_KEY = "swipelate_yt_sync_v2";
   const LEGACY_LOCAL_CONFIG_KEY = "qt_yt_config";
   const LEGACY_LOCAL_LANG_KEY = "qt_yt_lang";
@@ -73,15 +83,15 @@
     wordClickLookup: false,
     playbackRate: 1,
     shortcuts: {
-      toggleSubtitles: "Alt+S",
+      toggleSubtitles: "Alt+Shift+S",
       toggleBilingual: "Alt+B",
       toggleBlur: "Alt+H",
-      prevCue: "ArrowLeft",
-      nextCue: "ArrowRight",
-      replayCue: "R",
-      saveWord: "S",
-      openTranscript: "T",
-      loopCue: "L",
+      prevCue: "Alt+Shift+Left",
+      nextCue: "Alt+Shift+Right",
+      replayCue: "Alt+Shift+R",
+      saveWord: "Alt+Shift+W",
+      openTranscript: "Alt+Shift+T",
+      loopCue: "Alt+Shift+L",
     },
   };
 
@@ -217,7 +227,7 @@
     const shortcuts = {};
     for (const k of Object.keys(DEFAULT_LEARNING.shortcuts)) {
       const val = rawShortcuts[k];
-      shortcuts[k] = typeof val === "string" && val.trim() ? val.trim() : DEFAULT_LEARNING.shortcuts[k];
+      shortcuts[k] = typeof val === "string" && val.trim() && val.trim() !== LEGACY_SHORTCUTS[k] ? val.trim() : DEFAULT_LEARNING.shortcuts[k];
     }
     return {
       blurTranslation: Boolean(l.blurTranslation),

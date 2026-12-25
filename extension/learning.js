@@ -74,7 +74,7 @@
 
       this._trackedCue = null;
       this._pauseBetweenTimer = null;
-      this._programmaticSeek = false;
+      this._pendingSeekSec = null;
       this._video = null;
       this._doc = opts.document !== undefined ? opts.document : typeof root.document !== "undefined" ? root.document : null;
       this._listeners = new Set();
@@ -318,12 +318,9 @@
     _seekToMs(ms, opts) {
       if (!this._video) return;
       const targetSec = Math.max(0, Number(ms || 0) / 1000);
-      this._programmaticSeek = true;
-      try {
-        this._video.currentTime = targetSec;
-      } finally {
-        this._programmaticSeek = false;
-      }
+      // Browsers dispatch `seeking` asynchronously, so remember the target until that event arrives.
+      this._pendingSeekSec = targetSec;
+      this._video.currentTime = targetSec;
       if (opts && opts.play && this._video.paused && typeof this._video.play === "function") {
         this.pauseOwner = PAUSE_OWNER.NONE;
         Promise.resolve(this._video.play()).catch(() => {});
@@ -351,8 +348,18 @@
     }
 
     onSeeking(timeMsOverride) {
+      const pendingSec = this._pendingSeekSec;
+      this._pendingSeekSec = null;
+      if (
+        pendingSec !== null &&
+        !Number.isFinite(timeMsOverride) &&
+        Math.abs(this._getCurrentTimeMs() - pendingSec * 1000) <= 250
+      ) {
+        // Our own replay/prev/next seek: state was already set by the caller.
+        return;
+      }
       this._clearPauseBetweenTimer();
-      if (!this._programmaticSeek && this.loopCue) {
+      if (this.loopCue) {
         this.loopCue = false;
       }
       const timeMs = Number.isFinite(timeMsOverride) ? timeMsOverride : this._getCurrentTimeMs();

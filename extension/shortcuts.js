@@ -107,6 +107,7 @@
       else if (low === "meta" || low === "cmd" || low === "command" || low === "super" || low === "win") {
         mods.add("Meta");
       } else {
+        if (mainKey) return "";
         mainKey = normalizeKeyToken(part);
       }
     }
@@ -135,6 +136,12 @@
       /^Key[A-Z]$/.test(event.code)
     ) {
       key = event.code.slice(3);
+    } else if (
+      (event.altKey || event.ctrlKey || event.metaKey) &&
+      typeof event.code === "string" &&
+      /^Digit[0-9]$/.test(event.code)
+    ) {
+      key = event.code.slice(5);
     }
 
     if (!key || key === "Control" || key === "Alt" || key === "Shift" || key === "Meta") {

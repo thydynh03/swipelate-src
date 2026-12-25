@@ -773,15 +773,25 @@
         if (typeof e.stopPropagation === "function") e.stopPropagation();
       });
 
-      const host = this._mountHost || this.doc.body || this.doc.documentElement;
-      if (host) host.appendChild(card);
       this._cardEl = card;
+      this._attachCard();
       return card;
+    }
+
+    // Only descendants of the fullscreen element are painted while the player is fullscreen.
+    _attachCard() {
+      const card = this._cardEl;
+      if (!card) return;
+      const fs = this.doc.fullscreenElement || this.doc.webkitFullscreenElement || null;
+      const fsHost = fs && String(fs.tagName || "").toUpperCase() !== "VIDEO" ? fs : null;
+      const host = fsHost || this._mountHost || this.doc.body || this.doc.documentElement;
+      if (host && card.parentNode !== host) host.appendChild(card);
     }
 
     _positionCard(anchorRect) {
       const card = this._cardEl;
       if (!card) return;
+      this._attachCard();
       const vw = Number(this.win && this.win.innerWidth) || 360;
       const vh = Number(this.win && this.win.innerHeight) || 240;
       const rect = typeof card.getBoundingClientRect === "function" ? card.getBoundingClientRect() : { width: 320, height: 220 };

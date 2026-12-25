@@ -708,6 +708,7 @@
       // Same language: keep original subtitles visible with notice; skip translated fetch.
       if (isSameLanguage(sourceLang, targetLang, existingTlang)) {
         this.translatedCues = [];
+        this.originalCues = [];
         this.status = STATUS.SAME_LANGUAGE;
         this.noticeCode = STATUS.SAME_LANGUAGE;
         this._emit();

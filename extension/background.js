@@ -328,7 +328,39 @@
       return undefined;
     }
 
+    // Settings and tab-state writes are read-modify-write, so run them one at a time.
+    let mutationTail = Promise.resolve();
+    function serialize(fn) {
+      return (...args) => {
+        const run = mutationTail.then(() => fn(...args));
+        mutationTail = run.catch(() => {});
+        return run;
+      };
+    }
+
+    // Merge settings synced from the user's other browsers once per worker start.
+    let syncedOnce = null;
+    function mergeRemoteOnce() {
+      if (!syncedOnce) syncedOnce = mergeRemoteSettings().catch(() => {});
+      return syncedOnce;
+    }
+
+    async function mergeRemoteSettings() {
+      if (!syncArea || !settingsMod || typeof settingsMod.mergeSyncedSettings !== "function") return;
+      const items = await storageGet(localArea, TRUSTED_KEYS.CONFIG);
+      const local = (items && items[TRUSTED_KEYS.CONFIG]) || {};
+      if (local.syncEnabled === false) return;
+      const syncKey = settingsMod.SYNC_STORAGE_KEY || "swipelate_yt_sync_v2";
+      const remoteItems = await storageGet(syncArea, syncKey);
+      const remote = remoteItems && remoteItems[syncKey];
+      if (!remote || typeof remote !== "object") return;
+      const merged = stripSensitiveFields(settingsMod.mergeSyncedSettings(local, remote));
+      if (JSON.stringify(merged) === JSON.stringify(local)) return;
+      await storageSet(localArea, { [TRUSTED_KEYS.CONFIG]: merged });
+    }
+
     async function loadSafeConfig(tabId) {
+      await mergeRemoteOnce();
       const items = await storageGet(localArea, [
         TRUSTED_KEYS.CONFIG,
         TRUSTED_KEYS.EXTRA_PREFS,
@@ -371,7 +403,8 @@
       };
     }
 
-    async function updateSettings(patch, tabId) {
+    const updateSettings = serialize(async (patch, tabId) => {
+      await mergeRemoteOnce();
       const cleanPatch = stripSensitiveFields(patch && typeof patch === "object" ? patch : {});
       const items = await storageGet(localArea, [TRUSTED_KEYS.CONFIG, TRUSTED_KEYS.EXTRA_PREFS]);
       const currentRaw = items[TRUSTED_KEYS.CONFIG];
@@ -436,7 +469,7 @@
 
       const loaded = await loadSafeConfig(tabId);
       return syncWarning ? { ...loaded, syncWarning } : loaded;
-    }
+    });
 
     async function getTabState(tabId) {
       if (tabId === undefined || tabId === null) {
@@ -447,7 +480,7 @@
       return { ok: true, tabId, state: entry };
     }
 
-    async function setTabState(tabId, patch) {
+    const setTabState = serialize(async (tabId, patch) => {
       if (tabId === undefined || tabId === null) {
         return { ok: false, error: "missing_tab_id" };
       }
@@ -466,9 +499,9 @@
         return { ok: false, error: (err && err.message) || "storage_write_failed" };
       }
       return { ok: true, tabId, state: next };
-    }
+    });
 
-    async function clearTabState(tabId) {
+    const clearTabState = serialize(async (tabId) => {
       if (tabId === undefined || tabId === null) return;
       const all = await getTrustedValue(TRUSTED_KEYS.TAB_STATES);
       if (!all || typeof all !== "object") return;
@@ -477,7 +510,7 @@
       const next = { ...all };
       delete next[key];
       await storageSet(localArea, { [TRUSTED_KEYS.TAB_STATES]: next });
-    }
+    });
 
     async function callServerTranslate(msg) {
       const workerBase = await getWorkerBase();
