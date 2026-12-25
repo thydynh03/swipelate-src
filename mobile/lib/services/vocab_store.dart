@@ -124,12 +124,16 @@ class VocabStore extends ChangeNotifier {
   String? _account;
   bool _syncEnabled = false;
   int _lastSync = 0;
+  int? _syncCursorAt;
+  String? _syncCursorKey;
   bool _disposed = false;
 
   bool get syncEnabled => _syncEnabled;
   bool get reverse => _prefs['reverse'] == true;
   int get newPerDay => _prefs['new_per_day'] as int;
   int get lastSync => _lastSync;
+  int? get syncCursorAt => _syncCursorAt;
+  String? get syncCursorKey => _syncCursorKey;
   List<VocabCard> get cards =>
       _cards.values.where((card) => card.deletedAt == null).toList();
   bool saved(String front, String target) {
@@ -191,6 +195,15 @@ class VocabStore extends ChangeNotifier {
     _account = data['account'] as String?;
     _syncEnabled = data['sync_enabled'] == true;
     _lastSync = data['last_sync'] as int;
+    final cursorAt = data['sync_cursor_at'];
+    final cursorKey = data['sync_cursor_key'];
+    if (cursorAt is int && cursorKey is String) {
+      _syncCursorAt = cursorAt;
+      _syncCursorKey = cursorKey;
+    } else {
+      _syncCursorAt = null;
+      _syncCursorKey = null;
+    }
     if (!_disposed) notifyListeners();
   }
 
@@ -207,6 +220,8 @@ class VocabStore extends ChangeNotifier {
         _account,
         _lastSync,
         _syncEnabled,
+        _syncCursorAt,
+        _syncCursorKey,
       );
       _cards = {..._cards};
       _dirty = {..._dirty};
@@ -228,6 +243,8 @@ class VocabStore extends ChangeNotifier {
             'account': _account,
             'last_sync': _lastSync,
             'sync_enabled': _syncEnabled,
+            'sync_cursor_at': _syncCursorAt,
+            'sync_cursor_key': _syncCursorKey,
           }),
           flush: true,
         );
@@ -242,6 +259,8 @@ class VocabStore extends ChangeNotifier {
         _account = backup.$7;
         _lastSync = backup.$8;
         _syncEnabled = backup.$9;
+        _syncCursorAt = backup.$10;
+        _syncCursorKey = backup.$11;
         rethrow;
       }
       if (!_disposed) notifyListeners();
@@ -391,8 +410,8 @@ class VocabSyncService {
       });
     }
 
-    var since = math.max(0, store.lastSync - 1);
-    String? sinceKey;
+    var since = store._syncCursorAt ?? math.max(0, store.lastSync - 1);
+    var sinceKey = store._syncCursorKey;
     var more = true;
     for (var page = 0; page < 25 && more; page++) {
       await store._writes;
@@ -429,7 +448,7 @@ class VocabSyncService {
           .toList();
       final remoteStats = (response['stats'] as List).cast<Json>();
       final remotePrefs = response['prefs'] as Json;
-      final hasMore = response['has_more'] == true;
+      final hasMore = response['has_more'] == true && incoming.isNotEmpty;
       final stamp = response['server_now'] as int;
       await store._change(() {
         final changedWhileSending = <String>{};
@@ -482,10 +501,17 @@ class VocabSyncService {
           store._prefs = remotePrefs;
           store._dirtyPrefs = false;
         }
-        if (!hasMore) store._lastSync = math.max(store._lastSync, stamp);
+        if (hasMore) {
+          store._syncCursorAt = incoming.last.updatedAt;
+          store._syncCursorKey = incoming.last.key;
+        } else {
+          store._syncCursorAt = null;
+          store._syncCursorKey = null;
+          store._lastSync = math.max(store._lastSync, stamp);
+        }
       });
-      since = hasMore ? incoming.last.updatedAt : math.max(0, stamp - 1);
-      sinceKey = hasMore ? incoming.last.key : null;
+      since = store._syncCursorAt ?? math.max(0, store.lastSync - 1);
+      sinceKey = store._syncCursorKey;
       more =
           hasMore ||
           store._dirty.isNotEmpty ||

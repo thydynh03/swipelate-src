@@ -1,0 +1,10 @@
+{
+  "extName": {
+    "message": "Swipelate for YouTube",
+    "description": "Extension name"
+  },
+  "extDescription": {
+    "message": "Instantly translated and bilingual subtitles for YouTube videos with dictionary lookup, flashcards, and synced presets.",
+    "description": "Extension description"
+  }
+}

@@ -33,6 +33,7 @@ class _HomeScreenState extends State<HomeScreen> {
   late final _vocabSync = VocabSyncService(_vocab, widget.api);
   int _tab = 0;
   bool _readerOpened = false;
+  bool _vocabOpened = false;
   Json? _shared;
   String? _replyLanguage;
   int _replyRequest = 0;
@@ -106,15 +107,6 @@ class _HomeScreenState extends State<HomeScreen> {
         title: const BrandWordmark(),
         actions: [
           IconButton(
-            tooltip: context.l10n.vocabTitle,
-            onPressed: () => Navigator.of(context).push<void>(
-              MaterialPageRoute(
-                builder: (_) => VocabScreen(store: _vocab, sync: _vocabSync),
-              ),
-            ),
-            icon: const Icon(Icons.bookmarks_outlined),
-          ),
-          IconButton(
             tooltip: context.l10n.settings,
             onPressed: () => showModalBottomSheet<void>(
               context: context,
@@ -178,6 +170,10 @@ class _HomeScreenState extends State<HomeScreen> {
               preferredTarget: _preferredTarget,
               onApplyTarget: _savePreferredTarget,
             ),
+            if (_vocabOpened)
+              VocabScreen(store: _vocab, sync: _vocabSync, embedded: true)
+            else
+              const SizedBox.shrink(),
           ],
         ),
       ),
@@ -186,6 +182,7 @@ class _HomeScreenState extends State<HomeScreen> {
         onDestinationSelected: (tab) => setState(() {
           _tab = tab;
           _readerOpened = _readerOpened || tab == 1;
+          _vocabOpened = _vocabOpened || tab == 3;
         }),
         destinations: [
           NavigationDestination(
@@ -199,6 +196,20 @@ class _HomeScreenState extends State<HomeScreen> {
           NavigationDestination(
             icon: Icon(Icons.edit_note),
             label: context.l10n.polish,
+          ),
+          NavigationDestination(
+            icon: ListenableBuilder(
+              listenable: _vocab,
+              builder: (_, _) {
+                final due = _vocab.due(DateTime.now()).length;
+                return Badge.count(
+                  count: due,
+                  isLabelVisible: due > 0,
+                  child: const Icon(Icons.style_outlined),
+                );
+              },
+            ),
+            label: context.l10n.vocabTitle,
           ),
         ],
       ),

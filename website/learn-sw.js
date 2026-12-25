@@ -1,12 +1,12 @@
 // Lets the flashcard page open without a network once it has been visited.
-const CACHE = "qt-learn-v4";
+const CACHE = "qt-learn-v6";
 const FILES = [
   "learn.html",
-  "assets/learn.js?v=0.1.45",
-  "assets/learn.css?v=0.1.44",
-  "assets/site.css?v=0.1.44",
-  "assets/theme-i18n.js?v=0.1.44",
-  "assets/stats-config.js?v=0.1.45",
+  "assets/learn.js?v=0.1.46",
+  "assets/learn.css?v=0.1.46",
+  "assets/site.css?v=0.1.46",
+  "assets/theme-i18n.js?v=0.1.46",
+  "assets/stats-config.js?v=0.1.46",
   "assets/icon.svg",
   "assets/icon-256.png",
   "learn.webmanifest",

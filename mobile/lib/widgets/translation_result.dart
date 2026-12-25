@@ -71,9 +71,10 @@ class TranslationResult extends StatelessWidget {
           style: AppTypography.emphasis,
         ),
         const SizedBox(height: AppSpacing.compact),
+        SelectableText(result.text, style: AppTypography.result),
+        const SizedBox(height: AppSpacing.xs),
         if (!result.offline) const TranslationAttribution(),
         if (result.offline) const OfflineNotice(),
-        SelectableText(result.text, style: AppTypography.result),
         Wrap(
           spacing: AppSpacing.compact,
           children: [

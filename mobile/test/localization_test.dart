@@ -42,7 +42,7 @@ void main() {
       final api = TestApi();
       await tester.pumpWidget(SwipelateApp(preferences: prefs, api: api));
       await tester.pumpAndSettle();
-      expect(find.text('Quick translation'), findsOneWidget);
+      expect(find.text('Paste'), findsOneWidget);
       await tester.enterText(find.byType(TextField).first, 'My draft');
       await tester.pump(const Duration(milliseconds: 500));
       await tester.pumpAndSettle();
@@ -63,7 +63,7 @@ void main() {
         tester.element(find.byType(DropdownButtonFormField<String>)),
       ).pop();
       await tester.pumpAndSettle();
-      expect(find.text('Dịch nhanh'), findsOneWidget);
+      expect(find.text('Dán'), findsOneWidget);
       expect(
         tester.widget<TextField>(find.byType(TextField).first).controller!.text,
         'My draft',
@@ -71,7 +71,7 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       await tester.pumpWidget(SwipelateApp(preferences: prefs, api: api));
       await tester.pumpAndSettle();
-      expect(find.text('Dịch nhanh'), findsOneWidget);
+      expect(find.text('Dán'), findsOneWidget);
       await tester.tap(find.byTooltip('Cài đặt'));
       await tester.pumpAndSettle();
       await tester.tap(find.byType(DropdownButtonFormField<String>));

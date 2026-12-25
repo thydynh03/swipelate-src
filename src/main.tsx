@@ -3,16 +3,11 @@ import ReactDOM from "react-dom/client";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import Capture from "./Capture";
-import Clipboard from "./Clipboard";
 import { IS_MAC } from "./hotkey";
-import Popup from "./Popup";
-import Settings from "./Settings";
-import UpdatePrompt from "./UpdatePrompt";
 import "./styles.css";
 import type { Settings as Config } from "./types";
 
-// One bundle, five windows: the popup, the OCR capture overlay, the clipboard board, settings
+// One entry, five windows, each loading only its own chunk: the popup, the OCR capture overlay, the clipboard board, settings
 // and the offer of a new version.
 const label = getCurrentWebviewWindow().label;
 document.documentElement.dataset.window = label;
@@ -44,6 +39,17 @@ const applyTheme = () =>
 applyTheme();
 listen("settings-changed", applyTheme);
 
-ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
-  <React.StrictMode>{label === "popup" ? <Popup /> : label === "capture" ? <Capture /> : label === "clipboard" ? <Clipboard /> : label === "update" ? <UpdatePrompt /> : <Settings />}</React.StrictMode>,
+const WINDOWS: Record<string, () => Promise<{ default: React.ComponentType }>> = {
+  popup: () => import("./Popup"),
+  capture: () => import("./Capture"),
+  clipboard: () => import("./Clipboard"),
+  update: () => import("./UpdatePrompt"),
+};
+
+(WINDOWS[label] ?? (() => import("./Settings")))().then(({ default: View }) =>
+  ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
+    <React.StrictMode>
+      <View />
+    </React.StrictMode>,
+  ),
 );

@@ -560,27 +560,54 @@ fn restore_clipboard(saved: Saved) {
     });
 }
 
-/// Pastes `text` over the selection in `target`. The user's clipboard comes
-/// back afterwards and none of this enters the clipboard list. When the window
-/// does not come back, `text` stays on the clipboard for the user to paste
-/// and the answer is false.
-pub fn replace_in(target: isize, text: &str) -> bool {
-    if platform::clipboard_concealed() {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReplaceOutcome {
+    Pasted,
+    Copied,
+    BlockedSecret,
+    WriteError(String),
+}
+
+fn replace_in_with(
+    target: isize,
+    text: &str,
+    concealed: impl FnOnce() -> bool,
+    save: impl FnOnce() -> Saved,
+    write: impl FnOnce(String) -> Result<(), String>,
+    paste: impl FnOnce(isize) -> bool,
+    wait_after_paste: impl FnOnce(),
+    restore: impl FnOnce(Saved),
+) -> ReplaceOutcome {
+    if concealed() {
         // Never overwrite a concealed secret (password manager item) without a restorable snapshot.
-        return false;
+        return ReplaceOutcome::BlockedSecret;
     }
-    let saved = save_clipboard();
-    let text = text.to_string();
-    if own(|| arboard::Clipboard::new().and_then(|mut c| c.set_text(text))).is_err() {
-        return false;
+    let saved = save();
+    if let Err(err) = write(text.to_string()) {
+        return ReplaceOutcome::WriteError(err);
     }
-    if target == 0 || !paste_into(target) {
-        return false;
+    if target == 0 || !paste(target) {
+        return ReplaceOutcome::Copied;
     }
     // The target reads the clipboard while it handles the paste; give it time.
-    std::thread::sleep(Duration::from_millis(500));
-    restore_clipboard(saved);
-    true
+    wait_after_paste();
+    restore(saved);
+    ReplaceOutcome::Pasted
+}
+
+/// Pastes `text` over the selection in `target`. The user's clipboard comes
+/// back afterwards and none of this enters the clipboard list.
+pub fn replace_in(target: isize, text: &str) -> ReplaceOutcome {
+    replace_in_with(
+        target,
+        text,
+        platform::clipboard_concealed,
+        save_clipboard,
+        |text| own(|| arboard::Clipboard::new().and_then(|mut c| c.set_text(text)).map_err(|e| e.to_string())),
+        paste_into,
+        || std::thread::sleep(Duration::from_millis(500)),
+        restore_clipboard,
+    )
 }
 
 /// Puts a text of the list back on the clipboard and pastes it where the user was.
@@ -900,5 +927,116 @@ mod tests {
         assert_eq!(item.image_width, Some(640));
         assert_eq!(item.image_height, Some(480));
         assert!(!item.text.contains("Ảnh") && !item.text.contains("Image"));
+    }
+
+    #[test]
+    fn replace_in_blocks_concealed_clipboard_without_overwriting() {
+        let mut wrote = false;
+        let mut pasted = false;
+        let outcome = replace_in_with(
+            42,
+            "replacement",
+            || true,
+            || Saved::Text("secret".into(), None),
+            |_| {
+                wrote = true;
+                Ok(())
+            },
+            |_| {
+                pasted = true;
+                true
+            },
+            || {},
+            |_| {},
+        );
+        assert_eq!(outcome, ReplaceOutcome::BlockedSecret);
+        assert!(!wrote);
+        assert!(!pasted);
+    }
+
+    #[test]
+    fn replace_in_reports_clipboard_write_error() {
+        let mut pasted = false;
+        let mut restored = false;
+        let outcome = replace_in_with(
+            42,
+            "replacement",
+            || false,
+            || Saved::Text("prev".into(), None),
+            |_| Err("clipboard locked".into()),
+            |_| {
+                pasted = true;
+                true
+            },
+            || {},
+            |_| restored = true,
+        );
+        assert_eq!(outcome, ReplaceOutcome::WriteError("clipboard locked".into()));
+        assert!(!pasted);
+        assert!(!restored);
+    }
+
+    #[test]
+    fn replace_in_reports_copied_when_focus_is_lost_after_write() {
+        let mut waited = false;
+        let mut restored = false;
+        let outcome = replace_in_with(
+            42,
+            "replacement",
+            || false,
+            || Saved::Text("prev".into(), None),
+            |t| {
+                assert_eq!(t, "replacement");
+                Ok(())
+            },
+            |_| false,
+            || waited = true,
+            |_| restored = true,
+        );
+        assert_eq!(outcome, ReplaceOutcome::Copied);
+        assert!(!waited);
+        assert!(!restored);
+
+        // target == 0 also leaves text on clipboard without trying to paste.
+        let outcome_zero = replace_in_with(
+            0,
+            "replacement",
+            || false,
+            || Saved::Nothing,
+            |_| Ok(()),
+            |_| panic!("paste should not be attempted when target is 0"),
+            || {},
+            |_| {},
+        );
+        assert_eq!(outcome_zero, ReplaceOutcome::Copied);
+    }
+
+    #[test]
+    fn replace_in_reports_pasted_and_restores_saved_clipboard_on_success() {
+        let mut waited = false;
+        let mut restored_text = None;
+        let outcome = replace_in_with(
+            42,
+            "replacement",
+            || false,
+            || Saved::Text("original".into(), None),
+            |t| {
+                assert_eq!(t, "replacement");
+                Ok(())
+            },
+            |target| {
+                assert_eq!(target, 42);
+                true
+            },
+            || waited = true,
+            |saved| {
+                if let Saved::Text(t, _) = saved {
+                    restored_text = Some(t);
+                }
+            },
+        );
+        assert_eq!(outcome, ReplaceOutcome::Pasted);
+        assert!(waited);
+        assert_eq!(restored_text.as_deref(), Some("original"));
     }
 }

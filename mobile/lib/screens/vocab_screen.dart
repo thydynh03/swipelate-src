@@ -10,7 +10,15 @@ import '../theme/tokens.dart';
 import '../widgets/app_components.dart';
 
 class VocabScreen extends StatefulWidget {
-  const VocabScreen({super.key, required this.store, required this.sync});
+  const VocabScreen({
+    super.key,
+    required this.store,
+    required this.sync,
+    this.embedded = false,
+  });
+
+  /// Shown as a home tab, which already has its own app bar.
+  final bool embedded;
 
   final VocabStore store;
   final VocabSyncService sync;
@@ -97,7 +105,9 @@ class _VocabScreenState extends State<VocabScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(context.l10n.vocabTitle)),
+    appBar: widget.embedded
+        ? null
+        : AppBar(title: Text(context.l10n.vocabTitle)),
     body: SafeArea(
       child: FutureBuilder(
         future: widget.store.ready,
@@ -312,6 +322,7 @@ class _VocabStudyState extends State<VocabStudy> {
   }
 
   void _next() {
+    unawaited(HapticFeedback.selectionClick());
     setState(() {
       _index++;
       _revealed = false;
@@ -363,6 +374,59 @@ class _VocabStudyState extends State<VocabStudy> {
     child: Text(label, textAlign: TextAlign.center),
   );
 
+  /// Whole intervals read as "1", not "1.0".
+  num _days(num value) => value % 1 == 0 ? value.toInt() : value;
+
+  /// One row normally; two rows at large text sizes so labels are not shrunk.
+  Widget _gradeBar(List<Widget> buttons) {
+    final perRow = MediaQuery.textScalerOf(context).scale(1) > 1.3 ? 2 : 4;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var start = 0; start < buttons.length; start += perRow)
+          Padding(
+            padding: EdgeInsets.only(top: start == 0 ? 0 : AppSpacing.sm),
+            child: Row(
+              children: [
+                for (final button in buttons.skip(start).take(perRow))
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 3),
+                      child: button,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _gradeButton(String label, String due, VoidCallback? action) =>
+      OutlinedButton(
+        onPressed: action,
+        style: OutlinedButton.styleFrom(
+          minimumSize: const Size.fromHeight(56),
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.xs,
+            vertical: AppSpacing.compact,
+          ),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            FittedBox(fit: BoxFit.scaleDown, child: Text(label, maxLines: 1)),
+            Text(
+              due,
+              textAlign: TextAlign.center,
+              style: AppTypography.caption.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
@@ -379,6 +443,46 @@ class _VocabStudyState extends State<VocabStudy> {
       appBar: AppBar(
         title: Text(widget.quiz ? l10n.vocabQuiz : l10n.vocabStudy),
       ),
+      // Grading happens on every card, so it stays under the thumb.
+      bottomNavigationBar: card == null || widget.quiz
+          ? null
+          : SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.md,
+                  AppSpacing.sm,
+                  AppSpacing.md,
+                  AppSpacing.md,
+                ),
+                child: !_revealed
+                    ? FilledButton(
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size.fromHeight(56),
+                        ),
+                        onPressed: () => setState(() => _revealed = true),
+                        child: Text(l10n.vocabReveal),
+                      )
+                    : _gradeBar([
+                        for (final (grade, label) in labels.indexed)
+                          _gradeButton(
+                            label,
+                            grade == 0
+                                ? l10n.vocabOneMinute
+                                : l10n.vocabNextDays(
+                                    _days(card.grade(grade, now)['ivl'] as num),
+                                  ),
+                            _busy
+                                ? null
+                                : () => unawaited(
+                                    _record(
+                                      () => widget.store.record(card, grade),
+                                      _next,
+                                    ),
+                                  ),
+                          ),
+                      ]),
+              ),
+            ),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(AppSpacing.xl),
@@ -400,6 +504,14 @@ class _VocabStudyState extends State<VocabStudy> {
               ),
             ] else ...[
               Text(l10n.vocabProgress(_index + 1, _cards.length)),
+              const SizedBox(height: AppSpacing.sm),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(AppRadius.small),
+                child: LinearProgressIndicator(
+                  value: _index / _cards.length,
+                  semanticsLabel: l10n.vocabProgress(_index + 1, _cards.length),
+                ),
+              ),
               const SizedBox(height: AppSpacing.md),
               if (widget.quiz)
                 Text(
@@ -413,21 +525,26 @@ class _VocabStudyState extends State<VocabStudy> {
                     onTap: () => setState(() => _revealed = !_revealed),
                     borderRadius: BorderRadius.circular(AppRadius.card),
                     child: Padding(
-                      padding: const EdgeInsets.all(AppSpacing.xl),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.xl,
+                        vertical: AppSpacing.xxxl * 2,
+                      ),
                       child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           AnimatedSwitcher(
                             duration: const Duration(milliseconds: 160),
                             child: Text(
                               _revealed ? _back(card) : _front(card),
                               key: ValueKey((_index, _revealed)),
+                              textAlign: TextAlign.center,
                               style: Theme.of(context).textTheme.headlineSmall,
                             ),
                           ),
                           const SizedBox(height: AppSpacing.sm),
                           Text(
                             _revealed ? l10n.vocabShowFront : l10n.vocabReveal,
+                            textAlign: TextAlign.center,
                           ),
                         ],
                       ),
@@ -459,19 +576,6 @@ class _VocabStudyState extends State<VocabStudy> {
                                   if (choice == _back(card)) _correct++;
                                 });
                               },
-                            ),
-                          ),
-                  )
-              else if (_revealed)
-                for (final (grade, label) in labels.indexed)
-                  _button(
-                    '$label · ${grade == 0 ? l10n.vocabOneMinute : l10n.vocabNextDays(card.grade(grade, now)['ivl'] as num)}',
-                    _busy
-                        ? null
-                        : () => unawaited(
-                            _record(
-                              () => widget.store.record(card, grade),
-                              _next,
                             ),
                           ),
                   ),
